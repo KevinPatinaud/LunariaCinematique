@@ -7,6 +7,7 @@ import {
   type ImageTask,
 } from "../../shared/imageTasks.js";
 import type { AssetRef, LibrarySnapshot } from "../../shared/model.js";
+import type { StartupImageTarget } from "../../shared/backgroundCorrection.js";
 import { api } from "../browserBridge.js";
 import { StudioDialog } from "../components/StudioDialog.js";
 import { useProjectSession } from "../project/ProjectSessionContext.js";
@@ -14,22 +15,32 @@ import { useImageTasks } from "./ImageTasksContext.js";
 import "./imageTasks.css";
 import './poseGeneration.css';
 import { PoseTaskActions } from './PoseTaskActions.js';
+import { PoseRevisionForm } from './PoseRevisionForm.js';
+import { poseCanBeRefined } from '../../shared/poseGeneration.js';
 import { AnimationTaskActions } from './AnimationTaskActions.js';
 import { SpritesheetCyclePlayer } from './AnimationGenerationDialog.js';
 import { providerLabel } from '../../shared/aiProviders.js';
 
 export function ImageTasks({
   library,
+  getLibraryRoot,
   updateLibrary,
+  onViewPosePlan,
+  hasStartupTarget,
+  useStartupVariant,
   notify,
   disabled,
 }: {
   library: LibrarySnapshot | null;
+  getLibraryRoot: () => string | undefined;
   updateLibrary: (library: LibrarySnapshot) => void;
+  onViewPosePlan: (filmId: string, shotId: string) => void;
+  hasStartupTarget: (target: StartupImageTarget) => boolean;
+  useStartupVariant: (target: StartupImageTarget, variant: AssetRef) => boolean;
   notify: (message: string) => void;
   disabled: boolean;
 }) {
-  const { tasks, error: registryError, refresh } = useImageTasks();
+  const { tasks, error: registryError, refresh, taskToOpen, rememberUnsavedProjectOrigin, unsavedProjectOrigin } = useImageTasks();
   const { session, project, path, epoch, dirty } = useProjectSession();
   const libraryRef = useRef(library?.rootPath);
   libraryRef.current = library?.rootPath;
@@ -49,6 +60,26 @@ export function ImageTasks({
   const [chooseDestination, setChooseDestination] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const selected = tasks.find((task) => task.job.id === selectedId);
+  const startupTarget = selected?.kind === "background" ? selected.request.startupTarget : undefined;
+  const startupMatchesProject = (task: ImageTask) =>
+    task.context?.projectId === session.project.id &&
+    (task.context.projectPath
+      ? task.context.projectPath === session.getSnapshot().path
+      : unsavedProjectOrigin(task.job.id) === session.getSnapshot().epoch);
+  const canUseStartupVariant = !!startupTarget && !!selected && startupMatchesProject(selected) && hasStartupTarget(startupTarget);
+
+  useEffect(() => {
+    if (!taskToOpen) return;
+    setSelectedId(taskToOpen.id);
+    setFilter("all");
+    setSearch("");
+    setError("");
+    setGrid(false);
+    setDiscarding(false);
+    setDestination(undefined);
+    setChooseDestination(false);
+    setOpened(true);
+  }, [taskToOpen]);
   const terrainDestination = selected && terrainTaskDestination(selected, project, path, library?.rootPath);
   const automaticTarget = terrainDestination?.target;
   const destination = chooseDestination
@@ -77,7 +108,9 @@ export function ImageTasks({
           ? task.job.status === "ready"
           : filter === "finished"
             ? imageTaskFinished(task.job.status)
-            : task.kind === filter);
+            : filter === "startup"
+            ? task.kind === "background" && !!task.request.startupTarget
+            : task.kind === filter && (task.kind !== "background" || !task.request.startupTarget));
     return (
       matches &&
       `${task.context?.title ?? ""} ${task.kind !== "background" ? task.job.sourceRef : task.job.ref} ${task.request.instructions} ${task.job.codexModel ?? ""}`
@@ -162,6 +195,17 @@ export function ImageTasks({
       notify(
         "Terrains pollué et nettoyé affectés au niveau. Enregistre le projet pour conserver ces choix.",
       );
+    } else if (task.kind === "background" && task.request.startupTarget) {
+      const variant = "variantRef" in result.job ? result.job.variantRef : undefined;
+      if (!variant) throw Error("La variante de démarrage est introuvable.");
+      const current = session.getSnapshot();
+      const assigned = !current.busy && current.epoch === captured.epoch &&
+        getLibraryRoot() === captured.root && startupMatchesProject(task) &&
+        useStartupVariant(task.request.startupTarget, variant);
+      notify(assigned
+        ? "Variante 20:9 sélectionnée. Clique sur « Appliquer au projet » pour valider l’écran de démarrage."
+        : "Variante 20:9 enregistrée dans la bibliothèque. Tu peux la choisir depuis l’écran de démarrage.");
+      setOpened(false);
     } else notify("Décor remplacé. La version originale est sauvegardée.");
   }
   const sourceUrl =
@@ -202,7 +246,7 @@ export function ImageTasks({
         >
           <div className="image-tasks">
             <p className="image-tasks-intro">
-              Animations de personnages, poses, décors 20:9 et terrains 16:9, réunis dans une même file. Tu peux
+              Adaptations de démarrage, animations, poses, décors et terrains partagent la même file. Tu peux
               fermer les fenêtres pendant la génération. Les propositions
               restent disponibles au prochain démarrage.
             </p>
@@ -221,6 +265,7 @@ export function ImageTasks({
                   <option value="ready">À valider ({ready})</option>
                   <option value="finished">Terminées</option>
                   <option value="background">Décors 20:9</option>
+                  <option value="startup">Images de démarrage 20:9</option>
                   <option value="terrain">Terrains 16:9</option>
                   <option value="pose">Poses de personnages</option>
                   <option value="animation">Animations de personnages</option>
@@ -290,9 +335,9 @@ export function ImageTasks({
                       <span>
                         <small>
                           {task.kind === "background"
-                            ? "Décor · 20:9"
+                            ? task.request.startupTarget ? "Démarrage · 20:9" : "Décor · 20:9"
                             : task.kind === 'pose'
-                              ? 'Pose de personnage'
+                              ? task.request.revision ? 'Correction de pose' : 'Pose de personnage'
                               : task.kind === 'animation'
                                 ? `Animation ${task.job.scope === 'cinematic' || task.context?.documentId || task.context?.actorId ? '(cinématique)' : '(niveau)'} · ${task.job.frameCount} frames`
                                 : "Terrain · 16:9"}
@@ -338,10 +383,11 @@ export function ImageTasks({
                     <p role="status">{selected.job.message}</p>
                     <div className={`image-task-previews${selected.kind === 'pose' || selected.kind === 'animation' ? ' pose-task-previews' : ''}`}>
                       <figure>
-                        <figcaption>Référence</figcaption>
+                        <figcaption>{selected.kind === 'pose' && selected.request.revision ? 'Pose avant correction' : 'Référence'}</figcaption>
                         <img
                           src={sourceUrl}
                           alt="Image de référence de la tâche"
+                          style={startupTarget ? { aspectRatio: "20 / 9", maxHeight: "none" } : undefined}
                         />
                       </figure>
                       <figure>
@@ -409,6 +455,17 @@ export function ImageTasks({
                         </div>
                       </figure>}
                     </div>
+                    {selected.kind === 'pose' && selected.job.sceneUrl && <figure className="pose-plan-result">
+                      <figcaption>Plan utilisé pour cette proposition</figcaption>
+                      <img className="pose-plan-preview" src={selected.job.sceneUrl} alt="Plan utilisé pour cette proposition" />
+                    </figure>}
+                    {selected.kind === 'pose' && poseCanBeRefined(selected.job) && <PoseRevisionForm
+                      key={`revision-${selected.job.id}`} disabled={pending || !inLibrary}
+                      onRevise={correction => void perform(async () => {
+                        const next = await api.revisePoseGeneration(selected.job.id, correction);
+                        setSelectedId(next.id);
+                        setDiscarding(false);
+                      })} />}
                     {selected.kind === "terrain" &&
                       selected.job.candidateUrl && (
                         <label>
@@ -503,7 +560,12 @@ export function ImageTasks({
                           </select>
                         </label>
                       )}
-                    {selected.kind === "background" &&
+                    {startupTarget && selected.job.status === "ready" && (
+                      <p>{canUseStartupVariant
+                        ? "La variante sera ajoutée à la bibliothèque et sélectionnée dans l’écran de démarrage."
+                        : "Enregistre la variante dans la bibliothèque pour la choisir depuis l’écran de démarrage."}</p>
+                    )}
+                    {selected.kind === "background" && !startupTarget &&
                       selected.job.status === "ready" && (
                         <p>
                           Le remplacement actualise ce décor dans tous les plans
@@ -537,8 +599,8 @@ export function ImageTasks({
                         </button>
                       )}
                       {selected.kind !== 'pose' && selected.kind !== 'animation' && (selected.job.status === "ready" ||
-                        (selected.kind === "terrain" &&
-                          selected.job.status === "applied")) &&
+                        (selected.kind === "terrain" && selected.job.status === "applied") ||
+                        (selected.kind === "background" && canUseStartupVariant && selected.job.status === "applied")) &&
                         (selected.kind !== "terrain" || !terrainDestination?.assigned.length || showDestinationPicker) && (
                         <button
                           className="button primary"
@@ -552,7 +614,9 @@ export function ImageTasks({
                         >
                           {selected.kind === "terrain"
                             ? "Utiliser les deux terrains pour le niveau"
-                            : "Remplacer le fichier d’origine"}
+                            : startupTarget
+                              ? canUseStartupVariant ? "Utiliser cette version" : "Enregistrer dans la bibliothèque"
+                              : "Remplacer le fichier d’origine"}
                         </button>
                       )}
                       {["failed", "cancelled", "interrupted"].includes(
@@ -567,6 +631,8 @@ export function ImageTasks({
                                 selected.kind,
                                 selected.job.id,
                               );
+                              const origin = unsavedProjectOrigin(selected.job.id);
+                              if (origin !== undefined) rememberUnsavedProjectOrigin(next.id, origin);
                               setSelectedId(next.id);
                               setDiscarding(false);
                             })
@@ -575,7 +641,7 @@ export function ImageTasks({
                           Relancer cette tâche
                         </button>
                       )}
-                      {selected.kind === "background" &&
+                      {selected.kind === "background" && !startupTarget &&
                         selected.job.status === "applied" && (
                           <button
                             className="button subtle"
@@ -612,7 +678,9 @@ export function ImageTasks({
                         </button>
                       )}
                     </div>
-                    {selected.kind === 'pose' && <PoseTaskActions key={selected.job.id} task={selected} library={library} updateLibrary={updateLibrary} notify={notify} />}
+                    {selected.kind === 'pose' && <PoseTaskActions key={`actions-${selected.job.id}`} task={selected} library={library}
+                      getLibraryRoot={getLibraryRoot} updateLibrary={updateLibrary} notify={notify}
+                      onViewPlan={(filmId, shotId) => { setOpened(false); onViewPosePlan(filmId, shotId); }} />}
                     {selected.kind === 'animation' && (
                       <AnimationTaskActions
                         key={selected.job.id}

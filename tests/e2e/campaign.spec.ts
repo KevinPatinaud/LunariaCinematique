@@ -61,10 +61,43 @@ test('project film opens in cinematic mode without replacing the level document'
  await levelRow.getByRole('button', {name:/^Modifier «/}).click();
  await expect(page.getByRole('region',{name:'Place du niveau dans la campagne'})).toContainText('Niveau 1 · étape 2');
 });
-test('native grouped publisher installs film before committing the sequence',async()=>{
- await page.locator('.gd-delivery > summary').click();await page.getByRole('button',{name:'Publier la campagne',exact:true}).click();await expect(page.locator('.gd-message')).toContainText('Publié');
- const published=JSON.parse(await fs.readFile(path.join(game,'content/design/game_content.json'),'utf8'));expect(published.campaign.steps).toHaveLength(3);
- expect(published.campaign.cinematics[0].file).toMatch(/^content\/cinematics\/studio\//);const d=JSON.parse(await fs.readFile(path.join(game,published.campaign.cinematics[0].file),'utf8'));expect(d.id).toBe('CIN_TEST_CAMPAIGN');
+test('native grouped publisher installs readable film, remembers target, shows diff and cleans orphans',async()=>{
+ const legacyDir=path.join(game,'LunariaArtLibrary','studio_versions');
+ const legacyImg=path.join(legacyDir,'dead_legacy.png');
+ const legacyFilm=path.join(game,'content','cinematics','studio','dead_hash.cinematic.json');
+ await fs.mkdir(legacyDir,{recursive:true});
+ await fs.mkdir(path.dirname(legacyFilm),{recursive:true});
+ await fs.writeFile(legacyImg,'old');
+ await fs.writeFile(legacyFilm,'{"old":true}');
+
+ await page.locator('.gd-delivery > summary').click();
+ await page.getByRole('button',{name:'Publier la campagne',exact:true}).click();
+ const publishDialog=page.getByRole('dialog',{name:'Publier la campagne'});
+ await expect(publishDialog).toBeVisible();
+ await expect(publishDialog).toContainText(await fs.realpath(game));
+ await expect(publishDialog).toContainText('Anciens fichiers orphelins');
+ await publishDialog.getByRole('button',{name:'Confirmer la publication',exact:true}).click();
+ await expect(publishDialog).toHaveCount(0);
+ await expect(page.locator('.gd-message')).toContainText('Publié');
+
+ const published=JSON.parse(await fs.readFile(path.join(game,'content/design/game_content.json'),'utf8'));
+ expect(published.campaign.steps).toHaveLength(3);
+ expect(published.campaign.cinematics[0].file).toBe('content/cinematics/studio/film_test.cinematic.json');
+ const d=JSON.parse(await fs.readFile(path.join(game,published.campaign.cinematics[0].file),'utf8'));
+ expect(d.id).toBe('CIN_TEST_CAMPAIGN');
+ await expect(fs.stat(legacyImg)).rejects.toMatchObject({code:'ENOENT'});
+ await expect(fs.stat(legacyFilm)).rejects.toMatchObject({code:'ENOENT'});
+
+ // Second publish reuses the remembered folder without prompting showOpenDialog and reports up-to-date.
+ await app.evaluate(({dialog})=>{
+  dialog.showOpenDialog=async()=>{throw Error('Unexpected folder prompt');};
+ });
+ await page.locator('.gd-delivery > summary').click();
+ await page.getByRole('button',{name:'Publier la campagne',exact:true}).click();
+ await expect(publishDialog).toBeVisible();
+ await expect(publishDialog).toContainText('Déjà à jour');
+ await publishDialog.getByRole('button',{name:'Annuler',exact:true}).click();
+ await expect(publishDialog).toHaveCount(0);
 });
 
 test('publication rejects an incompatible target schema before opening confirmation',async()=>{
@@ -73,13 +106,11 @@ test('publication rejects an incompatible target schema before opening confirmat
  const before=await fs.readFile(content,'utf8');
  const oldSchema={type:'object',properties:{schemaVersion:{type:'number',maximum:3}}};
  await fs.writeFile(path.join(design,'game-project.schema.json'),JSON.stringify(oldSchema));
- await app.evaluate(({dialog})=>{
-  dialog.showMessageBox=async()=>{throw Error('Unexpected publication confirmation');};
- });
 
  await page.locator('.gd-delivery > summary').click();
  await page.getByRole('button',{name:'Publier la campagne',exact:true}).click();
  await expect(page.locator('.gd-message')).toContainText('Le jeu cible utilise un contrat obsolète');
+ await expect(page.getByRole('dialog',{name:'Publier la campagne'})).toHaveCount(0);
  expect(await fs.readFile(content,'utf8')).toBe(before);
  await expect(fs.stat(path.join(game,'LunariaArtLibrary'))).rejects.toMatchObject({code:'ENOENT'});
 });
@@ -112,6 +143,9 @@ test('The campaign endpoint can be moved, undone and saved, and it limits public
  await expect(page.locator('.gd-message')).toContainText('Projet ouvert.');
  await expect(end).toHaveCount(1);await expect(page.locator('.gd-step-item.preparing')).toHaveCount(1);
  await page.locator('.gd-delivery > summary').click();await page.getByRole('button',{name:'Publier la campagne',exact:true}).click();
+ const publishDialog=page.getByRole('dialog',{name:'Publier la campagne'});
+ await expect(publishDialog).toBeVisible();
+ await publishDialog.getByRole('button',{name:'Confirmer la publication',exact:true}).click();
  await expect(page.locator('.gd-message')).toContainText('Publié');
  const published=JSON.parse(await fs.readFile(path.join(game,'content/design/game_content.json'),'utf8'));
  expect(published.levels).toHaveLength(1);expect(published.campaign.steps.map((s:any)=>s.kind)).toEqual(['cinematic','level','end']);
@@ -142,7 +176,7 @@ test('The endpoint can be dragged and remains accessible in a narrow window',asy
  await endCard.press('Delete');await expect(end).toHaveCount(0);
 });
 
-test('un niveau après la fin actuelle reste testable dans une copie isolée',async()=>{
+test('a deferred or archived level remains playable in an isolated preview',async()=>{
  const godot=path.join(dir,'fake-godot.exe');await fs.writeFile(godot,'test');
  await app.evaluate(({dialog},{game,godot})=>{dialog.showOpenDialog=async(...args:any[])=>({canceled:false,filePaths:[args.at(-1).title?.includes('Godot pour lancer')?godot:game]});},{game,godot});
  await page.getByRole('button',{name:'Insérer entre les étapes 2 et 3',exact:true}).click();
@@ -155,9 +189,21 @@ test('un niveau après la fin actuelle reste testable dans une copie isolée',as
  expect(snapshots).toHaveLength(1);
  const preview=JSON.parse(await fs.readFile(path.join(profile,'level-previews',snapshots[0],'content/design/game_content.json'),'utf8'));
  expect(preview.levels).toHaveLength(2);expect(preview.campaign.steps.at(-1).kind).toBe('end');
+ const archivedLevelId=preview.levels.at(-1).id;
+ await page.getByRole('button',{name:'Archiver',exact:true}).click();
+ await page.getByRole('button',{name:'Fermer le message des niveaux'}).click();
+ await page.getByRole('button',{name:/Jouer ce niveau/}).click();
+ await expect(page.locator('.gd-message')).toContainText('Lunaria lancé sur');
+ const archivedSnapshot=(await fs.readdir(path.join(profile,'level-previews'))).find(name=>!snapshots.includes(name));
+ expect(archivedSnapshot).toBeTruthy();
+ const archivedPreview=JSON.parse(await fs.readFile(path.join(profile,'level-previews',archivedSnapshot!,'content/design/game_content.json'),'utf8'));
+ expect(archivedPreview.levels.map((level:{id:string})=>level.id)).toContain(archivedLevelId);
+ const saved=JSON.parse(await fs.readFile(file,'utf8'));
+ expect(saved.contentArchives.levels).toEqual([archivedLevelId]);
+ expect(saved.campaign.steps.some((step:{levelId?:string})=>step.levelId===archivedLevelId)).toBe(false);
  await page.locator('.studio-sections').getByRole('button',{name:'Campagne',exact:true}).click();
  await expect(page.locator('.gd-step-item.end')).toHaveCount(1);
- await expect(page.locator('.gd-step-item.preparing')).toHaveCount(1);
+ await expect(page.locator('.gd-step-item.preparing')).toHaveCount(0);
 });
 
 test('The herbarium and travel book unlock milestones can be inserted, moved, dragged, undone, saved, published and removed',async()=>{
@@ -195,6 +241,9 @@ test('The herbarium and travel book unlock milestones can be inserted, moved, dr
  await expect(unlock).toHaveCount(1);
  await page.locator('.gd-delivery > summary').click();
  await page.getByRole('button',{name:'Publier la campagne',exact:true}).click();
+ const publishDialog=page.getByRole('dialog',{name:'Publier la campagne'});
+ await expect(publishDialog).toBeVisible();
+ await publishDialog.getByRole('button',{name:'Confirmer la publication',exact:true}).click();
  await expect(page.locator('.gd-message')).toContainText('Publié');
  const published=JSON.parse(await fs.readFile(path.join(game,'content/design/game_content.json'),'utf8'));
  expect(published.levels).toHaveLength(2);

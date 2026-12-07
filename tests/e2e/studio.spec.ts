@@ -237,6 +237,29 @@ test('objet animé : catégorie dédiée, poignée B, aperçu sans mutation et J
   await page.getByRole('button',{name:'Retour au placement',exact:true}).click();expect(await object.getAttribute('transform')).toBe(rest);
 });
 
+test('le sac avance pendant le fondu et disparaît en B', async () => {
+  const doc = fixture();
+  const shot = doc.shots[0];
+  shot.duration = 3;
+  const actor = shot.actors[0];
+  actor.role = 'enemy';
+  actor.entry = { preset: 'none', delay: 0, duration: 0.8 };
+  actor.movement = { enabled: true, dx: 0.2, dy: -0.1, duration: 1, delay: 0, easing: 'linear', repeat: 'once' };
+  actor.exit = { preset: 'fade', start: 0, duration: 1 };
+  await openProjectFilm(prepareCinematic(doc));
+  const actorView = page.getByTestId(`actor-${actor.id}`);
+  const readX = () => actorView.evaluate(node => (node as SVGGElement).transform.baseVal.getItem(0).matrix.e);
+  const startX = await readX();
+  await page.getByRole('button', { name: 'Aperçu des mouvements', exact: true }).click();
+  const clock = page.getByRole('slider', { name: 'Temps de l’aperçu des mouvements', exact: true });
+  await clock.fill('0.5');
+  await expect(actorView).toHaveAttribute('opacity', String(actor.opacity / 2));
+  expect(await readX()).toBeCloseTo(startX + 160, 3);
+  await clock.fill('1');
+  await expect(actorView).toHaveAttribute('opacity', '0');
+  expect(await readX()).toBeCloseTo(startX + 320, 3);
+});
+
 test('Reopening V2 preserves the movement destination',async()=>{
   const doc=fixture();doc.schemaVersion=2;
   const actor=doc.shots[0].actors[0];actor.role='prop';actor.motion={preset:'float',intensity:.4,period:3,delay:0,loop:true,reverse:false};

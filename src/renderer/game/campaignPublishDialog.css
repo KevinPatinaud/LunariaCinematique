@@ -1,0 +1,278 @@
+.gd-publish-dialog {
+  display: grid;
+  gap: 14px;
+}
+
+.gd-publish-target {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1px solid #445a46;
+  background: #15211a;
+}
+
+.gd-publish-target > div {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.gd-publish-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #93ae95;
+}
+
+.gd-publish-target code {
+  font-size: 12px;
+  color: #e6f2e2;
+  overflow-wrap: anywhere;
+}
+
+.gd-publish-counts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.gd-publish-counts > div {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #3c523e;
+  background: #213025;
+  display: grid;
+  gap: 2px;
+  text-align: center;
+}
+
+.gd-publish-counts strong {
+  font-size: 20px;
+  color: #f4e6b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.gd-publish-counts span {
+  font-size: 11px;
+  color: #adc1ab;
+}
+
+.gd-publish-diff {
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1px solid #445a46;
+  background: #18251d;
+  display: grid;
+  gap: 10px;
+}
+
+.gd-publish-diff-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.gd-publish-diff-header h3 {
+  margin: 0;
+  font-size: 14px;
+  color: #e6f0de;
+}
+
+.gd-publish-badge-ok {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #163322;
+  background: #9cd69d;
+}
+
+.gd-publish-diff > ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.gd-publish-diff > ul li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  border-bottom: 1px solid #2b3c2f;
+  padding-bottom: 5px;
+}
+
+.gd-publish-diff > ul li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.gd-publish-diff > ul li span {
+  color: #9cb59c;
+}
+
+.gd-publish-diff > ul li strong {
+  color: #e8f1e0;
+  text-align: right;
+  font-weight: 600;
+}
+
+.gd-publish-files summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: #b7d2a3;
+}
+
+.gd-publish-files ul {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  list-style: none;
+  max-height: 150px;
+  overflow: auto;
+  border-radius: 6px;
+  background: #111b15;
+  display: grid;
+  gap: 4px;
+}
+
+.gd-publish-files code {
+  font-size: 11px;
+  color: #cfe0c8;
+  overflow-wrap: anywhere;
+}
+
+.gd-publish-warnings {
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid #8a7342;
+  background: #332c1c;
+  color: #f4dfaa;
+  font-size: 12px;
+}
+
+.gd-publish-warnings ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.gd-publish-options {
+  display: grid;
+  gap: 8px;
+}
+
+.gd-publish-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 12px;
+  color: #d6e4cd;
+  cursor: pointer;
+}
+
+.gd-publish-option input {
+  margin-top: 2px;
+}
+
+.gd-publish-progress {
+  padding: 14px;
+  border-radius: 9px;
+  border: 1px solid #5d8d7d;
+  background: #1c352d;
+  display: grid;
+  gap: 8px;
+}
+
+.gd-publish-progress strong {
+  color: #effff8;
+  font-size: 14px;
+}
+
+.gd-publish-progress p {
+  margin: 0;
+  color: #d6efe4;
+}
+
+.gd-publish-progress progress {
+  width: 100%;
+  height: 8px;
+}
+
+.gd-publish-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+  color: #9cb5aa;
+}
+
+.gd-publish-steps li::before {
+  content: '○ ';
+}
+
+.gd-publish-steps li.done {
+  color: #afe4c3;
+}
+
+.gd-publish-steps li.done::before {
+  content: '✓ ';
+}
+
+.gd-publish-steps li.current {
+  color: #fff0b2;
+  font-weight: 700;
+}
+
+.gd-publish-steps li.current::before {
+  content: '→ ';
+}
+
+.gd-publish-error {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid #9c624e;
+  background: #40261e;
+  color: #f6cdb9;
+  display: grid;
+  gap: 6px;
+}
+
+.gd-publish-error p {
+  margin: 0;
+  color: #f6cdb9;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.gd-publish-note {
+  margin: 0;
+  font-size: 11px;
+  color: #9bb19b;
+}
+
+.gd-publish-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+@media (max-width: 640px) {
+  .gd-publish-counts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gd-publish-target {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

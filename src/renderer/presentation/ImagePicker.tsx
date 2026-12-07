@@ -1,4 +1,4 @@
-import React, {useContext, useEffect, useId, useRef, useState} from 'react';
+import React, {forwardRef, useContext, useEffect, useId, useImperativeHandle, useRef, useState} from 'react';
 import type {Asset} from '../../shared/model.js';
 import {isImage} from '../../shared/assets.js';
 import type {LibraryTab} from '../../shared/libraryBrowser.js';
@@ -20,9 +20,13 @@ export function ImagePreview({asset,region,className='',label}:{asset?:Asset;reg
 
 interface Props {
  label:string;value:string[];assets:Asset[];multiple?:boolean;region?:Region;category?:LibraryTab;
- change:(refs:string[])=>void;buttonLabel?:string;
+ change:(refs:string[], selectedAssets:Asset[])=>void;buttonLabel?:string;
+ renderField?:(trigger:React.ReactElement)=>React.ReactNode;
 }
-export function ImagePicker({label,value,assets,multiple=false,region,category,change,buttonLabel}:Props){
+export interface ImagePickerHandle { open(): void }
+export const ImagePicker = forwardRef<ImagePickerHandle, Props>(function ImagePicker(
+ {label,value,assets,multiple=false,region,category,change,buttonLabel,renderField}, ref,
+){
  const services=useContext(LibraryPickerContext);
  const trigger=useRef<HTMLButtonElement>(null);
  const [open,setOpen]=useState(false),[chosen,setChosen]=useState<string[]>(value),[error,setError]=useState(''),[importing,setImporting]=useState(false);
@@ -38,18 +42,24 @@ export function ImagePicker({label,value,assets,multiple=false,region,category,c
   return first?fromAsset(first):preferred;
  };
  const close=()=>{setOpen(false);trigger.current?.focus();};
- const select=(refs:string[])=>{change(refs);refs.forEach(ref=>services?.collections.use(ref as Asset['ref']));close();};
+ const openPicker=()=>{setChosen(value);setTab(initialTab());setError('');setOpen(true);};
+ useImperativeHandle(ref,()=>({open:openPicker}));
+ const select=(refs:string[], selectedAssets:Asset[]=assets.filter(asset=>refs.includes(asset.ref)))=>{change(refs,selectedAssets);refs.forEach(ref=>services?.collections.use(ref as Asset['ref']));close();};
  const toggle=(ref:string)=>setChosen(previous=>previous.includes(ref)?previous.filter(item=>item!==ref):[...previous,ref]);
  const importFiles=async()=>{setImporting(true);setError('');try{
   const imported=await api.importImages();if(!imported?.length)return;
   const refs=imported.map(asset=>asset.ref);
   if(multiple)setChosen(previous=>[...previous,...refs.filter(ref=>!previous.includes(ref))]);
-  else select([refs[0]]);
+  else select([refs[0]],[imported[0]]);
  }catch(reason){setError(String(reason));}finally{setImporting(false);}};
+ const pickerButton = <button ref={trigger} type="button" aria-expanded={open}
+  onClick={open?close:openPicker}>{buttonLabel??(multiple?'Choisir plusieurs images':'Choisir une image')}</button>;
  return <div className="lp-image-picker">
-  <div className="lp-image-picker-heading"><strong>{label}</strong><button ref={trigger} type="button" aria-expanded={open} onClick={()=>{if(open){close();return;}setChosen(value);setTab(initialTab());setError('');setOpen(true);}}>{buttonLabel??(multiple?'Choisir plusieurs images':'Choisir une image')}</button></div>
-  {!multiple&&<div className="lp-image-current"><ImagePreview asset={current} region={region}/><span>{current?.path??'Choisis une image dans la bibliothèque.'}</span></div>}
-  {multiple&&chosen.length>0&&<div className="lp-image-selection" aria-label="Images sélectionnées dans l’ordre">{chosen.map((ref,index)=>{const asset=assets.find(item=>item.ref===ref);return <span key={ref}><b>{index+1}</b>{asset?.name??ref}<button type="button" aria-label={'Retirer '+(asset?.name??ref)} onClick={()=>toggle(ref)}>×</button></span>;})}</div>}
+  {renderField ? renderField(pickerButton) : <>
+   <div className="lp-image-picker-heading"><strong>{label}</strong>{pickerButton}</div>
+   {!multiple&&<div className="lp-image-current"><ImagePreview asset={current} region={region}/><span>{current?.path??'Choisis une image dans la bibliothèque.'}</span></div>}
+   {multiple&&chosen.length>0&&<div className="lp-image-selection" aria-label="Images sélectionnées dans l’ordre">{chosen.map((ref,index)=>{const asset=assets.find(item=>item.ref===ref);return <span key={ref}><b>{index+1}</b>{asset?.name??ref}<button type="button" aria-label={'Retirer '+(asset?.name??ref)} onClick={()=>toggle(ref)}>×</button></span>;})}</div>}
+  </>}
   {open&&services&&<Library {...services} tab={tab} setTab={setTab} useAsset={()=>false} disabled={false} busy={false} picker={{label,multiple,chosen,toggle,select,close,importFiles:()=>void importFiles(),importing,error}}/>}
  </div>;
-}
+});

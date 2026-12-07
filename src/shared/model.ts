@@ -80,7 +80,7 @@ export interface Shot {
   camera: { preset: CameraPreset; intensity: number };
   transition: { type: 'cut' | 'fade'; duration: number };
   /** Optional so existing projects keep an immediate cut at the end. */
-  exitTransition?: { type: 'cut' | 'fade'; duration: number };
+  exitTransition?: { type: 'cut' | 'fade' | 'crossfade'; duration: number };
   actors: Actor[]; bubbles: Bubble[]; dialogueStart: number;
   audio: { asset: AssetRef; volume: number; loop: boolean } | null;
   sounds?: SoundCue[];
@@ -111,7 +111,8 @@ export interface StudioAPI {
   removeImageTask(kind: import('./imageTasks.js').ImageTaskKind, id: string): Promise<void>;
   clearImageTaskHistory(): Promise<number>;
   retryImageTask(kind: import('./imageTasks.js').ImageTaskKind, id: string): Promise<BackgroundCorrectionJob | TerrainGenerationJob | PoseGenerationJob | AnimationGenerationJob>;
-  startPoseGeneration(request: PoseGenerationRequest): Promise<PoseGenerationJob>;
+  startPoseGeneration(request: PoseGenerationInput, scenePreview?: string): Promise<PoseGenerationJob>;
+  revisePoseGeneration(id: string, instructions: string): Promise<PoseGenerationJob>;
   getPoseGeneration(id: string): Promise<PoseGenerationJob>;
   cancelPoseGeneration(id: string): Promise<PoseGenerationJob>;
   applyPoseGeneration(id: string): Promise<{ job: PoseGenerationJob; library: LibrarySnapshot | null }>;
@@ -127,12 +128,17 @@ export interface StudioAPI {
   getBackgroundCorrection(id: string): Promise<BackgroundCorrectionJob>;
   cancelBackgroundCorrection(id: string): Promise<BackgroundCorrectionJob>;
   applyBackgroundCorrection(id: string): Promise<{ job: BackgroundCorrectionJob; library: LibrarySnapshot | null }>;
+  createStartupCrop(request: import('./startupCrop.js').StartupCropRequest): Promise<AssetRef>;
   revealBackgroundBackup(id: string): Promise<void>;
   startTerrainGeneration(request: TerrainGenerationRequest): Promise<TerrainGenerationJob>;
   getTerrainGeneration(id: string): Promise<TerrainGenerationJob>;
   cancelTerrainGeneration(id: string): Promise<TerrainGenerationJob>;
   applyTerrainGeneration(id: string): Promise<{ job: TerrainGenerationJob; library: LibrarySnapshot | null }>;
-  importImages(): Promise<Asset[] | null>;
+  importImages(includeGif?: boolean | 'gif'): Promise<Asset[] | null>;
+  startGifAdaptation(ref: AssetRef, libraryRoot: string): Promise<import('./gif.js').GifAdaptation>;
+  getGifAdaptation(id: string): Promise<import('./gif.js').GifAdaptation>;
+  discardGifAdaptation(id: string): Promise<void>;
+  applyGifAdaptation(id: string): Promise<Asset>;
   beginJpgExport(title: string, count: number): Promise<{ id: string; path: string } | null>;
   writeJpgFrame(id: string, index: number, dataUrl: string): Promise<void>;
   imageDataForJpg(ref: AssetRef): Promise<string>;
@@ -258,6 +264,6 @@ export function referencedAssets(cinematic: Cinematic): AssetRef[] {
 
 import type { BackgroundCorrectionJob, BackgroundCorrectionRequest, BackgroundPreparation, CodexModelOption } from './backgroundCorrection.js';
 import type { TerrainGenerationJob, TerrainGenerationRequest } from './terrainGeneration.js';
-import type { PoseGenerationJob, PoseGenerationRequest } from './poseGeneration.js';
+import type { PoseGenerationInput, PoseGenerationJob } from './poseGeneration.js';
 import type { AnimationGenerationJob, AnimationGenerationRequest } from './animationGeneration.js';
 import type { AiImageProvider, AiModelOption, AiProviderStatus } from './aiProviders.js';

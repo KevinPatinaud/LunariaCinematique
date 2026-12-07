@@ -254,6 +254,7 @@ export function useBackgroundCorrection(
     let recovered = tasks.find(
       (task) =>
         task.kind === "background" &&
+        !task.request.startupTarget &&
         task.libraryRoot === libraryRoot &&
         task.job.ref === target.asset.ref &&
         ["queued", "generating", "ready"].includes(task.job.status),

@@ -14,3 +14,39 @@
   text-transform: uppercase;
   white-space: nowrap;
 }
+
+.archive-disclosure {
+  min-width: 0;
+  border: 1px solid #435347;
+  border-radius: 7px;
+  background: #1a251e;
+}
+
+.archive-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 6px;
+  list-style: none;
+  color: #ceddb1;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.archive-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.archive-disclosure > summary:hover {
+  background: #2c3c2d;
+}
+
+.archive-disclosure > summary:focus-visible {
+  outline-offset: -2px;
+}
+
+.archive-disclosure[open] > summary svg {
+  transform: rotate(90deg);
+}

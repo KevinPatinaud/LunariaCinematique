@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { Asset, LibrarySnapshot } from '../../shared/model.js';
+import type { Asset, AssetRef, Cinematic, LibrarySnapshot } from '../../shared/model.js';
 import { assetMatchesTab, buildFolderTree, filterLibraryAssets, folderLabel, normalizeSearch, parentFolders,
   type FolderNode, type LibraryPreferences, type LibraryTab } from '../../shared/libraryBrowser.js';
-import { ASSET_MIME, ASSET_KIND_MIME, isImage } from '../../shared/assets.js';
+import { cinematicUsedAssetCounts, resolveCinematicLibraryAssets, type CinematicLibraryEntry } from '../../shared/game/cinematicSelections.js';
+import { ASSET_MIME, ASSET_KIND_MIME, isGif, isImage } from '../../shared/assets.js';
 import { api } from '../browserBridge.js';
 import { Icon } from './Icon.js';
 import { LibraryResizeHandle } from './LibraryResizeHandle.js';
@@ -17,11 +18,19 @@ const tabs = [
 ] as const;
 const allLabels: Record<LibraryTab, string> = { environment: 'Tous les lieux', character: 'Tous les personnages', enemy: 'Tous les ennemis', prop: 'Tous les objets', ui: 'Tous les modèles', audio: 'Tous les sons', animated: 'Tous les éléments animés' };
 const actionLabels: Record<LibraryTab, string> = { environment: 'Utiliser comme décor', character: 'Ajouter le personnage', enemy: 'Ajouter l’ennemi', prop: 'Ajouter l’objet', ui: 'Appliquer à la bulle', audio: 'Configurer ce son', animated: 'Ajouter au plan' };
+export interface CinematicLibrarySelection {
+  cinematicId: string;
+  doc: Cinematic;
+  pinned: readonly AssetRef[];
+  hidden: readonly AssetRef[];
+  toggle: (ref: AssetRef, usedInCinematic: boolean) => void;
+}
 export interface LibraryProps {
   library: LibrarySnapshot | null; tab: LibraryTab; setTab: (tab: LibraryTab) => void;
   choose: () => void; refresh: () => void; useAsset: (asset: Asset, as: LibraryTab) => boolean | Promise<boolean>;
   disabled: boolean; busy: boolean;
   animatedElements?: ElementLibraryActions;
+  cinematicSelection?: CinematicLibrarySelection;
   collections: {favorites: readonly string[]; recent: readonly string[]; favoriteFolders: readonly string[];
     toggle: (ref: Asset['ref']) => void; toggleFolder: (path: string) => void; use: (ref: Asset['ref']) => void; clearRecent: () => void};
   layout: { preferences: LibraryPreferences; width: number; maxWidth: number; update: (patch: Partial<LibraryPreferences>) => void };
@@ -64,20 +73,26 @@ function FolderTree({ nodes, folder, select, openPaths, toggle, total, allLabel,
   </div>;
 }
 
-function AssetThumbnail({ asset }: { asset: Asset }) {
+function AssetThumbnail({ asset, usedShots = 0 }: { asset: Asset; usedShots?: number }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [asset]);
   return <div className={`asset-image ${asset.kind === 'ui' || asset.kind === 'character' || asset.kind === 'enemy' || asset.kind === 'prop' ? 'checker' : ''}`}>
     {asset.kind === 'audio' ? <Icon name="music" size={27}/> : failed ? <span title="Image illisible · Actualiser pour réessayer"><Icon name="warning" size={22}/></span> : <img onError={() => setFailed(true)} src={asset.thumbnail} loading="lazy" decoding="async" alt="" draggable={false}/>}
+    {usedShots > 0 && <span className="asset-used-badge" title={`Utilisée dans ${usedShots} plan${usedShots > 1 ? 's' : ''} de cette cinématique`}>{usedShots} plan{usedShots > 1 ? 's' : ''}</span>}
   </div>;
 }
 
-function AssetResults({ assets, selectedRef, chosenRefs, onPick, onUse, onReveal, disabled, view, size, resetKey, expanded, tab, empty, favorites, toggleFavorite, actionLabel, picker }: {
+function AssetResults({ assets, selectedRef, chosenRefs, onPick, onUse, onReveal, disabled, view, size, resetKey, expanded, tab, empty, favorites, toggleFavorite, actionLabel, picker,
+  cinematicEntries, cinematicTotal, cinematicOpen, onToggleCinematicOpen, cinematicSelectedRefs, cinematicUsedCounts, onToggleCinematic, showCinematicSection, resultsHeading, query }: {
   assets: Asset[]; selectedRef: string | null; onPick: (ref: string) => void; onUse: (asset: Asset) => void;
   onReveal?: (asset: Asset) => void;
   disabled: boolean; view: LibraryPreferences['view']; size: LibraryPreferences['size']; resetKey: string;
   expanded: boolean; tab: LibraryTab; empty: React.ReactNode; favorites: readonly string[]; toggleFavorite: (ref: Asset['ref']) => void;
   chosenRefs?: readonly string[]; actionLabel: string; picker: boolean;
+  cinematicEntries?: readonly CinematicLibraryEntry[]; cinematicTotal?: number; cinematicOpen?: boolean; onToggleCinematicOpen?: () => void;
+  cinematicSelectedRefs?: ReadonlySet<AssetRef>; cinematicUsedCounts?: ReadonlyMap<AssetRef, number>;
+  onToggleCinematic?: (ref: AssetRef, usedInCinematic: boolean) => void;
+  showCinematicSection?: boolean; resultsHeading?: string; query?: string;
 }) {
   const scroller = useRef<HTMLDivElement>(null), sentinel = useRef<HTMLDivElement>(null);
   const [limit, setLimit] = useState(60);
@@ -90,26 +105,59 @@ function AssetResults({ assets, selectedRef, chosenRefs, onPick, onUse, onReveal
     }, { root, rootMargin: '240px 0px' });
     observer.observe(target); return () => observer.disconnect();
   }, [limit, assets.length, resetKey]);
-  // The sidebar stays mounted while the expanded browser is open, so its scroll is kept.
-  return <div className={`library-results view-${view} size-${size}`} ref={scroller} aria-label="Résultats de la bibliothèque">
-    <div className="asset-grid">{assets.slice(0, limit).map(asset => <div className={`asset-tile ${selectedRef === asset.ref ? 'picked' : ''}`} key={asset.ref}>
+  const renderTile = (asset: Asset, inCinematicSection: boolean, usedShots = 0) => {
+    const isSelectedForCinematic = cinematicSelectedRefs?.has(asset.ref) ?? false;
+    const usedInCinematic = (cinematicUsedCounts?.get(asset.ref) ?? 0) > 0;
+    const folderDisplay = asset.folder.split('/').map(folderLabel).join(' / ') || 'Racine';
+    const metaFolder = inCinematicSection && usedShots > 0
+      ? `${usedShots} plan${usedShots > 1 ? 's' : ''} · ${folderDisplay}`
+      : folderDisplay;
+    const pinLabel = isSelectedForCinematic
+      ? `Retirer de cette cinématique : ${asset.name}`
+      : `Repérer pour cette cinématique : ${asset.name}`;
+    return <div className={`asset-tile ${selectedRef === asset.ref ? 'picked' : ''} ${inCinematicSection ? 'in-cinematic-selection' : ''}`} key={asset.ref}>
       <button className={`asset-card ${selectedRef === asset.ref ? 'picked' : ''}`} data-asset-ref={asset.ref}
         aria-label={asset.name} aria-pressed={selectedRef === asset.ref} disabled={disabled} draggable={!disabled && !expanded && !picker}
         title={`${asset.path}\n${picker ? 'Double-cliquer pour choisir cette image.' : expanded ? 'Double-cliquer pour ajouter au plan et revenir à la scène.' : 'Double-cliquer pour ajouter · Glisser vers la scène.'}`}
         onDragStart={e => { onPick(asset.ref); e.dataTransfer.setData(ASSET_MIME, asset.ref); e.dataTransfer.setData(ASSET_KIND_MIME, tab); e.dataTransfer.effectAllowed = 'copy'; }}
         onClick={() => onPick(asset.ref)} onDoubleClick={() => onUse(asset)}
         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); onUse(asset); } }}>
-        <AssetThumbnail asset={asset}/>
-        <span className="asset-copy"><span className="asset-name">{asset.name}</span><span className="asset-folder">{asset.folder.split('/').map(folderLabel).join(' / ') || 'Racine'}</span></span>
+        <AssetThumbnail asset={asset} usedShots={inCinematicSection ? usedShots : 0}/>
+        <span className="asset-copy"><span className="asset-name">{asset.name}</span><span className="asset-folder">{metaFolder}</span></span>
         {chosenRefs?.includes(asset.ref) && <span className="asset-picker-order" aria-label={`Image choisie ${chosenRefs.indexOf(asset.ref) + 1}`}>{chosenRefs.indexOf(asset.ref) + 1}</span>}
       </button>
+      {onToggleCinematic && <button type="button"
+        className={`asset-cinematic-pin ${isSelectedForCinematic ? 'active' : ''} ${inCinematicSection ? 'remove-mode' : ''}`}
+        title={isSelectedForCinematic ? 'Retirer de la sélection de cette cinématique' : 'Repérer pour cette cinématique'}
+        aria-label={pinLabel} aria-pressed={isSelectedForCinematic} disabled={disabled}
+        onClick={() => onToggleCinematic(asset.ref, usedInCinematic)}>
+        <Icon name={inCinematicSection ? 'close' : 'pin'} size={inCinematicSection ? 12 : 13}/>
+      </button>}
       <div className="asset-tile-actions">
         <button className={`asset-favorite ${favorites.includes(asset.ref) ? 'active' : ''}`} title={favorites.includes(asset.ref) ? 'Retirer des favoris' : 'Ajouter aux favoris'} aria-label={`${favorites.includes(asset.ref) ? 'Retirer des favoris' : 'Ajouter aux favoris'} : ${asset.name}`} aria-pressed={favorites.includes(asset.ref)} disabled={disabled} onClick={()=>toggleFavorite(asset.ref)}><Icon name="star" size={13}/></button>
         <button className="asset-quick-add" title={actionLabel} aria-label={`${actionLabel} : ${asset.name}`} disabled={disabled} onClick={() => onUse(asset)}><Icon name="plus" size={14}/></button>
         {onReveal && asset.kind !== 'audio' && <button type="button" className="asset-reveal" title="Afficher dans l’Explorateur"
           aria-label={`Afficher dans l’Explorateur : ${asset.name}`} disabled={disabled} onClick={() => onReveal(asset)}><Icon name="folder" size={14}/></button>}
       </div>
-    </div>)}</div>
+    </div>;
+  };
+  const selectionItems = cinematicEntries ?? [];
+  const totalSelection = cinematicTotal ?? selectionItems.length;
+  // The sidebar stays mounted while the expanded browser is open, so its scroll is kept.
+  return <div className={`library-results view-${view} size-${size}`} ref={scroller} aria-label="Résultats de la bibliothèque">
+    {showCinematicSection && <section className={`cinematic-selection-section ${selectionItems.length ? 'has-items' : 'is-empty'}`} data-section="cinematic-selection" aria-label="Sélection pour cette cinématique">
+      <button type="button" className={`cinematic-selection-toggle ${cinematicOpen ? 'open' : ''}`} aria-expanded={!!cinematicOpen} onClick={onToggleCinematicOpen}>
+        <Icon name="chevron" size={11}/>
+        <Icon name="pin" size={11}/>
+        <span>POUR CETTE CINÉMATIQUE</span>
+        <strong aria-live="polite">{query?.trim() && selectionItems.length !== totalSelection ? `${selectionItems.length}/${totalSelection}` : totalSelection}</strong>
+      </button>
+      {cinematicOpen && (selectionItems.length
+        ? <div className="asset-grid cinematic-selection-grid">{selectionItems.map(entry => renderTile(entry.asset, true, entry.usedShots))}</div>
+        : <p className="cinematic-selection-empty">{query?.trim() && totalSelection > 0 ? 'Aucune image de cette cinématique ne correspond à la recherche.' : 'Épingle une vignette ou utilise-la dans un plan pour la garder ici.'}</p>)}
+    </section>}
+    {showCinematicSection && resultsHeading && <div className="results-heading results-heading-inline"><span>{resultsHeading}</span><strong aria-live="polite">{assets.length}</strong></div>}
+    <div className="asset-grid" data-section="library-all">{assets.slice(0, limit).map(asset => renderTile(asset, false, 0))}</div>
     {!assets.length && empty}
     {!!assets.length && <div ref={sentinel} className="library-scroll-end">
       {limit < assets.length ? <button className="link-button" onClick={() => setLimit(n => Math.min(n + 60, assets.length))}>Charger la suite</button> : <span>{assets.length} élément{assets.length > 1 ? 's' : ''} · Fin de la sélection</span>}
@@ -126,6 +174,7 @@ export function Library(props: LibraryProps) {
   const [folders, setFolders] = useState<Partial<Record<LibraryTab, string>>>({});
   const folder = folders[tab] ?? '';
   const [picked, setPicked] = useState<string | null>(null), [folderOpen, setFolderOpen] = useState(false);
+  const [cinematicOpen, setCinematicOpen] = useState(true);
   const [large, setLarge] = useState(false), [inserting, setInserting] = useState(false);
   const [openPaths, setOpenPaths] = useState(new Set<string>());
   const navRef = useRef<HTMLDivElement>(null), folderTrigger = useRef<HTMLButtonElement>(null);
@@ -157,6 +206,31 @@ export function Library(props: LibraryProps) {
       setOpenPaths(previous => new Set([...previous, nodes[0].path]));
     }
   }, [tab, nodes]);
+  const cinematicSelection = picker ? undefined : props.cinematicSelection;
+  const cinematicUsedCounts = useMemo(
+    () => (cinematicSelection ? cinematicUsedAssetCounts(cinematicSelection.doc) : undefined),
+    [cinematicSelection?.doc],
+  );
+  const cinematicAll = useMemo(
+    () => (cinematicSelection
+      ? resolveCinematicLibraryAssets(tabAssets, cinematicSelection.doc, {
+        pinned: cinematicSelection.pinned,
+        hidden: cinematicSelection.hidden,
+      })
+      : null),
+    [tabAssets, cinematicSelection?.doc, cinematicSelection?.pinned, cinematicSelection?.hidden],
+  );
+  const cinematicEntries = useMemo(() => {
+    if (!cinematicAll) return [];
+    if (!query.trim()) return cinematicAll.entries;
+    const matched = new Set(filterLibraryAssets(cinematicAll.entries.map(entry => entry.asset), '', query).map(asset => asset.ref));
+    return cinematicAll.entries.filter(entry => matched.has(entry.asset.ref));
+  }, [cinematicAll, query]);
+  const cinematicSelectedRefs = useMemo(
+    () => new Set(cinematicAll?.entries.map(entry => entry.asset.ref) ?? []),
+    [cinematicAll],
+  );
+  const showCinematicSection = !!cinematicSelection && scope === 'all';
   const results = useMemo(() => {
     const base=filterLibraryAssets(tabAssets, scope==='all'?folder:'', query);
     if(scope==='favorites') return base.filter(a=>props.collections.favorites.includes(a.ref));
@@ -166,7 +240,7 @@ export function Library(props: LibraryProps) {
   useEffect(() => {
     if (folder && !tabAssets.some(a => a.folder === folder || a.folder.startsWith(folder + '/'))) setFolders(previous => ({ ...previous, [tab]: '' }));
   }, [tabAssets, folder, tab]);
-  const selected = results.find(a => a.ref === picked);
+  const selected = results.find(a => a.ref === picked) ?? cinematicEntries.find(e => e.asset.ref === picked)?.asset;
   const counts = useMemo(() => Object.fromEntries(tabs.map(([key]) => [key, key === 'animated' ? props.animatedElements?.clips.length ?? 0 : library?.assets.filter(a => assetMatchesTab(a, key) && (!picker || isImage(a.path))).length ?? 0])), [library, !!picker, props.animatedElements?.clips.length]);
   const folderTabs = useMemo(() => {
     const available = new Map<string, LibraryTab>();
@@ -197,6 +271,23 @@ export function Library(props: LibraryProps) {
     setActionError('');
     try { await api.revealLibraryAsset(asset.ref, library.rootPath); }
     catch { setActionError(`Impossible d’afficher « ${asset.name} » dans l’Explorateur. Vérifie que le fichier est toujours dans la bibliothèque.`); }
+  }
+  async function importBackgrounds() {
+    if (!library || disabled || insertLock.current) return;
+    insertLock.current = true; setInserting(true); setActionError('');
+    try {
+      const imported = await api.importImages(true);
+      if (!imported?.length) return;
+      props.refresh();
+      const backdrop = imported.find(asset => assetMatchesTab(asset, 'environment'));
+      if (backdrop) {
+        selectFolder(backdrop.folder);
+        setQuery('');
+        setPicked(backdrop.ref);
+      }
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Impossible d’importer le décor.');
+    } finally { insertLock.current = false; setInserting(false); }
   }
   const folderTree = () => <FolderTree nodes={nodes} folder={folder} select={selectFolder} openPaths={openPaths} toggle={toggleFolder} total={tabAssets.length} allLabel={allLabels[tab]}
     favorites={props.collections.favoriteFolders} toggleFavorite={props.collections.toggleFolder}/>;
@@ -244,9 +335,13 @@ export function Library(props: LibraryProps) {
     {(folder || query) && <button className="button subtle" onClick={() => { selectFolder(''); setQuery(''); }}>Tout afficher</button>}
     {!!folder && !!query && <button className="link-button" onClick={() => selectFolder('')}>Rechercher dans toute la catégorie</button>}
   </div>;
+  const resultsLabel = query ? 'RÉSULTATS' : 'RESSOURCES DISPONIBLES';
   const assetResults = (expanded: boolean) => <AssetResults assets={results} selectedRef={picked} chosenRefs={picker?.multiple ? picker.chosen : undefined} onPick={setPicked} onUse={asset => void useAsset(asset)} disabled={disabled}
     onReveal={window.lunaria && !picker ? asset => void revealAsset(asset) : undefined}
-    view={layout.preferences.view} size={layout.preferences.size} resetKey={`${library?.rootPath}|${tab}|${folder}|${query}|${scope}`} expanded={expanded} tab={tab} empty={empty} favorites={props.collections.favorites} toggleFavorite={props.collections.toggle} actionLabel={picker ? picker.multiple ? 'Choisir cette image' : 'Utiliser cette image' : actionLabels[tab]} picker={!!picker}/>;
+    view={layout.preferences.view} size={layout.preferences.size} resetKey={`${library?.rootPath}|${cinematicSelection?.cinematicId ?? ''}|${tab}|${folder}|${query}|${scope}`} expanded={expanded} tab={tab} empty={empty} favorites={props.collections.favorites} toggleFavorite={props.collections.toggle} actionLabel={picker ? picker.multiple ? 'Choisir cette image' : 'Utiliser cette image' : actionLabels[tab]} picker={!!picker}
+    cinematicEntries={cinematicEntries} cinematicTotal={cinematicAll?.totalCount ?? 0} cinematicOpen={cinematicOpen} onToggleCinematicOpen={() => setCinematicOpen(open => !open)}
+    cinematicSelectedRefs={cinematicSelectedRefs} cinematicUsedCounts={cinematicUsedCounts} onToggleCinematic={cinematicSelection?.toggle}
+    showCinematicSection={showCinematicSection} resultsHeading={resultsLabel} query={query}/>;
 
   return <>
     {!picker && <aside className="library panel" data-library-surface="sidebar" aria-label="Bibliothèque de ressources">
@@ -256,6 +351,8 @@ export function Library(props: LibraryProps) {
       </div></div>
       <button className="library-root" onClick={props.choose} disabled={disabled || props.busy} title={library?.rootPath ?? 'Choisir le dossier commun'}><Icon name="folder" size={16}/><span>{props.busy ? 'Lecture de la bibliothèque…' : library?.rootName ?? 'Connecter ma bibliothèque'}</span><Icon name="chevron" size={12}/></button>
       {tabStrip()}{elements ? <>{search()}<AnimatedElementLibrary actions={elements} assets={library?.assets ?? []} disabled={disabled} query={query}/></> : <>
+      {tab === 'environment' && window.lunaria && <button className="button subtle" disabled={!library || disabled}
+        onClick={() => void importBackgrounds()}><Icon name="plus" size={14}/>Importer un décor</button>}
       {collectionControls()}{search()}
       <div className="folder-navigation" ref={navRef}>
         <button ref={folderTrigger} className={`folder-trigger ${folderOpen ? 'active' : ''}`} aria-expanded={folderOpen} aria-label="Choisir un dossier" disabled={!library || disabled || scope!=='all'} onClick={() => setFolderOpen(!folderOpen)}><Icon name="folder" size={15}/><span>{folder ? folderLabel(folder.split('/').pop()!) : allLabels[tab]}</span><small>{results.length}</small><Icon name="down" size={13}/></button>
@@ -265,10 +362,12 @@ export function Library(props: LibraryProps) {
           {folderTree()}
         </div>}
       </div>
-      {favoriteFolderLinks()}
-      {viewControls()}
-      <div className="results-heading"><span>{query ? 'RÉSULTATS' : 'RESSOURCES DISPONIBLES'}</span><strong aria-live="polite">{results.length}</strong></div>
-      {assetResults(false)}
+      <div className="library-contents">
+        {favoriteFolderLinks()}
+        {viewControls()}
+        {!showCinematicSection && <div className="results-heading"><span>{resultsLabel}</span><strong aria-live="polite">{results.length}</strong></div>}
+        {assetResults(false)}
+      </div>
       {selected && <div className="asset-selection">
         <div className="asset-selection-copy"><strong title={selected.path}>{selected.name}</strong><span>Référence partagée · aucun fichier copié</span></div>
         <button className="icon-button" title="Voir l’aperçu en grand" aria-label="Voir l’aperçu en grand" onClick={() => setLarge(true)}><Icon name="expand" size={15}/></button>
@@ -294,8 +393,12 @@ export function Library(props: LibraryProps) {
             {selected ? <><div className="asset-preview-image checker">{selected.kind === 'audio' ? <audio controls src={selected.url} preload="none" aria-label={`Écouter ${selected.name}`}/> : <img src={selected.url} alt={selected.name}/>}</div>
               <h3>{selected.name}</h3><p className="asset-preview-path">{selected.path}</p><small>{selected.bytes ? (selected.bytes / 1024 / 1024).toFixed(1) + ' Mo · ' : ''}Référence partagée</small>
                <button className="button primary full" disabled={disabled} onClick={() => void useAsset(selected)}><Icon name="plus" size={16}/>{picker ? picker.multiple ? picker.chosen.includes(selected.ref) ? 'Retirer de la sélection' : 'Choisir cette image' : 'Utiliser cette image' : actionLabels[tab]}</button>
-               {!picker && tab !== 'audio' && tab !== 'enemy' && <button className="link-button" disabled={disabled} onClick={() => void useAsset(selected, 'enemy')}>Ajouter comme ennemi</button>}
-               {!picker && tab !== 'audio' && tab !== 'prop' && <button className="link-button" disabled={disabled} onClick={() => void useAsset(selected, 'prop')}>Ajouter comme objet de décoration</button>}
+               {cinematicSelection && <button type="button" className="button subtle full asset-preview-pin" disabled={disabled}
+                 onClick={() => cinematicSelection.toggle(selected.ref, (cinematicUsedCounts?.get(selected.ref) ?? 0) > 0)}>
+                 <Icon name="pin" size={14}/>{cinematicSelectedRefs.has(selected.ref) ? 'Retirer de cette cinématique' : 'Repérer pour cette cinématique'}
+               </button>}
+               {!picker && !isGif(selected.path) && tab !== 'audio' && tab !== 'enemy' && <button className="link-button" disabled={disabled} onClick={() => void useAsset(selected, 'enemy')}>Ajouter comme ennemi</button>}
+               {!picker && !isGif(selected.path) && tab !== 'audio' && tab !== 'prop' && <button className="link-button" disabled={disabled} onClick={() => void useAsset(selected, 'prop')}>Ajouter comme objet de décoration</button>}
             </> : <div className="asset-preview-empty"><Icon name="image" size={32}/><p>Sélectionne une ressource pour l’examiner ici.</p><small>Un clic pour choisir.<br/>Double-clic pour l’utiliser.</small></div>}
              {!!(picker?.error || actionError) && <p className="library-inline-error" role="alert">{picker?.error || actionError}</p>}<div className="asset-preview-note"><Icon name="leaf" size={16}/><span>Les images restent dans ta bibliothèque. Seul leur chemin est enregistré.</span></div>
            </aside>

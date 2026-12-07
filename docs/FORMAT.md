@@ -26,7 +26,7 @@ library://01_europe/lunaria/interieur_serre/greenhouse_aisle_wide_variant_v01.pn
 
 La racine Windows est uniquement dans les réglages locaux de l'éditeur. Les séparateurs JSON sont `/`, y compris sous Windows. Unicode, espaces et casse sont conservés. Les chemins absolus, `..`, `.` et liens symboliques sortant de la racine sont refusés. Les références sont sensibles à la casse sur les plateformes qui le sont ; éviter deux fichiers ne différant que par la casse.
 
-L'éditeur accepte PNG, JPG/JPEG, WebP pour les images ; WAV, OGG, MP3 pour l'audio. Une entrée animée déplace une image entière. Un GIF n’est pas interprété comme une animation de personnage. Une spritesheet se découpe par régions dans le catalogue d’animations ; l’image fixe d’un acteur n’est pas découpée automatiquement.
+L’éditeur accepte PNG, JPG/JPEG et WebP pour les images, ainsi que WAV, OGG et MP3 pour l’audio. Un plan peut aussi utiliser un GIF comme décor. Le Studio et le jeu suivent l’horloge du plan. La composition et l’export JPG affichent la première image du GIF. La publication embarque le GIF original avec un lecteur Godot compatible. Les animations de personnage utilisent notamment les planches de sprites du catalogue.
 
 ## Plan
 
@@ -40,7 +40,7 @@ Le décor peut être absent dans un brouillon (`asset: null`). `cover` remplit l
 
 Caméra : `fixed`, `zoom_in`, `zoom_out`, `pan_left`, `pan_right`, `pan_up`, `pan_down`. `intensity` va de 0 à 1. Les zooms/panoramiques interpolent avec smoothstep. Les bulles restent en coordonnées écran ; les pointes attachées suivent le personnage transformé par la caméra.
 
-`transition` : `cut` ou `fade`. `fade` est un fondu **depuis le noir au début du plan**. `exitTransition` utilise les mêmes valeurs : `fade` noircit le plan à sa sortie, après la durée minimale et toutes les répliques. Sa durée (au plus 3 s) s'ajoute au temps du plan. Si le passage au plan suivant attend un clic, ce clic déclenche le fondu. Un document sans `exitTransition` conserve une sortie par coupe. Il n'y a pas de chevauchement temporel de deux plans.
+`transition` : `cut` ou `fade`. `fade` est un fondu **depuis le noir au début du plan**. `exitTransition` accepte `cut`, `fade` et `crossfade` : `fade` noircit le plan à sa sortie, après la durée minimale et toutes les répliques. Sa durée (au plus 3 s) s'ajoute au temps du plan. Si le passage au plan suivant attend un clic, ce clic déclenche le fondu. Un document sans `exitTransition` conserve une sortie par coupe. Avec `crossfade`, la première image du plan suivant remplace progressivement le plan courant. L’horloge du plan suivant démarre à la fin du passage, et son fondu depuis le noir est omis pour ce passage. Sur le dernier plan, `crossfade` équivaut à une coupe.
 
 Audio : `null` ou `{asset, volume, loop}`. La piste commence à l'entrée du plan, s'arrête à sa sortie et se met en pause avec le lecteur. Le même fichier affecté au plan suivant redémarre, sans continuité garantie.
 
@@ -174,7 +174,7 @@ Ces valeurs complètent les préréglages précédents pour les personnages, enn
 | `exit.preset` | `rise` | Envol en fondu | Montée avec disparition progressive |
 | `exit.preset` | `fall` | Chute en fondu | Descente avec disparition progressive |
 
-Dans le Studio, **Roulade** et **Sursaut** sont proposés en lecture ponctuelle par défaut ; les quatre autres nouveaux effets de mouvement sont bouclés. L’auteur peut modifier `loop` et `reverse`. Les effets de mouvement commencent après l’entrée, utilisent `intensity` et se superposent à `movement`. Une sortie conserve la pose atteinte à son heure de début, puis anime cette pose jusqu’à l’opacité nulle, comme les sorties précédentes.
+Dans le Studio, **Roulade** et **Sursaut** sont proposés en lecture ponctuelle par défaut ; les quatre autres nouveaux effets de mouvement sont bouclés. L’auteur peut modifier `loop` et `reverse`. Les effets de mouvement commencent après l’entrée, utilisent `intensity` et se superposent à `movement`. Une sortie conserve la pose atteinte à son heure de début, puis anime cette pose jusqu’à l’opacité nulle. Avec la sortie **Fondu**, le trajet A → B continue selon ses propres réglages jusqu’à l’opacité nulle.
 
 Les copies du schéma et du lecteur doivent inclure ces nouvelles valeurs ; une ancienne énumération ne les accepte pas simplement parce que le numéro du schéma est reconnu. Voir le [guide courant](GUIDE_V1_10.md#animer-un-élément-dans-une-cinématique) pour les commandes de l’inspecteur.
 

@@ -5,6 +5,7 @@ import type {
   LevelDefinition,
 } from "../../shared/game/types.js";
 import { campaignOf } from "../../shared/game/campaign.js";
+import { isContentArchived } from "../../shared/game/contentArchives.js";
 import {
   levelTravelBookSource,
   resolveStepTarget,
@@ -75,6 +76,7 @@ export function LevelCampaignPosition({
   onOpenFilm?: (film: CampaignFilm) => void;
   onSelectLevel?: (levelId: string) => void;
 }) {
+  const archived = isContentArchived(project, "levels", level.id);
   const position = levelPosition(project, level.id),
     previousTarget = resolveStepTarget(project, position.previous),
     nextTarget = resolveStepTarget(project, position.next),
@@ -100,9 +102,11 @@ export function LevelCampaignPosition({
         </h2>
         {position.preparing && <p className="gd-preparing-note">Suite en préparation · après la fin actuelle, non publié.</p>}
         <p>
-          {position.index < 0
-            ? "Conservé dans le Studio. Il sera publié lorsque tu l’ajouteras au parcours."
-            : `${position.previous ? "Après « " + stepTitle(project, position.previous) + " »" : "Au début du jeu"} · ${position.next ? "puis « " + stepTitle(project, position.next) + " »" : "puis fin de campagne"}`}
+          {archived
+            ? "Désarchive ce niveau pour le placer dans le parcours."
+            : position.index < 0
+              ? "Conservé dans le Studio. Il sera publié lorsque tu l’ajouteras au parcours."
+              : `${position.previous ? "Après « " + stepTitle(project, position.previous) + " »" : "Au début du jeu"} · ${position.next ? "puis « " + stepTitle(project, position.next) + " »" : "puis fin de campagne"}`}
         </p>
         {travelSource && (
           <small className="level-travel-book-note">
@@ -170,16 +174,18 @@ export function LevelCampaignPosition({
             Voir dans la campagne
           </button>
         )}
-        <button
-          onClick={() => {
-            setPlacement(afterLevel(project, level.id));
-            setEditing(!editing);
-          }}
-        >
-          {position.index < 0 ? "Ajouter au parcours…" : "Changer sa place…"}
-        </button>
+        {!archived && (
+          <button
+            onClick={() => {
+              setPlacement(afterLevel(project, level.id));
+              setEditing(!editing);
+            }}
+          >
+            {position.index < 0 ? "Ajouter au parcours…" : "Changer sa place…"}
+          </button>
+        )}
       </div>
-      {editing && (
+      {editing && !archived && (
         <div className="level-placement-form">
           <PlacementChoice
             project={project}

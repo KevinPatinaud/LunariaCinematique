@@ -13,6 +13,7 @@ valeurs de gameplay. Il est maintenu dans le dépôt Studio et référencé par 
 | Présentation et animations | `src/shared/presentation/` ; `docs/ARCHITECTURE_V1_10.md` | `game/domain/presentation/`, `game/presentation/` et lecteurs du catalogue |
 | Films, mouvement et audio | `src/shared/model.ts`, `schema.ts`, `motion.ts`, `cinematicAudio.ts` ; `docs/FORMAT.md` | `game/addons/lunaria_cinematics/` et intégration narrative |
 | Publication et médias | `src/main/campaignPublisher.ts` ; `docs/INTEGRATION_GODOT.md` | `game/content/design/game_content.json`, `game/content/cinematics/`, `game/LunariaArtLibrary/` |
+| Écran de démarrage | `src/shared/game/startupScreen.ts` et publication des images dans le catalogue | `game/content/design/startup_screen_config.gd` et `game/app/startup/` |
 
 Les chemins côté jeu sont relatifs à `C:/dev/Lunaria`. Le mini-projet `godot/`
 du Studio sert aux essais du lecteur et ne remplace pas le jeu Android.
@@ -42,6 +43,11 @@ documents d’auteur ne sont pas gérés par ce manifeste.
    règles en GDScript. Vérifier séparément données et comportement.
 5. Les répertoires `.specify/`, `.agents/` et `specs/` restent à la racine des
    dépôts, hors du projet `game/` et des artefacts Electron livrés.
+
+Un décor GIF est livré comme média brut. Le Studio contrôle sa structure et le
+lecteur cible. `CinematicGif.gd` décode le média en suivant le temps du plan.
+Les filtres d’export et l’optimiseur du jeu incluent le fichier avec ses octets
+d’origine.
 
 ## Changer le contrat
 

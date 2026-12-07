@@ -108,3 +108,28 @@ test('exit fade starts after a late dialogue and after a required plan click', (
   current = tickPlayback(doc, current, .4);
   assert.equal(current.shotIndex, 1);
 });
+
+test('crossfade starts on confirmation and replaces the next entry fade only during continuous playback', () => {
+  const doc = fixture();
+  doc.shots[0].endAdvance = 'click';
+  doc.shots[0].exitTransition = { type: 'crossfade', duration: .5 };
+  doc.shots[1].transition = { type: 'fade', duration: .6 };
+  const waiting = tickPlayback(doc, beginPlayback(), 2);
+  assert.equal(waiting.exitElapsed, undefined);
+  const blending = tickPlayback(doc, advanceDialogue(doc, waiting), .25);
+  assert.equal(blending.shotIndex, 0);
+  assert.equal(blending.exitElapsed, .25);
+  const paused = { ...blending, paused: true };
+  assert.equal(tickPlayback(doc, paused, 2), paused);
+  const next = tickPlayback(doc, blending, .5);
+  assert.equal(next.shotIndex, 1);
+  assert.equal(next.elapsed, .25);
+  assert.equal(next.suppressEntryFade, true);
+  assert.equal(beginPlayback(1).suppressEntryFade, undefined);
+});
+
+test('a crossfade on the last plan adds no visual delay', () => {
+  const doc = fixture();
+  doc.shots[3].exitTransition = { type: 'crossfade', duration: .5 };
+  assert.equal(tickPlayback(doc, beginPlayback(3), 2).finished, true);
+});

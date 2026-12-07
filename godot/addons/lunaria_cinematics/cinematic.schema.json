@@ -170,7 +170,8 @@
                 "type": "string",
                 "enum": [
                   "cut",
-                  "fade"
+                  "fade",
+                  "crossfade"
                 ]
               },
               "duration": {

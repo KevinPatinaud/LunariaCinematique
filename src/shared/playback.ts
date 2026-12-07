@@ -1,16 +1,18 @@
 import type { Cinematic } from './model.js';
 import {autoDialogueDuration, textNeedsCompletion} from './textAnimation.js';
-import { shotExitDuration } from './cinematicAudio.js';
+import { shotCrossfadeDuration, shotExitDuration } from './cinematicAudio.js';
 /** Resolve a selected plan against the current order. Omitted/stale IDs fall back to the first plan. */
 export function playbackStartIndex(doc: Pick<Cinematic, 'shots'>, shotId?: string): number {
   return shotId === undefined ? 0 : Math.max(0, doc.shots.findIndex(shot => shot.id === shotId));
 }
-export interface Playback { clock?: number; bubbleOpenedAt?: Record<string, number>; textCompletedAt?: number; exitElapsed?: number; exitDuration?: number; shotIndex: number; elapsed: number; dialogueIndex: number; dialogueElapsed: number; paused: boolean; finished: boolean }
+export interface Playback { suppressEntryFade?: boolean; clock?: number; bubbleOpenedAt?: Record<string, number>; textCompletedAt?: number; exitElapsed?: number; exitDuration?: number; shotIndex: number; elapsed: number; dialogueIndex: number; dialogueElapsed: number; paused: boolean; finished: boolean }
 export const beginPlayback = (shotIndex = 0): Playback => ({ shotIndex, elapsed: 0, dialogueIndex: 0, dialogueElapsed: 0, paused: false, finished: false });
 const EPS = 1e-9;
 function finishShot(doc: Cinematic, state: Playback): Playback {
   if (state.shotIndex + 1 >= doc.shots.length) return { ...state, finished: true };
-  return { ...beginPlayback(state.shotIndex + 1), clock: state.clock ?? 0 };
+  const next: Playback = { ...beginPlayback(state.shotIndex + 1), clock: state.clock ?? 0 };
+  if (shotCrossfadeDuration(doc, state.shotIndex) > 0) next.suppressEntryFade = true;
+  return next;
 }
 function rememberBubble(doc: Cinematic, state: Playback): Playback {
   const shot = doc.shots[state.shotIndex], bubble = shot?.bubbles[state.dialogueIndex];

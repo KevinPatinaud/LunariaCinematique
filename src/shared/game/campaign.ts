@@ -4,10 +4,26 @@ import type { CampaignSequence, CampaignStep, GameProject, ProgressionMilestoneK
 export const isProgressionMilestone=(step:CampaignStep):step is Extract<CampaignStep,{kind:ProgressionMilestoneKind}>=>step.kind==='unlock_travel_book'||step.kind==='unlock_herbarium';
 /** Authoring projects may contain unused levels; publishing never changes that document. */
 export function campaignOf(project:GameProject):CampaignSequence {
- return project.campaign ?? {steps:project.levels.map(l=>({id:'step_'+l.id,kind:'level' as const,levelId:l.id})),cinematics:[]};
+ const campaign = project.campaign ?? {
+  steps: project.levels.map((level) => ({ id: 'step_' + level.id, kind: 'level' as const, levelId: level.id })),
+  cinematics: [],
+ };
+ const archives = project.contentArchives;
+ if (!archives || (!archives.levels.length && !archives.cinematics.length)) return campaign;
+ const levelIds = new Set(archives.levels);
+ const documentIds = new Set(archives.cinematics);
+ const filmIds = new Set(campaign.cinematics
+  .filter((film) => documentIds.has(film.documentId))
+  .map((film) => film.id));
+ const steps = campaign.steps.filter((step) => {
+  if (step.kind === 'level') return !levelIds.has(step.levelId);
+  if (step.kind === 'cinematic') return !filmIds.has(step.cinematicId);
+  return true;
+ });
+ return steps.length === campaign.steps.length ? campaign : { ...campaign, steps };
 }
 export function ensureCampaign(project:GameProject):CampaignSequence {
- return project.campaign ??= structuredClone(campaignOf(project));
+ return project.campaign = campaignOf(project);
 }
 /** The end card, passive progression milestones, and everything after end are outside playable steps. */
 export function playableCampaignSteps(project:GameProject):CampaignStep[] {
@@ -57,6 +73,7 @@ export function safeMoviePath(file:unknown):file is string {
 export function compileCampaign(project:GameProject):GameProject {
  const result=structuredClone(project),campaign=ensureCampaign(result);
  delete result.contentArchives;
+ delete result.cinematicSelections;
  const end=campaign.steps.findIndex(s=>s.kind==='end');
  if(end>=0){
   const deferredMilestones=campaign.steps.slice(end+1).filter(isProgressionMilestone);

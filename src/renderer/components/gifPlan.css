@@ -1,0 +1,9 @@
+.gif-plan-back { margin-bottom: 12px; }
+.gif-plan-source, .gif-plan-previews { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.gif-plan-source label { display: grid; flex: 1 1 260px; gap: 5px; font-size: 12px; min-width: 0; }
+.gif-plan-source select { width: 100%; }
+.gif-plan-previews { align-items: start; margin: 14px 0 8px; }
+.gif-plan-previews figure { flex: 1 1 235px; min-width: 0; margin: 0; }
+.gif-plan-previews figcaption { margin-bottom: 5px; overflow-wrap: anywhere; font-size: 12px; }
+.gif-plan-previews img { display: block; width: 100%; height: auto; max-height: 240px; aspect-ratio: 20 / 9; object-fit: contain; background: #101811; border: 1px solid #42583b; border-radius: 8px; }
+.gif-plan-actions { flex-wrap: wrap; }

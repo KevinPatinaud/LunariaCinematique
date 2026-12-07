@@ -46,7 +46,23 @@ export function isPanoramicBackground(ref: string, size: ImageSize): boolean {
   const ratio = size.width / size.height;
   return ratio > 2 && (ref.includes('_wide_v01.') || Math.abs(ratio / (20 / 9) - 1) < .01);
 }
+export interface StartupImageTarget {
+  period?: { start: string; end: string };
+  week?: number;
+  previous?: AssetRef;
+}
+
+export function isStartupPanorama({ width, height }: ImageSize): boolean {
+  return Math.abs(width - height * 20 / 9) <= .5;
+}
+
+export function exactPanoramaSize({ width, height }: ImageSize): ImageSize {
+  const scale = Math.floor(Math.min(width / 20, height / 9));
+  return { width: scale * 20, height: scale * 9 };
+}
+
 export interface BackgroundCorrectionRequest {
+  startupTarget?: StartupImageTarget;
   context?: ImageTaskContext;
   ref: AssetRef;
   instructions: string;
@@ -73,4 +89,5 @@ export interface BackgroundCorrectionJob extends ImageTaskMetadata {
   width?: number;
   height?: number;
   backupPath?: string;
+  variantRef?: AssetRef;
 }

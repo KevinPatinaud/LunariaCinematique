@@ -83,9 +83,16 @@ export function groupForEnemy(
 ): SpawnGroup {
   const copy = { ...group, enemyId: enemy.id };
   if (usesPlacement(enemy)) {
-    const col = Math.min(7, Math.max(0, Math.floor(enemyRules(enemy).spawn.x))),
-      row = group.lane >= 0 ? group.lane : 2;
-    copy.placement ??= { rowMin: row, rowMax: row, colMin: col, colMax: col };
+    if (
+      enemy.id === "plaque" && (group.enemyId !== enemy.id || !group.placement)
+    ) {
+      copy.lane = -1;
+      copy.placement = { rowMin: 0, rowMax: 4, colMin: 4, colMax: 7 };
+    } else if (!copy.placement) {
+      const col = Math.min(7, Math.max(0, Math.floor(enemyRules(enemy).spawn.x))),
+        row = group.lane >= 0 ? group.lane : 2;
+      copy.placement = { rowMin: row, rowMax: row, colMin: col, colMax: col };
+    }
   } else delete copy.placement;
   return copy;
 }

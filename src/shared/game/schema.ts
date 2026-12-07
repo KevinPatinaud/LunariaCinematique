@@ -837,6 +837,8 @@ GAME_SCHEMA.properties!.cinematics={type:'array',minItems:0,maxItems:500,items:c
 GAME_SCHEMA.properties!.levels.items!.properties!.laneCaptureSeedReward=num(0,10000,true);
 import { HOME_SCREEN_SCHEMA } from './homeScreenSchema.js';
 GAME_SCHEMA.properties!.homeScreen=HOME_SCREEN_SCHEMA;
+import { STARTUP_SCREEN_SCHEMA } from './startupScreen.js';
+GAME_SCHEMA.properties!.startupScreen = STARTUP_SCREEN_SCHEMA;
 import {ENEMY_RULES_SCHEMA} from './enemyRulesSchema.js';
 const enemySchema=GAME_SCHEMA.properties!.balance.properties!.enemies;
 enemySchema.maxItems=128;
@@ -849,6 +851,19 @@ import { LEVEL_LUNA_REWARDS_SCHEMA, LUNA_ECONOMY_SCHEMA } from './lunasSchema.js
 GAME_SCHEMA.properties!.lunas = LUNA_ECONOMY_SCHEMA;
 GAME_SCHEMA.properties!.levels.items!.properties!.lunaRewards = LEVEL_LUNA_REWARDS_SCHEMA;
 
+const selectionAssetRef: Rule = {
+  type: 'string',
+  minLength: 11,
+  maxLength: 1024,
+  pattern: '^library://[^\\\\\\u0000-\\u001f:?#]+$',
+};
+const selectionAssetList: Rule = {
+  type: 'array',
+  minItems: 0,
+  maxItems: 500,
+  items: selectionAssetRef,
+};
+
 export const AUTHORING_GAME_SCHEMA: Rule = {
   ...GAME_SCHEMA,
   $id: 'https://lunaria.local/game-authoring.schema.json',
@@ -858,5 +873,20 @@ export const AUTHORING_GAME_SCHEMA: Rule = {
       cinematics: {...array((cinematicSchema as Rule).properties!.id, 500), minItems: 0},
       levels: {...array(GAME_SCHEMA.properties!.levels.items!.properties!.id, 200), minItems: 0},
     }),
+    cinematicSelections: {
+      type: 'array',
+      minItems: 0,
+      maxItems: 500,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'pinned'],
+        properties: {
+          id: (cinematicSchema as Rule).properties!.id,
+          pinned: selectionAssetList,
+          hidden: selectionAssetList,
+        },
+      },
+    },
   },
 };

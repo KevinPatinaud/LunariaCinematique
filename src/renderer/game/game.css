@@ -20,6 +20,11 @@
 .gd-wave-reward{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin:8px 0 18px;padding:14px 16px;border:1px solid #4a5f3e;border-radius:8px;background:#203023}.gd-wave-reward .gd-field{width:260px;margin:0}.gd-wave-reward p{flex:1;min-width:240px;margin:0}
 .gd-plaque-placement{display:flex;align-items:end;gap:12px;flex-wrap:wrap;padding:10px 12px 14px;margin-bottom:8px;border:1px solid #566449;border-radius:8px;background:#263529}.gd-plaque-placement>label,.gd-plaque-placement .gd-field{min-width:128px;max-width:165px;margin:0}.gd-plaque-placement>label{display:grid;gap:5px;font-size:12px}.gd-plaque-placement p{flex-basis:100%;margin:2px 0 0;color:#becaa9;font-size:12px}.gd-spawn-position{font-size:12px;color:#dec799}
 .gd-plaque-placement>label{min-width:230px;max-width:260px}
+.gd-spawn-position-button{display:grid;gap:3px;text-align:left}
+.gd-spawn-position-button small{color:#dec799;font-size:11px}
+.studio-dialog .gd-plaque-grid-editor>label{display:grid;gap:5px}
+.studio-dialog .gd-plaque-grid-editor>p{margin:8px 0 0}
+.gd-spawn-rules-summary{margin:8px 0 0}
 .gd-balance{display:flex;flex:1;min-height:0;min-width:0}.gd-catalog{width:245px;min-width:210px;padding:14px;overflow:auto;border-right:1px solid #354036;display:flex;flex-direction:column;gap:6px;background:#1d2521}.gd-catalog button{text-align:left;background:transparent;border-color:transparent;padding:10px 14px}.gd-catalog button.selected{background:#394d2e;border-color:#97a268}.gd-catalog small{display:block;color:#8fa480;font-size:10px;margin-top:4px}.gd-balance-form{padding:28px 42px;flex:1;min-width:0}.gd-balance-form .gd-form-grid{max-width:950px}.gd-footer{height:28px;min-height:28px;border-top:1px solid #3b4b2e;background:#1b2718;color:#8fa680;padding:0 18px;display:flex;justify-content:space-between;align-items:center;font-size:10px;gap:10px;flex-shrink:0}.gd-footer button{background:none;padding:3px 9px;border:0;font-size:10px;color:#a9c08f}.gd-footer .gd-error{color:#f0b19b}
 .gd-message{position:absolute;z-index:90;bottom:41px;left:50%;transform:translateX(-50%);width:min(760px,80%);background:#33492b;box-shadow:0 8px 25px #0007;border:1px solid #738a50;border-radius:9px;padding:10px 12px 10px 18px;display:flex;align-items:center;gap:12px;white-space:pre-wrap;color:#e0e9cd;font-size:12px;line-height:1.6}.gd-message>span{flex:1;overflow-wrap:anywhere}.gd-recents,.gd-issues{position:absolute;z-index:60;top:95px;right:22px;background:#22351f;border:1px solid #9ca873;border-radius:9px;padding:20px;box-shadow:0 20px 70px #000a;width:min(660px,90%);max-height:75%;overflow:auto}.gd-recents>button,.gd-issues>button{display:block;text-align:left;width:100%;margin-top:10px;white-space:normal}.gd-recents small,.gd-issues small{display:block;color:#a8b697;font-size:10px;overflow-wrap:anywhere;margin-top:4px}.gd-recovery{display:flex;align-items:center;gap:12px;background:#575639;padding:10px 20px;color:#f1e3ba}.gd-story{margin:20px 0}.gd-mid-dialogue{border-top:1px solid #42563b;padding-top:14px}.gd-mid-dialogue .gd-section-heading{align-items:start}.gd-mid-dialogue .gd-section-heading>.gd-field{min-width:220px}.gd-story-line{display:grid;grid-template-columns:140px 1fr 34px;gap:9px;align-items:start;margin-bottom:10px}
 @media(max-width:1250px){.gd-toolbar{padding:6px 14px;gap:8px}.gd-project-name{max-width:200px}.gd-toolbar .gd-inline{justify-content:flex-end}.gd-shell button{font-size:11px}.gd-sections>span{display:none}.gd-level-main{padding:18px}.gd-balance-form{padding:20px}.gd-level-list{width:244px}.gd-form-grid{gap:12px}.gd-section-heading{flex-wrap:wrap;gap:6px}}
@@ -60,6 +65,8 @@
 .gd-delivery-menu .gd-delivery-errors { white-space: normal; color: #ffd1ad; border-color: #947653; background: #473e2c; text-align: left; }
 .gd-delivery-menu .gd-deploy-android { white-space: normal; line-height: 1.5; background: #356b65; border-color: #75aaa1; color: #effff9; }
 .gd-delivery-menu .gd-deploy-android:hover:not(:disabled) { background: #43877f; }
+.gd-delivery-menu .gd-play-store { white-space: normal; line-height: 1.5; background: #775a26; border-color: #cfa960; color: #fff7e2; }
+.gd-delivery-menu .gd-play-store:hover:not(:disabled) { background: #8f6d2f; }
 .gd-android-status { flex:none; margin:8px 18px; padding:12px 16px; border:1px solid #75aaa1; border-left:5px solid #8ad3c1; border-radius:9px; background:#203f37; }
 .gd-android-status-heading { display:flex; align-items:center; gap:12px; color:#effff9; }
 .gd-android-status-heading strong { flex:1; font-size:14px; }
@@ -78,6 +85,9 @@
 .gd-tools > summary > span { margin-left: 10px; font-size: 11px; color: #a7bc98; }
 .gd-tools .lp-navigation { border-bottom: 0; }
 .gd-issues-list { display: grid; gap: 10px; }
+.gd-issue-recovery { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 15px; border: 1px solid #7fa668; border-left: 4px solid #a8d483; border-radius: 8px; background: #263d28; color: #e9f2dd; }
+.gd-issue-recovery strong { display: block; color: #eef7dc; font-size: 13px; margin-bottom: 3px; }
+.gd-issue-recovery p { margin: 0; color: #c7d9b8; font-size: 12px; line-height: 1.5; }
 .gd-issues-list > button, .gd-issue-details { display: block; border: 1px solid #60734f; border-radius: 8px; background: #2b3c29; color: #e5ecd9; padding: 13px; text-align: left; white-space: normal; font-size: 13px; line-height: 1.6; }
 .gd-issues-list > button:hover { background: #3a4e31; }
 .gd-issues-list b { display: block; color: #efd297; }

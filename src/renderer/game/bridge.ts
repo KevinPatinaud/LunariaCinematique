@@ -16,9 +16,20 @@ const browser:GameAPI={
  async testAbility(){throw new Error('Le test de combat nécessite Lunaria Studio pour ordinateur.');},
  async playLevel(){throw new Error('Le lancement d’un niveau nécessite l’application Lunaria Studio pour ordinateur.');},
  async build(){throw new Error('La construction PC et Android nécessite l’application Lunaria Studio pour ordinateur.');},
+ async preparePlayStoreRelease(){throw new Error('La préparation Google Play (.aab) nécessite l’application Lunaria Studio pour ordinateur.');},
+ async buildPlayStoreRelease(){throw new Error('La construction Google Play (.aab) nécessite l’application Lunaria Studio pour ordinateur.');},
+ onPlayStoreReleaseProgress(){return()=>{};},
+ async revealPlayStoreArtifact(){throw new Error('L’ouverture du dossier local nécessite l’application Lunaria Studio pour ordinateur.');},
+ async openPlayConsole(){throw new Error('L’ouverture de Google Play Console nécessite l’application Lunaria Studio pour ordinateur.');},
  async deployAndroid(){throw new Error('Le déploiement sur téléphone nécessite l’application Lunaria Studio pour ordinateur.');},
  async publishWeb(){throw Error('La publication du niveau Web nécessite Lunaria Studio pour ordinateur.');},
  onAndroidDeploymentProgress(){return()=>{};},
- async publish(){throw new Error('La publication groupée (parcours, films et bibliothèque partagée) est disponible dans Electron. Le navigateur permet seulement d’enregistrer le projet du Studio.');}
+ async inspectMissingAssets(){return {recoverable:[]};},
+ async restoreMissingAssets(){throw new Error('La restauration des ressources depuis le jeu nécessite Lunaria Studio pour ordinateur.');},
+ async publish(){throw new Error('La publication groupée (parcours, films et bibliothèque partagée) est disponible dans Electron. Le navigateur permet seulement d’enregistrer le projet du Studio.');},
+ async preparePublish(){throw new Error('La publication groupée (parcours, films et bibliothèque partagée) est disponible dans Electron. Le navigateur permet seulement d’enregistrer le projet du Studio.');},
+ async executePublish(){throw new Error('La publication groupée (parcours, films et bibliothèque partagée) est disponible dans Electron. Le navigateur permet seulement d’enregistrer le projet du Studio.');},
+ async choosePublishGameRoot(){throw new Error('La sélection du dossier Godot est disponible dans Electron.');},
+ onPublishProgress(){return()=>{};}
 };
 export const gameAPI:GameAPI=window.lunariaGame??browser;

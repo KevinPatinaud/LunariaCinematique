@@ -3,6 +3,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {campaignOf} from '../../src/shared/game/campaign.js';
+import type {GameProject} from '../../src/shared/game/types.js';
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 test('level ten, retreat objective and editable pushing settings survive saving and reopening',async()=>{
  test.setTimeout(90000);
@@ -10,7 +12,9 @@ test('level ten, retreat objective and editable pushing settings survive saving 
  const file=path.join(dir,'compactor.game.json'),profile=path.join(dir,'profile');
  await fs.mkdir(profile);
  await fs.copyFile('C:/dev/Lunaria/HISTOIRE DE LUNARIA/Cinematiques studio/lunaria.game.json',file);
- const sourceBoss=JSON.parse(await fs.readFile(file,'utf8')).balance.enemies.find((e:{id:string})=>e.id==='compactor');
+ const source=JSON.parse(await fs.readFile(file,'utf8')) as GameProject;
+ const sourceBoss=source.balance.enemies.find(enemy=>enemy.id==='compactor')!;
+ const sourceLevel=source.levels.find(level=>level.id==='level_compactor_10')!;
  await fs.writeFile(path.join(profile,'settings.json'),JSON.stringify({libraryRoot:'C:/dev/Lunaria/LunariaArtLibrary'}));
  await fs.writeFile(path.join(profile,'game-recents.json'),JSON.stringify([{path:file,title:'Lunaria',updatedAt:new Date().toISOString()}]));
  const env={...process.env,LUNARIA_E2E:'1',LUNARIA_TEST_USER_DATA:profile};delete env.LUNARIA_DEV_URL;
@@ -26,7 +30,10 @@ test('level ten, retreat objective and editable pushing settings survive saving 
    dialog.showMessageBox=async()=>({response:1,checkboxChecked:false});
   },file);
   await page.locator('.studio-sections').getByRole('button',{name:/^Niveaux/}).click();
-  await page.locator('.gd-level-items').getByRole('button',{name:/10 - Faire reculer l’acier/}).click();
+  const levels=page.locator('.gd-level-items');
+  if(source.contentArchives?.levels.includes(sourceLevel.id))
+   await levels.locator('.archive-disclosure > summary').click();
+  await levels.getByRole('button').filter({has:page.getByText(sourceLevel.title,{exact:true})}).click();
   await page.getByRole('navigation',{name:'Édition du niveau'}).getByRole('button',{name:'Paramètres',exact:true}).click();
   await expect(page.getByLabel('Objectif du niveau')).toHaveValue('repel_boss');
   await expect(page.getByLabel('Consigne du niveau')).toContainText('Interrompez les poussées du Compresseur');
@@ -40,7 +47,7 @@ test('level ten, retreat objective and editable pushing settings survive saving 
   await expect(page.getByLabel('Poussées et surchauffe',{exact:true})).toBeChecked();
   await expect(page.getByLabel('Poussées à interrompre',{exact:true})).toHaveValue('3');
   await expect(page.getByLabel('Dégâts bruts par poussée',{exact:true})).toContainText('39 → 52 → 65');
-  await expect(page.getByLabel('Graines par poussée interrompue',{exact:true})).toHaveValue(String(sourceBoss.rules.pushing.seedReward??0));
+  await expect(page.getByLabel('Graines par poussée interrompue',{exact:true})).toHaveValue(String(sourceBoss.rules?.pushing?.seedReward??0));
   await page.getByLabel('Graines par poussée interrompue',{exact:true}).fill('73');
   await page.getByLabel('Graines par poussée interrompue',{exact:true}).press('Tab');
   await page.getByLabel('Résistance par poussée',{exact:true}).scrollIntoViewIfNeeded();
@@ -89,7 +96,7 @@ test('level ten, retreat objective and editable pushing settings survive saving 
   expect(saved.balance.enemies.find((e:{id:string})=>e.id==='compactor').rules.pushing.escortInterval).toBe(7);
   expect(saved.balance.enemies.find((e:{id:string})=>e.id==='compactor').visual.rollingParts[0].radius.x).toBe(.026);
   expect(saved.balance.enemies.find((e:{id:string})=>e.id==='compactor').visual.rollingDrums[0].left.top.x).toBe(.205);
-  expect(saved.campaign.steps.at(-1).cinematicId).toBe('film_nursery_11');
+  expect(saved.campaign.steps).toEqual(campaignOf(source).steps);
   expect(errors).toEqual([]);
   await app.evaluate(({BrowserWindow})=>{for(const w of BrowserWindow.getAllWindows())w.destroy();});
   await app.close();

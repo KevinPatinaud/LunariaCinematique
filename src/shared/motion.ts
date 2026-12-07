@@ -99,11 +99,18 @@ export function travelOffset(actor: Actor, elapsed: number): { x: number; y: num
   const { x, y } = sampleMovementPath(m, t);
   return { x, y };
 }
-/** Scene-time envelope. An exit freezes travel/effects at its start, then leaves cleanly. */
+/** A fade lets the A→B path run until the actor is invisible. Other exits take over at their start. */
+export function travelSampleTime(actor: Actor, time: number): number {
+  const exit = actor.exit;
+  if (!exit || exit.preset === 'none') return time;
+  const end = exit.preset === 'fade' ? exit.start + Math.max(0.1, exit.duration) : exit.start;
+  return Math.min(time, end);
+}
+
 export function actorPose(actor: Actor, elapsed: number): ActorPose {
   const time = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
   const exit = actor.exit, leaving = !!exit && exit.preset !== 'none' && time >= exit.start;
-  const pose = activePose(actor, leaving ? exit!.start : time);
+  const pose = activePose(actor, leaving ? exit!.start : time, travelSampleTime(actor, time));
   if (!leaving) return pose;
   const t = smooth((time - exit!.start) / Math.max(0.1, exit!.duration));
   switch (exit!.preset) {
@@ -121,7 +128,7 @@ export function actorPose(actor: Actor, elapsed: number): ActorPose {
   if (t >= 1) pose.opacity = 0;
   return pose;
 }
-function activePose(actor: Actor, time: number): ActorPose {
+function activePose(actor: Actor, time: number, travelTime: number): ActorPose {
   const pose = restPose(actor);
   const raw = clamp01((time - actor.entry.delay) / Math.max(0.01, actor.entry.duration));
   const p = smooth(raw);
@@ -144,7 +151,7 @@ function activePose(actor: Actor, time: number): ActorPose {
     case 'spiral': pose.rotation -= 360 * (1 - p); pose.scale = 0.15 + 0.85 * p; pose.opacity *= p; break;
     case 'rise': pose.y += 100 * (1 - p); pose.scale = 0.25 + 0.75 * p; pose.opacity *= p; break;
   }
-  const travel = travelOffset(actor, time);
+  const travel = travelOffset(actor, travelTime);
   pose.x += travel.x; pose.y += travel.y;
   const m = actor.motion;
   if (!m || m.preset === 'none') return pose;

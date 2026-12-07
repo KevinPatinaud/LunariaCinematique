@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {installedGodotExecutables,levelLaunchArguments,loadGamePreviewSettings,saveGamePreviewSettings,validGameRoot,validGodotExecutable,PREVIEW_PROFILE} from '../src/main/gamePreview.js';
+import {installedGodotExecutables,levelLaunchArguments,loadGamePreviewSettings,resolveSelectedGameRoot,saveGamePreviewSettings,validGameRoot,validGodotExecutable,PREVIEW_PROFILE} from '../src/main/gamePreview.js';
 
 async function temp(run:(root:string)=>Promise<void>){const root=await fs.mkdtemp(path.join(os.tmpdir(),'lunaria-preview-'));try{await run(root);}finally{await fs.rm(root,{recursive:true,force:true});}}
 test('Godot launch arguments isolate the preview profile and select one level',()=>{
@@ -21,6 +21,7 @@ test('preview accepts only a real Lunaria game root and a regular executable',()
  const game=path.join(root,'game');for(const folder of ['app/controllers','domain/logic','domain/presentation'])await fs.mkdir(path.join(game,folder),{recursive:true});
  for(const marker of ['project.godot','app/controllers/campaign_flow.gd','domain/logic/event_runtime.gd','domain/presentation/animation_registry.gd'])await fs.writeFile(path.join(game,...marker.split('/')),'marker');
  assert.equal(await validGameRoot(game),await fs.realpath(game));assert.equal(await validGameRoot(root),null);
+ assert.equal(await resolveSelectedGameRoot(game),await fs.realpath(game));assert.equal(await resolveSelectedGameRoot(root),await fs.realpath(game));
  const executable=path.join(root,process.platform==='win32'?'godot.exe':'godot');await fs.writeFile(executable,'');
  assert.equal(await validGodotExecutable(executable),await fs.realpath(executable));assert.equal(await validGodotExecutable(game),null);
 }));

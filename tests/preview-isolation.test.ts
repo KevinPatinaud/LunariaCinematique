@@ -20,7 +20,8 @@ test('level preview publishes a disposable runtime and preserves the selected ga
   assert.notEqual(preview.gameRoot,game);
   const published=JSON.parse(await fs.readFile(preview.path,'utf8'));
   assert.equal(published.title,project.title);
-  assert.match(published.balance.plants[0].visual.sprite.asset,/studio_versions\//);
+  assert.equal(published.balance.plants[0].visual.sprite.asset,'library://pixel.png');
+  assert.deepEqual(await fs.readFile(path.join(preview.gameRoot,'LunariaArtLibrary/pixel.png')),PIXEL_PNG);
   assert.equal(await fs.readFile(path.join(game,'content/design/game_content.json'),'utf8'),'SENTINEL');
   assert.equal(await fs.readFile(path.join(game,'LunariaArtLibrary/pixel.png'),'utf8'),'SENTINEL');
   await fs.writeFile(path.join(preview.gameRoot,'.godot/imported/cache.bin'),'CHANGED');

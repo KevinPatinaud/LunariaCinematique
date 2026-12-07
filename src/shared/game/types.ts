@@ -1,8 +1,9 @@
 import type { PresentationCatalog, SpeciesVisual } from '../presentation/types.js';
 import type { LogicCatalog, LevelEvent } from './logic.js';
 import type { CombatCatalog } from './combat.js';
-import type { Cinematic } from '../model.js';
+import type { Cinematic, AssetRef, LibrarySnapshot } from '../model.js';
 import type { HomeScreen } from './homeScreen.js';
+import type { StartupScreen } from './startupScreen.js';
 import type { EnemyRules } from './enemyRules.js';
 import type { LevelLunaRewards, LunaEconomyConfig } from './lunas.js';
 /** Game authoring contract. Level records contain references, never combat-stat overrides. */
@@ -45,8 +46,50 @@ export type ProgressionMilestoneKind = 'unlock_travel_book' | 'unlock_herbarium'
 export type CampaignStep = {id:string;kind:'level';levelId:string} | {id:string;kind:'cinematic';cinematicId:string;skippable:boolean} | {id:string;kind:'unlock_herbarium'} | {id:string;kind:'unlock_travel_book'} | {id:string;kind:'end'};
 export interface CampaignSequence {steps:CampaignStep[];cinematics:CampaignFilm[]}
 export interface CampaignCheck {films:number;assets:number;steps:number;levels:number;warnings:string[]}
+export interface CampaignPublishDiff {
+ assetsAdded:number;
+ assetsUpdated:number;
+ assetsUnchanged:number;
+ filmsAdded:number;
+ filmsUpdated:number;
+ filmsUnchanged:number;
+ orphanFilms:number;
+ orphanVersionedAssets:number;
+ contentChanged:boolean;
+ startupScreenChanged:boolean;
+ changedPaths:string[];
+}
+export interface CampaignPublishPreview extends CampaignCheck {
+ planId:string;
+ gameRoot:string;
+ diff:CampaignPublishDiff;
+ upToDate:boolean;
+ godotAvailable:boolean;
+}
+export type CampaignPublishPhase = 'save'|'plan'|'assets'|'commit'|'cleanup'|'import';
+export interface CampaignPublishProgress {
+ phase:CampaignPublishPhase;
+ message:string;
+ completed?:number;
+ total?:number;
+}
+export interface CampaignPublishProgressEvent extends CampaignPublishProgress {requestId:string}
+export interface CampaignPublishExecuteOptions {
+ planId:string;
+ requestId:string;
+ pruneOrphans?:boolean;
+ importGodot?:boolean;
+}
+export interface CampaignPublishResult extends CampaignCheck {
+ path:string;
+ gameRoot:string;
+ diff:CampaignPublishDiff;
+ cleanedOrphans:number;
+ importedGodot:boolean;
+}
 export interface ContentArchives {cinematics:string[];levels:string[]}
-export interface GameProject {schemaVersion:1|2|3|4;homeScreen?:HomeScreen;lunas?:LunaEconomyConfig;presentation?:PresentationCatalog;logic?:LogicCatalog;combat?:CombatCatalog;kind:'lunaria-game-project';id:string;title:string;balance:{plants:PlantDefinition[];enemies:EnemyDefinition[]};levels:LevelDefinition[];cinematics?:Cinematic[];campaign?:CampaignSequence;contentArchives?:ContentArchives}
+export interface CinematicAssetSelection {id:string;pinned:`library://${string}`[];hidden?:`library://${string}`[]}
+export interface GameProject {schemaVersion:1|2|3|4;homeScreen?:HomeScreen;startupScreen?:StartupScreen;lunas?:LunaEconomyConfig;presentation?:PresentationCatalog;logic?:LogicCatalog;combat?:CombatCatalog;kind:'lunaria-game-project';id:string;title:string;balance:{plants:PlantDefinition[];enemies:EnemyDefinition[]};levels:LevelDefinition[];cinematics?:Cinematic[];campaign?:CampaignSequence;contentArchives?:ContentArchives;cinematicSelections?:CinematicAssetSelection[]}
 export interface GameFile {project:GameProject;path:string;token:string;migrated?:boolean;backup?:boolean;preserved?:string}
 export interface ProjectDiskConflict {path:string;revision:string;base:GameProject;remote:GameProject|null;error?:string}
 export interface GameRecent {path:string;title:string;updatedAt:string}
@@ -61,6 +104,95 @@ export interface AndroidDeploymentEvent extends AndroidDeploymentProgress {reque
 export interface AndroidDeploymentResult extends GameBuildResult {device:AndroidDevice;packageId:string;deploymentLogPath:string}
 export interface CampaignBackupResult {folder:string;path:string;assets:number;bytes:number}
 export interface WebPublicationResult {title:string;target:'local'|'live';path?:string;url?:string;logPath:string}
+export interface PlayStoreExistingRelease {
+ versionCode:number;
+ versionName?:string;
+ fileName:string;
+ path:string;
+ bytes:number;
+ modifiedAt:string;
+ signed:boolean;
+}
+export interface PlayStoreReleasePreparation {
+ planId:string;
+ gameRoot:string;
+ repositoryRoot:string;
+ outputDir:string;
+ packageName:string;
+ currentVersionName:string;
+ presetVersionCode:number;
+ latestVersionCode:number;
+ suggestedVersionCode:number;
+ suggestedVersionName:string;
+ usedVersionCodes:number[];
+ existingReleases:PlayStoreExistingRelease[];
+ signingKeyPresent:boolean;
+ signingKeyPath:string;
+ signingAlias:string;
+ preflightPassed:boolean;
+ blockers:string[];
+ playConsoleUrl:string;
+ campaignSteps:number;
+ campaignLevels:number;
+ campaignFilms:number;
+ campaignAssets:number;
+ campaignWarnings:string[];
+ campaignDiff:CampaignPublishDiff;
+ defaultReleaseNotes:string;
+}
+export type PlayStoreReleasePhase =
+ |'save'
+ |'publish'
+ |'version'
+ |'key'
+ |'copy'
+ |'clean'
+ |'fonts'
+ |'import'
+ |'compress'
+ |'reimport'
+ |'verify-assets'
+ |'export'
+ |'sign'
+ |'verify-bundle';
+export interface PlayStoreReleaseProgress {
+ phase:PlayStoreReleasePhase;
+ message:string;
+}
+export interface PlayStoreReleaseProgressEvent extends PlayStoreReleaseProgress {requestId:string}
+export interface PlayStoreReleaseRequest {
+ planId:string;
+ requestId:string;
+ versionCode:number;
+ versionName:string;
+ releaseNotes:string;
+ updatePresetVersion?:boolean;
+ pruneOrphans?:boolean;
+}
+export interface PlayStoreReleaseResult {
+ artifact:string;
+ reportPath:string;
+ logPath:string;
+ packageName:string;
+ versionCode:number;
+ versionName:string;
+ sha256:string;
+ bytes:number;
+ durationMs:number;
+ signatureVerified:boolean;
+ targetSdk:number;
+ minSdk:number;
+ pageAlignment:string;
+ permissions:string[];
+ levels:number;
+ films:number;
+ steps:number;
+ playConsoleUrl:string;
+ releaseNotes:string;
+ simulated:boolean;
+}
+export interface MissingAssetRecoveryInspection {recoverable:AssetRef[];gameRoot?:string}
+export interface MissingAssetRecoveryResult {restored:AssetRef[];skipped:AssetRef[];missing:AssetRef[];library:LibrarySnapshot|null}
 export interface GameAPI {
  inspectConflict(token:string):Promise<ProjectDiskConflict|null>;
  reconcile(project:GameProject,token:string,revision:string,draft:GameProject):Promise<GameFile>;
@@ -68,14 +200,25 @@ export interface GameAPI {
  open():Promise<GameFile|null>;openRecent(path:string):Promise<GameFile>;save(project:GameProject,token:string,saveAs:boolean):Promise<GameFile|null>;
  backup(project:GameProject):Promise<CampaignBackupResult|null>;
  recover(project:GameProject,context?:ProjectRecoveryContext):Promise<void>;clearRecovery():Promise<void>;
- publish(project:GameProject):Promise<{path:string;films?:number;assets?:number;steps?:number}|null>;
+ publish(project:GameProject):Promise<CampaignPublishResult|null>;
+ preparePublish(project:GameProject,gameRoot?:string):Promise<CampaignPublishPreview|null>;
+ executePublish(project:GameProject,options:CampaignPublishExecuteOptions):Promise<CampaignPublishResult>;
+ choosePublishGameRoot():Promise<string|null>;
+ onPublishProgress(callback:(progress:CampaignPublishProgressEvent)=>void):()=>void;
  publishWeb(project:GameProject):Promise<WebPublicationResult|null>;
  testAbility(project:GameProject,sourceId:string,abilityId:string,targetId:string):Promise<{path:string}|null>;
  playLevel(project:GameProject,levelId:string):Promise<GamePreviewResult|null>;
  build(project:GameProject,target:GameBuildTarget):Promise<GameBuildResult|null>;
+ preparePlayStoreRelease(project:GameProject):Promise<PlayStoreReleasePreparation|null>;
+ buildPlayStoreRelease(project:GameProject,request:PlayStoreReleaseRequest):Promise<PlayStoreReleaseResult>;
+ onPlayStoreReleaseProgress(callback:(progress:PlayStoreReleaseProgressEvent)=>void):()=>void;
+ revealPlayStoreArtifact(filePath:string):Promise<void>;
+ openPlayConsole():Promise<void>;
  deployAndroid(project:GameProject,requestId:string):Promise<AndroidDeploymentResult|null>;
  onAndroidDeploymentProgress(callback:(progress:AndroidDeploymentEvent)=>void):()=>void;
  checkCampaign(project:GameProject):Promise<CampaignCheck>;
+ inspectMissingAssets(refs:AssetRef[]):Promise<MissingAssetRecoveryInspection>;
+ restoreMissingAssets(refs:AssetRef[]):Promise<MissingAssetRecoveryResult>;
 }
 export const newId = (prefix:string) => `${prefix}_${globalThis.crypto.randomUUID().replaceAll('-','').slice(0,12)}`;
 export function newLevel(plants:string[], enemyId:string):LevelDefinition {

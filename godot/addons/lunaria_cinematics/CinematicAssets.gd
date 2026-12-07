@@ -1,8 +1,9 @@
 class_name LunariaCinematicAssets
 extends RefCounted
 ## library:// is a logical namespace. Only the caller chooses a trusted root.
-## Shipped builds use imported res:// resources; the desktop viewer can open raw files.
+## Shipped builds use imported res:// resources and raw GIF backdrops.
 const Validator = preload("CinematicValidator.gd")
+const Gif = preload("CinematicGif.gd")
 const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "webp"]
 const AUDIO_EXTENSIONS = ["wav", "ogg", "mp3"]
 const MAX_FILE_BYTES: int = 100 * 1024 * 1024
@@ -66,6 +67,23 @@ func texture(ref: String) -> Texture2D:
 		error = "Image trop grande (16384 pixels maximum par côté) : " + ref
 		return null
 	return ImageTexture.create_from_image(image)
+
+func gif(ref: String) -> Gif:
+	error = ""
+	var path := resolve(ref)
+	var file := FileAccess.open(path, FileAccess.READ) if path.get_extension().to_lower() == "gif" else null
+	if file == null:
+		error = "GIF introuvable : " + ref
+		return null
+	var length := file.get_length()
+	if length <= 0 or length > Gif.MAX_BYTES:
+		error = "GIF vide ou trop volumineux (40 Mio maximum) : " + ref
+		return null
+	var clip := Gif.new()
+	if not clip.open(file.get_buffer(length)):
+		error = "Décor GIF illisible : " + ref
+		return null
+	return clip
 
 func audio(ref: String) -> AudioStream:
 	error = ""

@@ -15,6 +15,7 @@ export interface ImageGenerationTask {
   canvasPath: string;
   request: BackgroundCorrectionRequest;
   sourceSize: { width: number; height: number };
+  gifCanvas?: { width: number; height: number; left: number; top: number };
   signal: AbortSignal;
   progress: (message: string) => void;
 }
@@ -34,7 +35,8 @@ export function codexImageArguments(folder: string, canvasPath: string | string[
 }
 
 export const generateWithCodex: ImageGenerator = async task => {
-  const prompt = [
+  const prompt = task.gifCanvas ? gifExtensionPrompt(task, task.gifCanvas)
+    : task.request.startupTarget ? startupExtensionPrompt(task, true) : [
     '$imagegen Élargis ce décor 16:9 en 20:9 par outpainting pour une cinématique du jeu Lunaria.',
     'Utilise exclusivement l’outil natif image_gen / imagegen pour produire une vraie retouche IA de cette image.',
     'IMAGE 1 — CIBLE À ÉDITER : le canevas 20:9 joint contient le décor de référence 16:9 dans sa partie centrale et deux bandes transparentes à compléter. Les anciennes extensions défectueuses ont été retirées. Produis une image complète, entièrement opaque, harmonieuse et détaillée, utilisable directement comme décor de jeu.',
@@ -48,20 +50,41 @@ export const generateWithCodex: ImageGenerator = async task => {
     'Ne lance aucune commande et ne modifie aucun fichier de la bibliothèque. Ne copie pas l’image générée : le Studio se charge de la copie et de la validation.',
     'Après la génération, réponds selon le schéma JSON avec status=completed et imagePath égal au chemin absolu du vrai fichier produit par l’outil natif. Ne renvoie pas un chemin supposé.',
   ].join('\n\n');
-  task.progress(`${task.request.aiProvider === 'gemini' ? 'Gemini' : 'Codex'}${task.request.codexModel ? ` (${task.request.codexModel})` : ''} génère les côtés du panorama 20:9…`);
+  task.progress(`Codex${task.request.codexModel ? ` (${task.request.codexModel})` : ''} ${task.request.startupTarget ? 'adapte l’illustration de démarrage' : 'génère les côtés du panorama'} en 20:9…`);
   return runCodexImage({ folder: task.folder, inputPath: task.canvasPath, codexModel: task.request.codexModel, signal: task.signal, prompt });
 };
+
+function startupExtensionPrompt(task: ImageGenerationTask, withCodex = false): string {
+  return [
+    withCodex ? '$imagegen Adapte l’illustration de démarrage de Lunaria au format paysage 20:9 avec l’outil natif de retouche d’image.' :
+      'Adapte l’illustration de démarrage de Lunaria au format paysage 20:9.',
+    `Le canevas joint contient toute l’illustration originale de ${task.sourceSize.width} × ${task.sourceSize.height} au centre. Prolonge le décor dans les marges transparentes, sur les côtés ou en hauteur selon le canevas. Respecte le champ, l’échelle et le cadrage d’origine.`,
+    'Conserve le logo Lunaria, l’orthographe et la lisibilité des textes existants, les personnages et leur placement, la perspective et la lumière. Efface les raccords dans le décor autour des marges. Évite les nouveaux textes, les nouveaux personnages, le miroir et l’étirement.',
+    'Livre le canevas entier en 20:9, opaque et à la meilleure résolution disponible.',
+    task.request.instructions,
+    withCodex ? 'Inspecte le vrai résultat. Renvoie le chemin absolu du fichier fourni par l’outil natif conformément au schéma JSON. Si l’outil est indisponible ou que le résultat ne convient pas, réponds avec status=unavailable et la raison.' : '',
+  ].filter(Boolean).join('\n\n');
+}
+
+function gifExtensionPrompt(task: ImageGenerationTask, canvas: NonNullable<ImageGenerationTask['gifCanvas']>): string {
+  return [
+    '$imagegen Complète les marges transparentes de ce décor de cinématique au format 20:9.',
+    `Le canevas joint mesure ${canvas.width} × ${canvas.height}. Le décor commence à (${canvas.left}, ${canvas.top}) et mesure ${task.sourceSize.width} × ${task.sourceSize.height}. Prolonge seulement les marges en gardant exactement le cadrage et la perspective. Le centre vient d’un GIF animé : le Studio y recomposera les images originales à la même position.`,
+    'Les raccords doivent garder les lignes, les textures et la lumière du décor. Remplis les marges en entier. Évite les personnages, les ajouts de texte, les bords miroir et les dédoublements. Rends un panorama opaque en 20:9.',
+    'Utilise l’outil natif de génération d’images. Inspecte le résultat et donne le chemin absolu du fichier fourni par cet outil dans le champ imagePath du schéma JSON. Si l’outil est indisponible ou que le résultat ne convient pas, réponds avec status=unavailable et la raison.',
+  ].join('\n\n');
+}
 
 export function createBackgroundGenerator(getGeminiApiKey?: () => Promise<string | undefined>): ImageGenerator {
   return async task => {
     if ((task.request.aiProvider ?? 'openai') !== 'gemini') return generateWithCodex(task);
-    const prompt = [
+    const prompt = task.request.startupTarget ? startupExtensionPrompt(task) : [
       'Élargis ce décor 16:9 en panorama 20:9 par outpainting pour une cinématique du jeu Lunaria.',
       'IMAGE 1 : le canevas 20:9 joint contient le décor de référence 16:9 au centre et deux bandes latérales transparentes à compléter. Produis une image complète 20:9, entièrement opaque, harmonieuse et détaillée.',
       'Prolonge naturellement le lieu à gauche et à droite tout en préservant l’identité du lieu, la perspective, la lumière, les textures et la composition. Aucune couture verticale, aucun motif cloné, aucun texte ni personnage.',
       `DEMANDE DE L’AUTEUR :\n${task.request.instructions}`,
     ].join('\n\n');
-    task.progress(`Gemini${task.request.codexModel ? ` (${task.request.codexModel})` : ''} génère les côtés du panorama 20:9…`);
+    task.progress(`Gemini${task.request.codexModel ? ` (${task.request.codexModel})` : ''} ${task.request.startupTarget ? 'adapte l’illustration de démarrage' : 'génère les côtés du panorama'} en 20:9…`);
     const agy = await findAgyExecutable().catch(() => undefined);
     if (agy) {
       return runAgyImage({

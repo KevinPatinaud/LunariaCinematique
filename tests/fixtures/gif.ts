@@ -1,0 +1,5 @@
+// Two 16:9 frames with different durations and infinite repetition.
+export const SAMPLE_GIF = Buffer.from(
+  'R0lGODlhEAAJAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQARgAAACwAAAAAEAAJAAAIFgABCBxIsKDBgwgTKlzIsKHDhxARBgQAIfkEASgAAQAsAAAAABAACQCBAAD/AAAAAAAAAAAACBYAAQgcSLCgwYMIEypcyLChw4cQEQYEADs=',
+  'base64',
+);

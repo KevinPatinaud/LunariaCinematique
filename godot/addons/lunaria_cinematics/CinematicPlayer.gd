@@ -19,14 +19,18 @@ signal shot_started(shot_id: String)
 @export var allow_external_library: bool = false
 @export var input_enabled: bool = true
 @export var reduced_motion: bool = false
+@export var show_advance_hint: bool = false
+@export_range(0.5, 4.0) var playback_speed: float = 1.0
 @export_range(0.0, 1.0) var volume: float = 1.0
 var auto_advance: bool = false
 var manual_advance_only: bool = false
+var hide_bubbles: bool = false
 var last_error: String = ""
 const SharedPresentation = preload("CinematicPresentation.gd")
 var _shared = SharedPresentation.new()
 @export_range(0.0,1.0) var sound_volume: float = 1.0
 const Assets = preload("CinematicAssets.gd")
+const Gif = preload("CinematicGif.gd")
 var _assets = Assets.new()
 var _visual_actors: Dictionary = {}
 
@@ -49,6 +53,10 @@ var _shot_index: int = 0
 var _elapsed: float = 0.0
 var _exit_elapsed: float = -1.0
 var _exit_duration: float = 0.0
+var _crossfade_duration: float = 0.0
+var _suppress_entry_fade: bool = false
+var _crossfade_group: CanvasGroup
+var _crossfade_frame: Node2D
 var _dialogue_index: int = 0
 var _dialogue_elapsed: float = 0.0
 var _text_completed_at: float = -1.0
@@ -57,6 +65,7 @@ var _paused: bool = false
 var _previous_tree_pause: bool = false
 var _owns_pause: bool = false
 var _textures: Dictionary = {}
+var _gif_backgrounds: Dictionary[String, Gif] = {}
 # Draw commands are deferred: these Resources must survive the _draw call.
 var _style_boxes: Dictionary = {}
 const FilmAudio = preload("CinematicAudio.gd")
@@ -69,6 +78,13 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	clip_contents = true
+	_crossfade_group = CanvasGroup.new()
+	_crossfade_frame = Node2D.new()
+	_crossfade_group.add_child(_crossfade_frame)
+	_crossfade_group.hide()
+	add_child(_crossfade_group)
+	_crossfade_frame.draw.connect(_draw_crossfade_frame)
+	resized.connect(_crossfade_frame.queue_redraw)
 	var schema_path: String = get_script().resource_path.get_base_dir().path_join("cinematic.schema.json")
 	if FileAccess.file_exists(schema_path):
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(schema_path))
@@ -115,10 +131,12 @@ func play_data(value: Variant, start_shot: int = 0) -> bool:
 	if not _shared.configure(self,_document,library_root): return _failure(_shared.error)
 	_shared.set_volumes(volume,sound_volume)
 	Layout.prepare(_document)
-	if reduced_motion:
-		for quiet_shot: Dictionary in _document["shots"]:
-			for quiet_bubble: Dictionary in quiet_shot["bubbles"]:
-				if quiet_bubble.has("textAnimation"): quiet_bubble["textAnimation"]["effect"] = "none"
+	for quiet_shot: Dictionary in _document["shots"]:
+		for quiet_bubble: Dictionary in quiet_shot["bubbles"]:
+			if quiet_bubble.has("textAnimation"):
+				quiet_bubble["_authored_text_effect"] = str(quiet_bubble["textAnimation"].get("effect", "none"))
+				if reduced_motion:
+					quiet_bubble["textAnimation"]["effect"] = "none"
 	for text_shot: Dictionary in _document["shots"]:
 		for bubble: Dictionary in text_shot["bubbles"]:
 			bubble["_text_units"] = TextAnimation.units_for_lines(bubble["lines"])
@@ -171,6 +189,207 @@ func seek_shot(index: int) -> bool:
 	_audio_clock = 0.0
 	return _enter_shot(index)
 
+func restart() -> bool:
+	if not _playing or _document.is_empty():
+		return false
+	return seek_shot(0)
+
+func can_step_back() -> bool:
+	if not _playing or _document.is_empty():
+		return false
+	return _shot_index > 0 or _dialogue_index > 0 or _exit_elapsed >= 0.0 or _elapsed > 0.5
+
+func step_back() -> bool:
+	if not can_step_back():
+		return false
+	_crossfade_group.hide()
+	_crossfade_duration = 0.0
+	var shot: Dictionary = _current_shot()
+	var bubbles: Array = shot["bubbles"]
+	if _dialogue_index > 0:
+		_dialogue_index = mini(_dialogue_index - 1, maxi(0, bubbles.size() - 1))
+		_exit_elapsed = -1.0
+		_exit_duration = 0.0
+		_elapsed = maxf(float(shot["dialogueStart"]), minf(_elapsed, float(shot["duration"])))
+		_dialogue_elapsed = 0.0
+		_text_completed_at = 0.0
+		_last_tick_usec = Time.get_ticks_usec()
+		_sync_audio()
+		queue_redraw()
+		return true
+	if _exit_elapsed >= 0.0 and not bubbles.is_empty():
+		_dialogue_index = bubbles.size() - 1
+		_exit_elapsed = -1.0
+		_exit_duration = 0.0
+		_elapsed = maxf(float(shot["dialogueStart"]), minf(_elapsed, float(shot["duration"])))
+		_dialogue_elapsed = 0.0
+		_text_completed_at = 0.0
+		_last_tick_usec = Time.get_ticks_usec()
+		_sync_audio()
+		queue_redraw()
+		return true
+	if _shot_index > 0:
+		var target_index: int = _shot_index - 1
+		if not seek_shot(target_index):
+			return false
+		var prev_shot: Dictionary = _current_shot()
+		var prev_bubbles: Array = prev_shot["bubbles"]
+		if not prev_bubbles.is_empty():
+			var target_elapsed: float = maxf(0.0, float(prev_shot["dialogueStart"]))
+			_elapsed = target_elapsed
+			_audio_clock = target_elapsed
+			_shared.advance(prev_shot, 0.0, _elapsed, reduced_motion)
+			_dialogue_index = prev_bubbles.size() - 1
+			_dialogue_elapsed = 0.0
+			_text_completed_at = 0.0
+			_sync_audio()
+			queue_redraw()
+		return true
+	return seek_shot(0)
+
+func set_advance_mode(mode: String) -> void:
+	match mode:
+		"auto":
+			auto_advance = true
+			manual_advance_only = false
+		"manual":
+			auto_advance = false
+			manual_advance_only = true
+		_:
+			auto_advance = false
+			manual_advance_only = false
+	if _playing and not _paused and _exit_elapsed < 0.0:
+		_settle()
+		_sync_audio()
+	queue_redraw()
+
+func advance_mode() -> String:
+	if manual_advance_only:
+		return "manual"
+	if auto_advance:
+		return "auto"
+	return "authored"
+
+func set_playback_speed(value: float) -> void:
+	playback_speed = clampf(value, 0.5, 4.0)
+
+func set_hide_bubbles(value: bool) -> void:
+	if hide_bubbles == value:
+		return
+	hide_bubbles = value
+	if is_instance_valid(_crossfade_frame):
+		_crossfade_frame.queue_redraw()
+	queue_redraw()
+
+func is_waiting_for_advance() -> bool:
+	if not _playing or _paused or _exit_elapsed >= 0.0 or _document.is_empty():
+		return false
+	var shot: Dictionary = _current_shot()
+	if _elapsed + EPS < float(shot["dialogueStart"]):
+		return false
+	if _dialogue_index < shot["bubbles"].size():
+		var bubble: Dictionary = shot["bubbles"][_dialogue_index]
+		if _automatic(bubble):
+			return false
+		return not TextAnimation.needs_completion(bubble, _dialogue_elapsed, _text_completed_at)
+	return (manual_advance_only or str(shot.get("endAdvance", "auto")) == "click") and _elapsed + EPS >= float(shot["duration"])
+
+func dialogue_history() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not _playing or _document.is_empty():
+		return result
+	var shots: Array = _document.get("shots", [])
+	for s_idx: int in range(mini(_shot_index + 1, shots.size())):
+		var shot: Dictionary = shots[s_idx]
+		var bubbles: Array = shot.get("bubbles", [])
+		if bubbles.is_empty():
+			continue
+		var max_bubble: int = bubbles.size() - 1
+		if s_idx == _shot_index:
+			if _elapsed + EPS < float(shot["dialogueStart"]):
+				break
+			if _dialogue_index < bubbles.size():
+				max_bubble = _dialogue_index
+		var shot_actors: Array = shot.get("actors", [])
+		var actors_by_id: Dictionary = {}
+		for actor: Dictionary in shot_actors:
+			actors_by_id[str(actor.get("id", ""))] = actor
+		for b_idx: int in range(max_bubble + 1):
+			var bubble: Dictionary = bubbles[b_idx]
+			var text: String = str(bubble.get("text", "")).strip_edges()
+			if text.is_empty():
+				continue
+			var kind: String = str(bubble.get("kind", "speech"))
+			var speaker: String = _resolve_speaker_label(bubble, actors_by_id, shot_actors)
+			result.append({
+				"shot_index": s_idx,
+				"shot_name": str(shot.get("name", "")),
+				"bubble_index": b_idx,
+				"speaker": speaker,
+				"kind": kind,
+				"text": text,
+				"current": s_idx == _shot_index and b_idx == _dialogue_index and _dialogue_index < bubbles.size(),
+			})
+	return result
+
+static func _resolve_speaker_label(bubble: Dictionary, actors_by_id: Dictionary, shot_actors: Array) -> String:
+	var kind: String = str(bubble.get("kind", "speech"))
+	if kind == "narration":
+		return "Narration"
+	var speaker_id: String = str(bubble.get("speakerId", ""))
+	if not speaker_id.is_empty() and actors_by_id.has(speaker_id):
+		var actor: Dictionary = actors_by_id[speaker_id]
+		var inferred: String = _infer_actor_display_name(actor)
+		if not inferred.is_empty():
+			return inferred
+	var named_characters: Array[String] = []
+	for actor: Dictionary in shot_actors:
+		if str(actor.get("role", "character")) == "prop":
+			continue
+		var inferred: String = _infer_actor_display_name(actor)
+		if not inferred.is_empty() and not named_characters.has(inferred):
+			named_characters.append(inferred)
+	if named_characters.size() == 1:
+		return named_characters[0]
+	return "Pensée" if kind == "thought" else ""
+
+static func _infer_actor_display_name(actor: Dictionary) -> String:
+	var species_map := {
+		"radish": "Radis", "radis": "Radis",
+		"rose": "Rose", "fee_rose": "Rose",
+		"hazel": "Noisetier", "noisetier": "Noisetier",
+		"lavender": "Lavande", "lavande": "Lavande",
+		"ivy": "Lierre", "lierre": "Lierre",
+		"dandelion": "Pissenlit", "pissenlit": "Pissenlit",
+		"nettle": "Ortie", "ortie": "Ortie",
+		"linden": "Tilleul", "tilleul": "Tilleul",
+		"bramble": "Ronce", "ronce": "Ronce",
+		"sprout": "Pousse", "pousse": "Pousse", "pousses": "Pousse",
+		"compactor": "Compresseur", "compresseur": "Compresseur",
+	}
+	var animation: Variant = actor.get("animation")
+	if animation is Dictionary:
+		var species_id: String = str(animation.get("speciesId", "")).to_lower().strip_edges()
+		if species_map.has(species_id):
+			return str(species_map[species_id])
+	var asset_path: String = str(actor.get("asset", "")).to_lower()
+	if asset_path.contains("02_characters/"):
+		var after: String = asset_path.get_slice("02_characters/", 1)
+		var folder: String = after.get_slice("/", 0).strip_edges()
+		if species_map.has(folder):
+			return str(species_map[folder])
+	for key: String in species_map.keys():
+		if asset_path.contains("/" + key + "/") or asset_path.contains("/" + key + "_") or asset_path.contains("/" + key + "."):
+			return str(species_map[key])
+	var raw_name: String = str(actor.get("name", "")).strip_edges()
+	var lower_name: String = raw_name.to_lower()
+	for key: String in species_map.keys():
+		if lower_name == key or lower_name.begins_with(key + " ") or lower_name.contains(" " + key):
+			return str(species_map[key])
+	if not raw_name.is_empty() and not lower_name.begins_with("chatgpt") and not lower_name.contains("image ") and not lower_name.contains("_v0") and not lower_name.contains("· v"):
+		return raw_name
+	return ""
+
 func skip() -> void:
 	if not _playing: return
 	var cinematic_id: String = str(_document["id"])
@@ -182,17 +401,40 @@ func set_volume(value: float) -> void:
 	_shared.set_volumes(volume,sound_volume)
 	_sync_audio()
 
+func set_volumes(music_level: float, sound_level: float) -> void:
+	volume = clampf(music_level, 0.0, 1.0)
+	sound_volume = clampf(sound_level, 0.0, 1.0)
+	_shared.set_volumes(volume, sound_volume)
+	_sync_audio()
+
+func set_reduced_motion(value: bool) -> void:
+	if reduced_motion == value:
+		return
+	reduced_motion = value
+	_visual_actors.clear()
+	if not _document.is_empty():
+		for shot: Dictionary in _document.get("shots", []):
+			for bubble: Dictionary in shot.get("bubbles", []):
+				if bubble.has("textAnimation"):
+					var authored: String = str(bubble.get("_authored_text_effect", bubble["textAnimation"].get("effect", "none")))
+					bubble["_authored_text_effect"] = authored
+					bubble["textAnimation"]["effect"] = "none" if reduced_motion else authored
+	if is_instance_valid(_crossfade_frame):
+		_crossfade_frame.queue_redraw()
+	queue_redraw()
+
 func _automatic(bubble: Dictionary) -> bool:
 	return not manual_advance_only and (auto_advance or bubble["advance"]["mode"] == "auto")
 
-func _motion_actor(actor: Dictionary) -> Dictionary:
+func _motion_actor(actor: Dictionary, shot_id: String) -> Dictionary:
 	if not reduced_motion: return actor
-	if not _visual_actors.has(actor["id"]):
+	var key: Array = [shot_id, actor["id"]]
+	if not _visual_actors.has(key):
 		var quiet: Dictionary = actor.duplicate(true)
 		quiet["motion"] = {"preset":"none"}
 		if quiet["entry"]["preset"] in ["pop", "zoom"]: quiet["entry"]["preset"] = "fade"
-		_visual_actors[actor["id"]] = quiet
-	return _visual_actors[actor["id"]]
+		_visual_actors[key] = quiet
+	return _visual_actors[key]
 
 func stop() -> void:
 	if not _playing: return
@@ -255,6 +497,8 @@ func _failure(message: String) -> bool:
 	return false
 
 func _shutdown() -> void:
+	if is_instance_valid(_crossfade_group):
+		_crossfade_group.hide()
 	_shared.shutdown()
 	_playing = false
 	_paused = false
@@ -262,6 +506,7 @@ func _shutdown() -> void:
 	hide()
 	_film_audio.stop()
 	_textures.clear()
+	_keep_gif_backgrounds([])
 	_visual_actors.clear()
 	queue_redraw()
 	if _owns_pause and is_inside_tree():
@@ -271,11 +516,18 @@ func _shutdown() -> void:
 func _exit_tree() -> void:
 	_shared.shutdown()
 	_film_audio.stop()
+	_keep_gif_backgrounds([])
 	if _owns_pause and is_inside_tree():
 		get_tree().paused = _previous_tree_pause
 
 func _current_shot() -> Dictionary:
 	return _document["shots"][_shot_index]
+
+func _keep_gif_backgrounds(shot_ids: Array[String]) -> void:
+	for id: String in _gif_backgrounds.keys():
+		if not shot_ids.has(id):
+			_gif_backgrounds[id].wait_preload()
+			_gif_backgrounds.erase(id)
 
 func _shot_refs(shot: Dictionary) -> Array[String]:
 	var refs: Array[String] = []
@@ -293,7 +545,10 @@ func _shot_refs(shot: Dictionary) -> Array[String]:
 		if not refs.has(ref): refs.append(ref)
 	return refs
 
-func _enter_shot(index: int) -> bool:
+func _enter_shot(index: int, suppress_entry_fade: bool = false) -> bool:
+	_crossfade_group.hide()
+	_crossfade_duration = 0.0
+	_suppress_entry_fade = suppress_entry_fade
 	_shot_index = index
 	_elapsed = 0.0
 	_exit_elapsed = -1.0
@@ -305,10 +560,29 @@ func _enter_shot(index: int) -> bool:
 	_textures = {}
 	var shot: Dictionary = _current_shot()
 	_shared.enter_shot(str(shot.id))
-	# Current and next shot only: do not keep every PNG of the film in memory.
-	for next_index: int in range(index, mini(index + 2, _document["shots"].size())):
+	# Current and next shot only. Prepare the next GIF's pixels off the main thread.
+	var end := mini(index + 2, _document["shots"].size())
+	var kept_shots: Array[String] = []
+	for next_index: int in range(index, end):
+		kept_shots.append(str(_document["shots"][next_index].id))
+	_keep_gif_backgrounds(kept_shots)
+	for next_index: int in range(index, end):
 		var upcoming: Dictionary = _document["shots"][next_index]
+		var background := str(upcoming["background"]["asset"])
+		if background.get_extension().to_lower() == "gif":
+			var clip: Gif = _gif_backgrounds.get(str(upcoming.id))
+			if clip == null:
+				clip = _assets.gif(background)
+				if clip == null:
+					return _failure(_assets.error)
+				_gif_backgrounds[str(upcoming.id)] = clip
+				if next_index != index:
+					clip.preload_first_frame()
+			if next_index == index and clip.texture_at(0.0) == null:
+				return _failure("Décor GIF illisible : " + background)
 		for ref: String in _shot_refs(upcoming):
+			if ref == background and _gif_backgrounds.has(str(upcoming.id)):
+				continue
 			if ref.get_extension().to_lower() in ["wav","ogg","mp3"]:
 				continue
 			if _textures.has(ref):
@@ -336,7 +610,7 @@ func _process(_delta: float) -> void:
 	var now: int = Time.get_ticks_usec()
 	var seconds: float = float(now - _last_tick_usec) / 1000000.0 if _last_tick_usec > 0 else 0.0
 	_last_tick_usec = now
-	advance_time(seconds)
+	advance_time(seconds * clampf(playback_speed, 0.5, 4.0))
 
 func advance_time(delta: float) -> void:
 	# One deterministic clock for camera, sprites and dialogues. Also usable by tests.
@@ -353,6 +627,7 @@ func advance_time(delta: float) -> void:
 			_elapsed += exit_step
 			_audio_clock += exit_step
 			_exit_elapsed += exit_step
+			_update_crossfade()
 			_sync_audio()
 			if not _playing: return
 			_shared.advance(shot, _elapsed - exit_step, _elapsed, reduced_motion)
@@ -404,17 +679,31 @@ func _settle() -> void:
 	_start_exit()
 
 func _start_exit() -> void:
+	_crossfade_duration = FilmAudio.crossfade_duration(_document, _shot_index)
 	_exit_duration = FilmAudio.exit_duration(_document, _shot_index, _elapsed, _film_audio.opened)
 	if _exit_duration > 0.0:
 		_exit_elapsed = 0.0
+		_update_crossfade()
 		_sync_audio()
 		queue_redraw()
 	else:
 		_finish_current_shot()
 
+func _update_crossfade() -> void:
+	if _crossfade_duration <= 0.0:
+		return
+	_crossfade_group.self_modulate.a = clampf(_exit_elapsed / _crossfade_duration, 0.0, 1.0)
+	if not _crossfade_group.visible:
+		_crossfade_group.show()
+		_crossfade_frame.queue_redraw()
+
+func _draw_crossfade_frame() -> void:
+	if _playing and _crossfade_duration > 0.0:
+		_draw_shot(_crossfade_frame, _document.shots[_shot_index + 1], true)
+
 func _finish_current_shot() -> void:
 	if _shot_index + 1 < _document["shots"].size():
-		_enter_shot(_shot_index + 1)
+		_enter_shot(_shot_index + 1, _crossfade_duration > 0.0)
 	else:
 		var cinematic_id: String = str(_document["id"])
 		_shutdown()
@@ -442,9 +731,9 @@ static func _smooth(value: float) -> float:
 	var t: float = clampf(value, 0.0, 1.0)
 	return t * t * (3.0 - 2.0 * t)
 
-func _camera(shot: Dictionary) -> Dictionary:
+func _camera(shot: Dictionary, elapsed: float) -> Dictionary:
 	if reduced_motion: return {"zoom":1.0, "offset":Vector2.ZERO}
-	var t: float = _smooth(_elapsed / float(shot["duration"]))
+	var t: float = _smooth(elapsed / float(shot["duration"]))
 	var amount: float = float(shot["camera"]["intensity"]) * 0.18
 	var zoom: float = 1.0
 	var offset: Vector2 = Vector2.ZERO
@@ -465,18 +754,20 @@ func _camera(shot: Dictionary) -> Dictionary:
 			offset.y = (2.0 * t - 1.0) * amount * 450.0
 	return {"zoom": zoom, "offset": LOGICAL * (1.0 - zoom) / 2.0 + offset}
 
-func _actor_pose(actor: Dictionary) -> Dictionary:
-	return Motion.pose(_motion_actor(actor), _elapsed)
-
 func _is_extended_background(ref: Variant, dimensions: Vector2) -> bool:
 	var ratio: float = dimensions.x / maxf(1.0, dimensions.y)
-	return ref != null and ratio > 2.0 and (str(ref).contains("_wide_v01.") or absf(ratio / (20.0 / 9.0) - 1.0) < 0.01)
+	if ref == null:
+		return false
+	if str(ref).get_extension().to_lower() == "gif":
+		return ratio >= 2.0
+	return ratio > 2.0 and (str(ref).contains("_wide_v01.") or absf(ratio / (20.0 / 9.0) - 1.0) < 0.01)
 
 func _background_bounds(shot: Dictionary, visible_bounds: Rect2) -> Rect2:
 	var ref: Variant = shot["background"]["asset"]
-	if ref == null or not _textures.has(ref):
+	var clip: Gif = _gif_backgrounds.get(str(shot.id))
+	if clip == null and (ref == null or not _textures.has(ref)):
 		return Rect2(Vector2.ZERO, LOGICAL)
-	var dimensions: Vector2 = _textures[ref].get_size()
+	var dimensions: Vector2 = Vector2(clip.dimensions) if clip != null else _textures[ref].get_size()
 	if not _is_extended_background(ref, dimensions) or visible_bounds.size.x <= LOGICAL.x:
 		return Rect2(Vector2.ZERO, LOGICAL)
 	# The retained 16:9 core keeps authored 1600x900 coordinates aligned.
@@ -486,11 +777,16 @@ func _background_bounds(shot: Dictionary, visible_bounds: Rect2) -> Rect2:
 	var target_width: float = minf(visible_bounds.size.x, maximum_width)
 	return Rect2(Vector2((LOGICAL.x - target_width) * 0.5, 0.0), Vector2(target_width, LOGICAL.y))
 
-func _draw_background(shot: Dictionary, bounds: Rect2) -> void:
+func _draw_background(canvas: CanvasItem, shot: Dictionary, bounds: Rect2, elapsed: float) -> void:
 	var ref: Variant = shot["background"]["asset"]
-	if ref == null or not _textures.has(ref):
+	var clip: Gif = _gif_backgrounds.get(str(shot.id))
+	var texture: Texture2D = _textures.get(ref)
+	if clip != null:
+		texture = clip.texture_at(0.0 if reduced_motion else elapsed)
+		if texture == null:
+			_failure.call_deferred("Décor GIF illisible : " + str(ref))
+	if texture == null:
 		return
-	var texture: Texture2D = _textures[ref]
 	var dimensions: Vector2 = texture.get_size()
 	if _is_extended_background(ref, dimensions):
 		# Crop from the symmetric centre. At 16:9 this selects the untouched
@@ -500,20 +796,20 @@ func _draw_background(shot: Dictionary, bounds: Rect2) -> void:
 		var source_width: float = core_width + maxf(0.0, bounds.size.x - LOGICAL.x) / scale
 		var source_height: float = bounds.size.y / scale
 		var source := Rect2((dimensions - Vector2(source_width, source_height)) * 0.5, Vector2(source_width, source_height))
-		draw_texture_rect_region(texture, bounds, source)
+		canvas.draw_texture_rect_region(texture, bounds, source)
 		return
 	# The background shares the authored 1600x900 frame with actors and dialogue.
 	# Fitting it to the device separately would shift scenery relative to actors.
 	if shot["background"]["fit"] == "contain":
 		var ratio: float = minf(bounds.size.x / dimensions.x, bounds.size.y / dimensions.y)
 		var target: Vector2 = dimensions * ratio
-		draw_texture_rect(texture, Rect2(bounds.position + (bounds.size - target) / 2.0, target), false)
+		canvas.draw_texture_rect(texture, Rect2(bounds.position + (bounds.size - target) / 2.0, target), false)
 	else:
 		var ratio: float = maxf(bounds.size.x / dimensions.x, bounds.size.y / dimensions.y)
 		var visible_size: Vector2 = bounds.size / ratio
-		draw_texture_rect_region(texture, bounds, Rect2((dimensions - visible_size) / 2.0, visible_size))
+		canvas.draw_texture_rect_region(texture, bounds, Rect2((dimensions - visible_size) / 2.0, visible_size))
 
-func _draw_frame(style: String, texture: Texture2D, rect: Rect2) -> void:
+func _draw_frame(canvas: CanvasItem, style: String, texture: Texture2D, rect: Rect2) -> void:
 	var s: Dictionary = FRAME_SPECS[style]
 	var factor: float = minf(s["scale"], minf(rect.size.x / (s["left"] + s["right"] + 100.0), rect.size.y / (s["top"] + s["bottom"] + 100.0)))
 	var dx: Array = [0.0, s["left"] * factor, rect.size.x - s["right"] * factor, rect.size.x]
@@ -532,18 +828,18 @@ func _draw_frame(style: String, texture: Texture2D, rect: Rect2) -> void:
 				source_dimensions *= Vector2.ONE + bleed / dimensions
 			var target := Rect2(rect.position + Vector2(dx[col], dy[row]), dimensions + bleed)
 			var source := Rect2(Vector2(source_x, sy[row]), source_dimensions)
-			draw_texture_rect_region(texture, target, source)
+			canvas.draw_texture_rect_region(texture, target, source)
 
-func _bubble_target(bubble: Dictionary, shot: Dictionary, camera: Dictionary) -> Vector2:
+func _bubble_target(bubble: Dictionary, shot: Dictionary, camera: Dictionary, elapsed: float) -> Vector2:
 	if bubble["tail"]["mode"] == "auto":
 		for actor: Dictionary in shot["actors"]:
 			if actor["id"] == bubble["speakerId"]:
-				var head: Vector2 = Motion.anchor(_motion_actor(actor), _elapsed)
-				if actor.has("animation") and _shared.enabled: head = Motion.transform(_motion_actor(actor),_elapsed)*_shared.point(actor,_elapsed,"head",reduced_motion)
+				var head: Vector2 = Motion.anchor(_motion_actor(actor, shot.id), elapsed)
+				if actor.has("animation") and _shared.enabled: head = Motion.transform(_motion_actor(actor, shot.id), elapsed) * _shared.point(actor, elapsed, "head", reduced_motion)
 				return head * float(camera["zoom"]) + camera["offset"]
 	return Vector2(float(bubble["tail"]["x"]), float(bubble["tail"]["y"])) * LOGICAL
 
-func _draw_tail(rect: Rect2, target: Vector2, fill: Color, border: Color) -> void:
+func _draw_tail(canvas: CanvasItem, rect: Rect2, target: Vector2, fill: Color, border: Color) -> void:
 	if rect.has_point(target):
 		return
 	var delta: Vector2 = target - rect.get_center()
@@ -556,11 +852,11 @@ func _draw_tail(rect: Rect2, target: Vector2, fill: Color, border: Color) -> voi
 		var by: float = rect.end.y - 3.0 if delta.y > 0 else rect.position.y + 3.0
 		var bx: float = clampf(rect.get_center().x + delta.x * absf(rect.size.y * 0.5 / delta.y), rect.position.x + 34.0, rect.end.x - 34.0)
 		points = PackedVector2Array([Vector2(bx - 17.0, by), target, Vector2(bx + 17.0, by)])
-	draw_colored_polygon(points, fill)
+	canvas.draw_colored_polygon(points, fill)
 	points.append(points[0])
-	draw_polyline(points, border, 4.0, true)
+	canvas.draw_polyline(points, border, 4.0, true)
 
-func _draw_thought_trail(rect: Rect2, target: Vector2) -> void:
+func _draw_thought_trail(canvas: CanvasItem, rect: Rect2, target: Vector2) -> void:
 	var center := rect.get_center()
 	var delta := target - center
 	var relative_distance := 2.0 * maxf(absf(delta.x / rect.size.x), absf(delta.y / rect.size.y))
@@ -577,19 +873,19 @@ func _draw_thought_trail(rect: Rect2, target: Vector2) -> void:
 	for dot: Vector2 in [Vector2(0.18, 10.0), Vector2(0.46, 6.5), Vector2(0.71, 4.0)]:
 		var dot_center := center + delta * (edge_distance + trail_length * dot.x) / distance
 		var radius := dot.y * radius_scale
-		draw_circle(dot_center, radius, fill, true, -1.0, true)
-		draw_arc(dot_center, radius, 0.0, TAU, 32, border, minf(1.5, radius / 2.0), true)
+		canvas.draw_circle(dot_center, radius, fill, true, -1.0, true)
+		canvas.draw_arc(dot_center, radius, 0.0, TAU, 32, border, minf(1.5, radius / 2.0), true)
 
-func _draw_bubble(bubble: Dictionary, shot: Dictionary, camera: Dictionary) -> void:
+func _draw_bubble(canvas: CanvasItem, bubble: Dictionary, shot: Dictionary, camera: Dictionary, elapsed: float, dialogue_elapsed: float, text_completed: bool) -> void:
 	var rect: Rect2 = Rect2(Vector2(float(bubble["x"]), float(bubble["y"])) * LOGICAL, Vector2(float(bubble["width"]), float(bubble["height"])) * LOGICAL)
 	var factor: float = minf(size.x / LOGICAL.x, size.y / LOGICAL.y)
 	var origin: Vector2 = (size - LOGICAL * factor) / 2.0
-	var entry: Dictionary = BubbleEntry.pose(bubble, _dialogue_elapsed, reduced_motion or _text_completed_at >= 0.0)
+	var entry: Dictionary = BubbleEntry.pose(bubble, dialogue_elapsed, reduced_motion or text_completed)
 	var entry_scale: float = float(entry["scale"])
 	var entry_rotation: float = deg_to_rad(float(entry["rotation"]))
 	var center: Vector2 = rect.get_center()
 	var entry_offset: Vector2 = Vector2(float(entry["dx"]), float(entry["dy"]))
-	draw_set_transform(origin + (center + entry_offset - (center * entry_scale).rotated(entry_rotation)) * factor, entry_rotation, Vector2.ONE * factor * entry_scale)
+	canvas.draw_set_transform(origin + (center + entry_offset - (center * entry_scale).rotated(entry_rotation)) * factor, entry_rotation, Vector2.ONE * factor * entry_scale)
 	var plain: bool = bubble["style"] == "plain"
 	var fill: Color = Color("fffdf6") if plain else Color("f0e1bf")
 	var border: Color = Color("353b33") if plain else Color("ad8b4b")
@@ -597,17 +893,17 @@ func _draw_bubble(bubble: Dictionary, shot: Dictionary, camera: Dictionary) -> v
 	var kind: String = bubble["kind"]
 	var paper: bool = kind == "thought" and bubble["style"] == "parchment"
 	if float(entry["burst"]) > 0.0:
-		_draw_burst_rays(rect, float(entry["burst"]))
+		_draw_burst_rays(canvas, rect, float(entry["burst"]))
 	if kind != "narration" and bubble["tail"]["mode"] != "none":
-		var target := _bubble_target(bubble, shot, camera)
+		var target := _bubble_target(bubble, shot, camera, elapsed)
 		if kind == "thought":
-			_draw_thought_trail(rect, target)
+			_draw_thought_trail(canvas, rect, target)
 		else:
-			_draw_tail(rect, target, fill, border)
+			_draw_tail(canvas, rect, target, fill, border)
 	if textured:
-		_draw_frame(str(bubble["style"]), _textures[bubble["frameAsset"]], rect)
+		_draw_frame(canvas, str(bubble["style"]), _textures[bubble["frameAsset"]], rect)
 	elif paper:
-		_draw_frame("thought", ThoughtPaper, rect)
+		_draw_frame(canvas, "thought", ThoughtPaper, rect)
 	else:
 		var box_key: String = str(bubble["style"]) + ":" + str(bubble["kind"])
 		if not _style_boxes.has(box_key):
@@ -617,7 +913,7 @@ func _draw_bubble(bubble: Dictionary, shot: Dictionary, camera: Dictionary) -> v
 		box.border_color = border
 		box.set_border_width_all(3)
 		box.set_corner_radius_all(40 if kind == "thought" else (10 if kind == "narration" else 26))
-		draw_style_box(box, rect)
+		canvas.draw_style_box(box, rect)
 		if not plain:
 			var inner_key: String = box_key + ":inner"
 			if not _style_boxes.has(inner_key):
@@ -627,7 +923,7 @@ func _draw_bubble(bubble: Dictionary, shot: Dictionary, camera: Dictionary) -> v
 			inner.border_color = Color("bba677")
 			inner.set_border_width_all(1)
 			inner.set_corner_radius_all(6 if kind == "narration" else 20)
-			draw_style_box(inner, rect.grow(-7.0))
+			canvas.draw_style_box(inner, rect.grow(-7.0))
 	var font: Font = dialogue_font if dialogue_font != null else ThemeDB.fallback_font
 	var padding := Layout.bubble_padding(bubble, rect.size.x)
 	var text_layout: Dictionary = _text_layout(bubble, font, padding, rect.size)
@@ -635,16 +931,35 @@ func _draw_bubble(bubble: Dictionary, shot: Dictionary, camera: Dictionary) -> v
 	var line_height: float = float(text_layout["line_height"])
 	var lines: Array = text_layout["lines"]
 	if bubble.has("textAnimation"):
-		_draw_animated_text(bubble, rect, font, text_layout, padding, center, entry_offset, entry_scale, entry_rotation)
-		draw_set_transform(origin, 0.0, Vector2.ONE * factor)
+		_draw_animated_text(canvas, bubble, rect, font, text_layout, padding, center, entry_offset, entry_scale, entry_rotation, dialogue_elapsed, text_completed)
+		if show_advance_hint and not _paused and _exit_elapsed < 0.0 and not _automatic(bubble) and not TextAnimation.needs_completion(bubble, _dialogue_elapsed, _text_completed_at):
+			_draw_advance_hint(rect, padding)
+		canvas.draw_set_transform(origin, 0.0, Vector2.ONE * factor)
 		return
 	for index: int in range(lines.size()):
 		var baseline: float = padding.y + float(text_layout["baseline"]) + float(index) * line_height
 		if baseline > rect.size.y - padding.y + 7.0:
 			break
 		var line_start: float = float(text_layout["line_starts"][index])
-		draw_string(font, rect.position + Vector2(padding.x + line_start, baseline), str(lines[index]), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - padding.x * 2.0 - line_start, font_size, text_layout["ink"])
-	draw_set_transform(origin, 0.0, Vector2.ONE * factor)
+		canvas.draw_string(font, rect.position + Vector2(padding.x + line_start, baseline), str(lines[index]), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - padding.x * 2.0 - line_start, font_size, text_layout["ink"])
+	if show_advance_hint and not _paused and _exit_elapsed < 0.0 and not _automatic(bubble):
+		_draw_advance_hint(rect, padding)
+	canvas.draw_set_transform(origin, 0.0, Vector2.ONE * factor)
+
+func _draw_advance_hint(rect: Rect2, padding: Vector2) -> void:
+	var bob: float = 0.0 if reduced_motion else sin(_dialogue_elapsed * 4.2) * 3.0
+	var inset_x: float = clampf(padding.x * 0.48, 22.0, 38.0)
+	var inset_y: float = clampf(padding.y * 0.44, 18.0, 30.0)
+	var badge_center: Vector2 = rect.end - Vector2(inset_x, inset_y) + Vector2(0.0, bob)
+	draw_circle(badge_center + Vector2(0.0, 1.5), 11.5, Color(0.09, 0.14, 0.10, 0.25), true, -1.0, true)
+	draw_circle(badge_center, 11.5, Color("e6b249"), true, -1.0, true)
+	draw_arc(badge_center, 11.5, 0.0, TAU, 24, Color("8c5d19"), 2.0, true)
+	var chevron := PackedVector2Array([
+		badge_center + Vector2(-4.2, -2.0),
+		badge_center + Vector2(0.0, 3.0),
+		badge_center + Vector2(4.2, -2.0),
+	])
+	draw_polyline(chevron, Color("16362e"), 2.6, true)
 
 func _text_layout(bubble: Dictionary, font: Font, padding: Vector2, dimensions: Vector2) -> Dictionary:
 	var font_size: int = maxi(1, int(bubble["fontSize"]))
@@ -692,7 +1007,7 @@ func _text_layout(bubble: Dictionary, font: Font, padding: Vector2, dimensions: 
 	bubble["_rendered_text_layout"] = result
 	return result
 
-func _draw_burst_rays(rect: Rect2, strength: float) -> void:
+func _draw_burst_rays(canvas: CanvasItem, rect: Rect2, strength: float) -> void:
 	var center: Vector2 = rect.get_center()
 	var outline: Color = Color("5f3926")
 	outline.a = strength
@@ -703,10 +1018,10 @@ func _draw_burst_rays(rect: Rect2, strength: float) -> void:
 		var edge: float = minf((rect.size.x * 0.5 + 12.0) / maxf(0.0001, absf(direction.x)), (rect.size.y * 0.5 + 12.0) / maxf(0.0001, absf(direction.y)))
 		var ray_start: Vector2 = center + direction * (edge + 8.0)
 		var ray_end: Vector2 = center + direction * (edge + 8.0 + 64.0 * strength)
-		draw_line(ray_start, ray_end, outline, 13.0, true)
-		draw_line(ray_start, ray_end, ink, 7.0, true)
+		canvas.draw_line(ray_start, ray_end, outline, 13.0, true)
+		canvas.draw_line(ray_start, ray_end, ink, 7.0, true)
 
-func _draw_animated_text(bubble: Dictionary, rect: Rect2, font: Font, text_layout: Dictionary, padding: Vector2, bubble_center: Vector2, entry_offset: Vector2, entry_scale: float, entry_rotation: float) -> void:
+func _draw_animated_text(canvas: CanvasItem, bubble: Dictionary, rect: Rect2, font: Font, text_layout: Dictionary, padding: Vector2, bubble_center: Vector2, entry_offset: Vector2, entry_scale: float, entry_rotation: float, dialogue_elapsed: float, text_completed: bool) -> void:
 	var text_units: Array = text_layout["units"]
 	var font_size: int = int(text_layout["font_size"])
 	var line_height: float = float(text_layout["line_height"])
@@ -735,7 +1050,7 @@ func _draw_animated_text(bubble: Dictionary, rect: Rect2, font: Font, text_layou
 			continue
 		var m: Dictionary = metrics[index]
 		var center: Vector2 = Vector2(float(m["x"]) + float(m["width"]) / 2.0, float(m["y"]) - float(font_size) * 0.35)
-		var pose: Dictionary = TextAnimation.glyph_pose(bubble, unit, _dialogue_elapsed, center, dimensions, _text_completed_at >= 0.0)
+		var pose: Dictionary = TextAnimation.glyph_pose(bubble, unit, dialogue_elapsed, center, dimensions, text_completed)
 		if float(pose["opacity"]) <= 0.0:
 			continue
 		pose = TextAnimation.fit_glyph_pose(pose, center, float(m["width"]), float(font_size), Vector2(dimensions.x, maxf(1.0, rect.size.y - padding.y * 2.0 + 7.0)))
@@ -744,59 +1059,67 @@ func _draw_animated_text(bubble: Dictionary, rect: Rect2, font: Font, text_layou
 			continue
 		var glyph_origin: Vector2 = rect.position + padding + point
 		var animated_origin: Vector2 = bubble_center + entry_offset + ((glyph_origin - bubble_center) * entry_scale).rotated(entry_rotation)
-		draw_set_transform(origin + animated_origin * factor, entry_rotation + deg_to_rad(float(pose["rotation"])), Vector2.ONE * factor * entry_scale * float(pose["scale"]))
+		canvas.draw_set_transform(origin + animated_origin * factor, entry_rotation + deg_to_rad(float(pose["rotation"])), Vector2.ONE * factor * entry_scale * float(pose["scale"]))
 		var ink: Color = text_layout["ink"]
 		ink.a = float(pose["opacity"])
-		draw_string(font, Vector2(-float(m["width"]) / 2.0, float(font_size) * 0.35), str(unit["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ink)
-	draw_set_transform(origin, 0.0, Vector2.ONE * factor)
+		canvas.draw_string(font, Vector2(-float(m["width"]) / 2.0, float(font_size) * 0.35), str(unit["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ink)
+	canvas.draw_set_transform(origin, 0.0, Vector2.ONE * factor)
 
 func _draw() -> void:
-	if not _playing or _document.is_empty():
-		return
+	if _playing and not _document.is_empty():
+		_draw_shot(self, _current_shot())
+
+func _draw_shot(canvas: CanvasItem, shot: Dictionary, incoming: bool = false) -> void:
 	var factor: float = minf(size.x / LOGICAL.x, size.y / LOGICAL.y)
+	if factor <= 0.0:
+		return
 	var origin: Vector2 = (size - LOGICAL * factor) / 2.0
-	var shot: Dictionary = _current_shot()
-	var camera: Dictionary = _camera(shot)
+	var elapsed: float = 0.0 if incoming else _elapsed
+	var dialogue_index: int = 0 if incoming else _dialogue_index
+	var camera: Dictionary = _camera(shot, elapsed)
 	var visible_bounds := Rect2(-origin / factor, size / factor)
 	var frame_bounds := _background_bounds(shot, visible_bounds)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	draw_rect(Rect2(Vector2.ZERO, size), Color.BLACK)
-	draw_set_transform(origin + camera["offset"] * factor, 0.0, Vector2.ONE * factor * float(camera["zoom"]))
-	draw_rect(frame_bounds, Color("121a18"))
-	_draw_background(shot, frame_bounds)
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	canvas.draw_rect(Rect2(Vector2.ZERO, size), Color.BLACK)
+	canvas.draw_set_transform(origin + camera["offset"] * factor, 0.0, Vector2.ONE * factor * float(camera["zoom"]))
+	canvas.draw_rect(frame_bounds, Color("121a18"))
+	_draw_background(canvas, shot, frame_bounds, elapsed)
 	for actor: Dictionary in shot["actors"]:
 		if not _textures.has(actor["asset"]):
 			continue
-		var pose: Dictionary = _actor_pose(actor)
+		var visual_actor: Dictionary = _motion_actor(actor, shot.id)
+		var pose: Dictionary = Motion.pose(visual_actor, elapsed)
 		var dimensions: Vector2 = Vector2(float(actor["width"]), float(actor["height"])) * LOGICAL
 		var camera_scale: float = factor * float(camera["zoom"])
 		var camera_transform: Transform2D = Transform2D(Vector2(camera_scale, 0.0), Vector2(0.0, camera_scale), origin + Vector2(camera["offset"]) * factor)
-		var root: Transform2D = camera_transform * Motion.transform(_motion_actor(actor), _elapsed)
+		var root: Transform2D = camera_transform * Motion.transform(visual_actor, elapsed)
 		if actor.has("animation"):
-			_shared.draw_actor(self,actor,_elapsed,root,float(pose.opacity),reduced_motion)
+			_shared.draw_actor(canvas, actor, elapsed, root, float(pose.opacity), reduced_motion)
 		else:
-			draw_set_transform_matrix(root)
-			draw_texture_rect(_textures[actor["asset"]], Rect2(Vector2.ZERO, dimensions), false, Color(1.0, 1.0, 1.0, float(pose["opacity"])))
-	var effects_scale: float = factor*float(camera.zoom)
-	_shared.draw_effects(self,Transform2D(Vector2(effects_scale,0),Vector2(0,effects_scale),origin+Vector2(camera.offset)*factor),reduced_motion)
-	draw_set_transform(origin, 0.0, Vector2.ONE * factor)
-	if _elapsed >= float(shot["dialogueStart"]) and _dialogue_index < shot["bubbles"].size():
-		_draw_bubble(shot["bubbles"][_dialogue_index], shot, camera)
-	if shot["transition"]["type"] == "fade" and _elapsed < float(shot["transition"]["duration"]):
-		var opacity: float = 1.0 - _elapsed / maxf(0.01, float(shot["transition"]["duration"]))
-		draw_rect(frame_bounds, Color(0, 0, 0, opacity))
-	if _exit_elapsed >= 0.0 and str(shot.get("exitTransition", {}).get("type", "cut")) == "fade":
+			canvas.draw_set_transform_matrix(root)
+			canvas.draw_texture_rect(_textures[actor["asset"]], Rect2(Vector2.ZERO, dimensions), false, Color(1.0, 1.0, 1.0, float(pose["opacity"])))
+	if not incoming:
+		var effects_scale: float = factor * float(camera.zoom)
+		_shared.draw_effects(canvas, Transform2D(Vector2(effects_scale, 0), Vector2(0, effects_scale), origin + Vector2(camera.offset) * factor), reduced_motion)
+	canvas.draw_set_transform(origin, 0.0, Vector2.ONE * factor)
+	if not hide_bubbles and elapsed >= float(shot["dialogueStart"]) and dialogue_index < shot["bubbles"].size():
+		var dialogue_elapsed: float = 0.0 if incoming else _dialogue_elapsed
+		_draw_bubble(canvas, shot["bubbles"][dialogue_index], shot, camera, elapsed, dialogue_elapsed, not incoming and _text_completed_at >= 0.0)
+	if not incoming and not _suppress_entry_fade and shot["transition"]["type"] == "fade" and elapsed < float(shot["transition"]["duration"]):
+		var opacity: float = 1.0 - elapsed / maxf(0.01, float(shot["transition"]["duration"]))
+		canvas.draw_rect(frame_bounds, Color(0, 0, 0, opacity))
+	if not incoming and _exit_elapsed >= 0.0 and str(shot.get("exitTransition", {}).get("type", "cut")) == "fade":
 		var exit_opacity: float = minf(1.0, _exit_elapsed / maxf(0.01, float(shot["exitTransition"]["duration"])))
-		draw_rect(frame_bounds, Color(0, 0, 0, exit_opacity))
+		canvas.draw_rect(frame_bounds, Color(0, 0, 0, exit_opacity))
 	# Mask everything outside the available scenery. Actors and dialogue stay in
 	# the central authored frame, while panoramic scenery may reach the sides.
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var visible_screen := Rect2(origin + frame_bounds.position * factor, frame_bounds.size * factor)
 	if visible_screen.position.x > 0.0:
-		draw_rect(Rect2(0.0, 0.0, visible_screen.position.x, size.y), Color.BLACK)
+		canvas.draw_rect(Rect2(0.0, 0.0, visible_screen.position.x, size.y), Color.BLACK)
 	if visible_screen.end.x < size.x:
-		draw_rect(Rect2(visible_screen.end.x, 0.0, size.x - visible_screen.end.x, size.y), Color.BLACK)
+		canvas.draw_rect(Rect2(visible_screen.end.x, 0.0, size.x - visible_screen.end.x, size.y), Color.BLACK)
 	if visible_screen.position.y > 0.0:
-		draw_rect(Rect2(0.0, 0.0, size.x, visible_screen.position.y), Color.BLACK)
+		canvas.draw_rect(Rect2(0.0, 0.0, size.x, visible_screen.position.y), Color.BLACK)
 	if visible_screen.end.y < size.y:
-		draw_rect(Rect2(0.0, visible_screen.end.y, size.x, size.y - visible_screen.end.y), Color.BLACK)
+		canvas.draw_rect(Rect2(0.0, visible_screen.end.y, size.x, size.y - visible_screen.end.y), Color.BLACK)

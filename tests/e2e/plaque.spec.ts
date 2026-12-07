@@ -10,7 +10,7 @@ import {fixturePresentation,PIXEL_PNG} from '../presentation-fixture.js';
 
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 
-test('Plaque: choisir une case puis une zone, enregistrer et rouvrir le niveau',async({},info)=>{
+test('Plaque: contrôler la zone par défaut, modifier l’apparition et rouvrir le niveau',async({},info)=>{
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'lunaria-plaque-e2e-'));
  const target=path.join(temp,'plaque.game.json'),library=path.join(temp,'library'),profile=path.join(temp,'profile');
  let app:ElectronApplication|undefined,page:Page|undefined;
@@ -31,34 +31,72 @@ test('Plaque: choisir une case puis une zone, enregistrer et rouvrir le niveau',
   await expect(page.locator('.gd-message')).toContainText('Projet ouvert.');
   await page.locator('.studio-sections').getByRole('button',{name:/^Niveaux/}).click();
   await page.getByRole('button',{name:'Vagues & ennemis'}).click();
+  await page.getByLabel('Allée du groupe 1').selectOption('2');
   await page.getByLabel('Ennemi du groupe 1').selectOption('plaque');
-  await expect(page.locator('.gd-plaque-placement > p')).toContainText('Canette pressée');
-  await expect(page.locator('.gd-plaque-placement > p')).toContainText('toutes les 30 s');
-  await expect(page.getByLabel('Mode d’apparition de Plaque du groupe 1')).toHaveValue('cell');
-  await page.getByRole('group',{name:'Position de Plaque'}).getByRole('button',{name:'Allée 4, colonne 3',exact:true}).click();
-  await page.getByLabel('Début du groupe 1').fill('2.5');await page.getByLabel('Début du groupe 1').press('Tab');
-  await page.locator('.studio-modebar').getByRole('button',{name:'Enregistrer le projet'}).click();
-  await expect(page.locator('.gd-message')).toContainText('enregistrés');
-  await expect.poll(async()=>JSON.parse(await fs.readFile(target,'utf8')).levels[0].waves[0].groups[0]).toMatchObject({enemyId:'plaque',start:2.5,placement:{rowMin:3,rowMax:3,colMin:2,colMax:2}});
-  await page.getByLabel('Mode d’apparition de Plaque du groupe 1').selectOption('zone');
-  await page.getByRole('group',{name:'Position de Plaque'}).getByRole('button',{name:'Allée 3, colonne 2',exact:true}).click();
-  await page.getByRole('group',{name:'Position de Plaque'}).getByRole('button',{name:'Allée 5, colonne 4',exact:true}).click();
-  await expect(page.locator('.gd-plaque-grid-editor')).toContainText('Les apparitions privilégient les allées qui comptent le moins');
-  await page.locator('.studio-modebar').getByRole('button',{name:'Enregistrer le projet'}).click();
-  await expect(page.locator('.gd-message')).toContainText('enregistrés');
-  await expect.poll(async()=>JSON.parse(await fs.readFile(target,'utf8')).levels[0].waves[0].groups[0].placement).toMatchObject({rowMin:2,rowMax:4,colMin:1,colMax:3});
-  await page.getByText(/Les apparitions privilégient les allées/).scrollIntoViewIfNeeded();
-  await expect(page.getByText(/Les apparitions privilégient les allées/)).toBeVisible();
+  const edit = page.getByRole('button',{name:'Modifier l’apparition du groupe 1'});
+  const modal = page.getByRole('dialog',{name:'Apparition de Plaque'});
+  const mode = modal.getByLabel('Mode d’apparition');
+  const grid = modal.getByRole('group',{name:'Position de Plaque'});
+  const cell = (row: number, col: number) => grid.getByRole('button',{name:`Allée ${row}, colonne ${col}`,exact:true});
+  const apply = modal.getByRole('button',{name:'Appliquer'});
+  const save = page.locator('.studio-modebar').getByRole('button',{name:'Enregistrer le projet'});
+  const savedGroup = async () => JSON.parse(await fs.readFile(target,'utf8')).levels[0].waves[0].groups[0];
+
+  await expect(edit).toContainText('Allées 1–5 · colonnes 5–8');
+  await expect(page.getByRole('group',{name:'Position de Plaque'})).toHaveCount(0);
+  await save.click();
+  await expect.poll(savedGroup).toMatchObject({enemyId:'plaque',lane:-1,placement:{rowMin:0,rowMax:4,colMin:4,colMax:7}});
+
+  await edit.click();
+  await expect(modal).toContainText('Canette pressée');
+  await expect(modal).toContainText('toutes les 30 s');
+  await expect(mode).toHaveValue('zone');
+  await expect(grid.getByRole('button',{pressed:true})).toHaveCount(20);
+  await expect(cell(1,4)).toHaveAttribute('aria-pressed','false');
+  await expect(cell(1,5)).toHaveAttribute('aria-pressed','true');
+  await expect(cell(5,8)).toHaveAttribute('aria-pressed','true');
   await page.screenshot({path:info.outputPath('plaque-studio.png')});
+  await mode.selectOption('cell');
+  await cell(4,3).click();
+  await modal.getByRole('button',{name:'Annuler'}).click();
+  await expect(edit).toBeFocused();
+  await expect(edit).toContainText('Allées 1–5 · colonnes 5–8');
+
+  await edit.click();
+  await mode.selectOption('cell');
+  await cell(4,3).click();
+  await apply.click();
+  await expect(edit).toContainText('Allée 4 · colonne 3');
+  await page.getByLabel('Début du groupe 1').fill('2.5');await page.getByLabel('Début du groupe 1').press('Tab');
+  await save.click();
+  await expect(page.locator('.gd-message')).toContainText('enregistrés');
+  await expect.poll(savedGroup).toMatchObject({enemyId:'plaque',start:2.5,placement:{rowMin:3,rowMax:3,colMin:2,colMax:2}});
+
+  await edit.click();
+  await expect(mode).toHaveValue('cell');
+  await mode.selectOption('zone');
+  await cell(5,4).click();
+  await expect(apply).toBeDisabled();
+  await cell(3,2).click();
+  await expect(modal).toContainText('Les apparitions privilégient les allées qui comptent le moins');
+  await apply.click();
+  await save.click();
+  await expect(page.locator('.gd-message')).toContainText('enregistrés');
+  await expect.poll(savedGroup).toMatchObject({placement:{rowMin:2,rowMax:4,colMin:1,colMax:3}});
   await page.getByRole('button',{name:'Actions du fichier projet'}).click();await page.getByRole('button',{name:'Ouvrir un projet…',exact:true}).click();
   await expect(page.locator('.gd-message')).toContainText('Projet ouvert.');
   await page.locator('.studio-sections').getByRole('button',{name:/^Niveaux/}).click();
   await page.getByRole('button',{name:'Vagues & ennemis'}).click();
-  await expect(page.getByLabel('Mode d’apparition de Plaque du groupe 1')).toHaveValue('zone');
+  await expect(edit).toContainText('Allées 3–5 · colonnes 2–4');
+  await edit.click();
+  await expect(mode).toHaveValue('zone');
+  await expect(grid.getByRole('button',{pressed:true})).toHaveCount(9);
+  await modal.press('Escape');
+  await expect(modal).toHaveCount(0);
   await expect(page.getByLabel('Ennemi du groupe 1')).toBeEnabled();
   await page.getByLabel('Ennemi du groupe 1').selectOption('runner');
-  await page.locator('.studio-modebar').getByRole('button',{name:'Enregistrer le projet'}).click();
-  await expect.poll(async()=>JSON.parse(await fs.readFile(target,'utf8')).levels[0].waves[0].groups[0]).not.toHaveProperty('placement');
+  await save.click();
+  await expect.poll(savedGroup).not.toHaveProperty('placement');
  }finally{
   if(app){
    await app.evaluate(({BrowserWindow})=>{for(const window of BrowserWindow.getAllWindows())window.destroy();}).catch(()=>undefined);

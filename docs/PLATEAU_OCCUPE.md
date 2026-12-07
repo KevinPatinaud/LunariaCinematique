@@ -24,7 +24,7 @@ Le plateau est partagé en deux moitiés égales : quatre colonnes à gauche pou
 
 ## Plaques des autres niveaux
 
-Le placement des Plaques utilise également une grille : un clic choisit une case précise. Pour une zone aléatoire, choisir **Case aléatoire dans une zone**, puis cliquer sur ses deux coins opposés. Le délai et l’intervalle restent disponibles dans ces niveaux.
+Un nouveau groupe de Plaques apparaît par défaut dans les colonnes **5 à 8**, sur les cinq allées. Dans **Vagues & ennemis**, cliquer sur **Modifier l’apparition** pour ouvrir la grille. Sélectionner une case précise ou choisir **Case aléatoire dans une zone** et cliquer sur ses deux coins opposés, puis cliquer sur **Appliquer**. Le délai et l’intervalle de la vague se règlent dans la ligne du groupe.
 
 ## Contrat et vérification
 

@@ -120,8 +120,9 @@ static func validate(value: Variant, schema: Dictionary) -> Array[String]:
 			errors.append("Music trigger target is only allowed for actor_entry.")
 	for shot: Dictionary in value["shots"]:
 		var images: Array = []
-		if shot["background"]["asset"] != null:
-			images.append(shot["background"]["asset"])
+		var background: Variant = shot["background"]["asset"]
+		if background != null and str(background).get_extension().to_lower() != "gif":
+			images.append(background)
 		for actor: Dictionary in shot["actors"]:
 			images.append(actor["asset"])
 			if actor.has("animation") and (int(value.schemaVersion) < 4 or not value.has("presentationCatalog")): errors.append("Un acteur animé requiert le catalogue explicite et schemaVersion 4.")

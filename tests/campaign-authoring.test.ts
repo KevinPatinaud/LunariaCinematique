@@ -7,13 +7,24 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { seedProject } from './fixtures/seed40.js';
+import { SAMPLE_GIF } from './fixtures/gif.js';
 import { seedProject as emptySeedProject } from '../src/shared/game/seed.js';
 import { GameDocuments } from '../src/main/gameDocuments.js';
-import { setContentArchived } from '../src/shared/game/contentArchives.js';
+import {
+  countArchivedContent,
+  listCampaignArchiveEntries,
+  removeContentFromCampaign,
+  setContentArchived,
+} from '../src/shared/game/contentArchives.js';
 import { GAME_SCHEMA } from '../src/shared/game/schema.js';
+import {
+  DEFAULT_STARTUP_IMAGE, isoWeekCount, isoWeekDateRangeLabel, isoWeekInfo, isoWeekMonday, isoWeekNumber,
+  nearestYearWithIsoWeek, resolveStartupScreen, startupImageForDate, startupScreenIssues,
+} from '../src/shared/game/startupScreen.js';
 import { ensureCampaign, campaignOf, compileCampaign, moveCampaignStep, safeMoviePath, advanceCampaign, playableCampaignSteps, travelBookUnlockCursor, isTravelBookUnlocked, herbariumUnlockCursor, isHerbariumUnlocked } from '../src/shared/game/campaign.js';
 import { gameIssues, parseGameProject } from '../src/shared/game/validation.js';
-import { planCampaign, publishCampaign } from '../src/main/campaignPublisher.js';
+import { applyCampaignPlan, planCampaign, publishCampaign } from '../src/main/campaignPublisher.js';
+import { compilePublishedCampaign, publishedMoviePath } from '../src/shared/game/publishCompiler.js';
 import { newBubble, newCinematic } from '../src/shared/model.js';
 import type { GameProject, CampaignStep } from '../src/shared/game/types.js';
 const project=()=>{const p=seedProject();ensureCampaign(p);return p;};
@@ -23,6 +34,153 @@ const steps:CampaignStep[]=[{id:'intro',kind:'cinematic',cinematicId:'f',skippab
 test('campaign default references all forty levels without mutating the catalogue',()=>{const p=seedProject(),before=JSON.stringify(p),c=campaignOf(p);assert.equal(c.steps.length,40);assert.equal(JSON.stringify(p),before);assert.ok(c.steps.every(s=>s.kind==='level'));});
 test('new project starts without missions and saves as one document',()=>fixture(async root=>{const p=emptySeedProject();ensureCampaign(p);p.cinematics=[];assert.equal(p.levels.length,0);assert.equal(p.campaign!.steps.length,0);assert.deepEqual(errors(p),[]);const file=path.join(root,'lunaria.game.json'),documents=new GameDocuments(path.join(root,'profile'));await documents.save(p,'',file);assert.deepEqual((await documents.open(file)).project,p);}));
 test('explicit default sequence is valid and warning-free',()=>assert.deepEqual(gameIssues(project()),[]));
+
+test('seasonal startup calendar handles inclusive boundaries, New Year and missing media', () => {
+  const image = 'library://default.png';
+  const summer = 'library://summer.png';
+  const winter = 'library://winter.png';
+  const leap = 'library://leap.webp';
+  const p = project();
+  p.startupScreen = { image, periods: [
+    { start: '06-21', end: '09-21', image: summer },
+    { start: '12-20', end: '01-04', image: winter },
+    { start: '02-29', end: '02-29', image: leap },
+  ] };
+  assert.deepEqual(errors(p), []);
+  const current = (date: string) => startupImageForDate(p.startupScreen!, date, () => true);
+  assert.deepEqual(
+    ['06-20', '06-21', '09-21', '09-22', '12-31', '01-01', '01-04', '01-05', '02-29', '03-01'].map(current),
+    [image, summer, summer, image, winter, winter, winter, image, leap, image],
+  );
+  assert.equal(startupImageForDate(p.startupScreen, '06-21', ref => ref === image), image);
+  assert.equal(startupImageForDate(p.startupScreen, '06-21', () => false), DEFAULT_STARTUP_IMAGE);
+  p.startupScreen.periods.push({ start: '01-04', end: '02-01', image: winter });
+  p.startupScreen.periods.push({ start: '04-31', end: '05-01', image: winter });
+  assert.match(errors(p).map(issue => issue.message).join('\n'), /se chevauchent[\s\S]*date invalide/);
+});
+
+test('weekly ISO 8601 startup tier sits between annual periods and default image', () => {
+  const defaultImage = 'library://default.png';
+  const week1Image = 'library://week01.png';
+  const week9Image = 'library://week09.png';
+  const week49Image = 'library://week49.png';
+  const week52Image = 'library://week52.png';
+  const week53Image = 'library://week53.png';
+  const winterPeriod = 'library://winter.png';
+
+  const isoSamples: Array<[string, number]> = [
+    ['2020-12-31', 53],
+    ['2021-01-01', 53],
+    ['2021-01-04', 1],
+    ['2023-01-01', 52],
+    ['2025-12-29', 1],
+    ['2026-01-01', 1],
+    ['2026-12-06', 49],
+    ['2026-12-31', 53],
+    ['2027-01-03', 53],
+    ['2027-01-04', 1],
+    ['2028-02-29', 9],
+    ['2029-01-01', 1],
+  ];
+  for (const [date, expectedWeek] of isoSamples) {
+    assert.equal(isoWeekNumber(date), expectedWeek, `ISO week for ${date}`);
+  }
+  assert.deepEqual(isoWeekInfo('2027-01-01'), { year: 2026, week: 53 });
+  assert.deepEqual(isoWeekInfo('2025-12-29'), { year: 2026, week: 1 });
+  assert.equal(isoWeekNumber('2027-02-29'), undefined);
+  assert.equal(isoWeekCount(2026), 53);
+  assert.equal(isoWeekCount(2027), 52);
+  assert.equal(isoWeekMonday(2026, 53), '2026-12-28');
+  assert.equal(isoWeekMonday(2027, 53), undefined);
+  assert.equal(nearestYearWithIsoWeek(2027, 53), 2026);
+  assert.ok(isoWeekDateRangeLabel(2026, 49)?.includes('nov.'));
+
+  const p = project();
+  p.startupScreen = {
+    image: defaultImage,
+    weeks: [
+      { week: 1, image: week1Image },
+      { week: 9, image: week9Image },
+      { week: 49, image: week49Image },
+      { week: 52, image: week52Image },
+      { week: 53, image: week53Image },
+    ],
+    periods: [
+      { start: '12-25', end: '12-30', image: winterPeriod },
+    ],
+  };
+  assert.deepEqual(errors(p), []);
+
+  // Priority 1 (period) overrides Priority 2 (week 53 on 2026-12-28..30).
+  const onPeriod = resolveStartupScreen(p.startupScreen, '2026-12-29', () => true);
+  assert.deepEqual(onPeriod, {
+    image: winterPeriod,
+    source: 'period',
+    week: 53,
+    period: { start: '12-25', end: '12-30' },
+  });
+  // Missing period media falls back to Priority 2 (week 53).
+  const periodFallbackToWeek = resolveStartupScreen(
+    p.startupScreen, '2026-12-29', ref => ref !== winterPeriod,
+  );
+  assert.deepEqual(periodFallbackToWeek, { image: week53Image, source: 'week', week: 53 });
+  // Priority 2 (week 53) applies outside the period (Dec 31 2026 & Jan 1 2027).
+  assert.deepEqual(resolveStartupScreen(p.startupScreen, '2026-12-31', () => true), {
+    image: week53Image, source: 'week', week: 53,
+  });
+  assert.deepEqual(resolveStartupScreen(p.startupScreen, '2027-01-01', () => true), {
+    image: week53Image, source: 'week', week: 53,
+  });
+  // Priority 2 on leap day (week 9 of 2028) and week 49 (2026-12-06).
+  assert.equal(startupImageForDate(p.startupScreen, '2028-02-29', () => true), week9Image);
+  assert.equal(startupImageForDate(p.startupScreen, '2026-12-06', () => true), week49Image);
+  // Missing week media falls back to Priority 3 (default), then built-in.
+  assert.deepEqual(
+    resolveStartupScreen(p.startupScreen, '2026-12-06', ref => ref === defaultImage),
+    { image: defaultImage, source: 'default', week: 49 },
+  );
+  assert.deepEqual(
+    resolveStartupScreen(p.startupScreen, '2026-12-06', () => false),
+    { image: DEFAULT_STARTUP_IMAGE, source: 'built_in', week: 49 },
+  );
+  // Week without an image uses Priority 3 (default).
+  assert.deepEqual(resolveStartupScreen(p.startupScreen, '2026-06-10', () => true), {
+    image: defaultImage, source: 'default', week: 24,
+  });
+
+  // Validation catches duplicate and out-of-range weeks.
+  p.startupScreen.weeks!.push({ week: 49, image: week1Image });
+  assert.match(errors(p).map(issue => issue.message).join('\n'), /définie plusieurs fois/);
+  p.startupScreen.weeks!.push({ week: 54, image: week1Image });
+  assert.match(errors(p).map(issue => issue.message).join('\n'), /entre 1 et 53/);
+  assert.match(startupScreenIssues(p.startupScreen).map(issue => issue.message).join('\n'), /définie plusieurs fois[\s\S]*invalide/);
+});
+
+test('publication copies and updates startup illustrations at their canonical path', () => fixture(async root => {
+  const x = await setup(root);
+  const game = await publishCampaign(x.p, x.game, x.library);
+  const image = 'library://summer.png';
+  const weekImage = 'library://week49.png';
+  x.p.startupScreen = {
+    weeks: [{ week: 49, image: weekImage }],
+    periods: [{ start: '06-21', end: '09-21', image }],
+  };
+  await assert.rejects(publishCampaign(x.p, x.game, x.library), /Écran de démarrage · semaine 49/);
+  assert.equal(JSON.parse(await fs.readFile(game.path, 'utf8')).startupScreen, undefined);
+  await fs.writeFile(path.join(x.library, 'week49.png'), PIXEL_PNG);
+  await assert.rejects(publishCampaign(x.p, x.game, x.library), /Écran de démarrage · période 1/);
+  await fs.writeFile(path.join(x.library, 'summer.png'), PIXEL_PNG);
+  await fs.writeFile(path.join(x.game, 'LunariaArtLibrary', 'summer.png'), 'earlier published image');
+  const next = await publishCampaign(x.p, x.game, x.library);
+  assert.equal(next.diff.assetsUpdated, 1);
+  assert.equal(next.diff.startupScreenChanged, true);
+  const published = JSON.parse(await fs.readFile(game.path, 'utf8')).startupScreen;
+  assert.equal(published.periods[0].image, image);
+  assert.deepEqual(published.weeks, [{ week: 49, image: weekImage }]);
+  assert.deepEqual(await fs.readFile(path.join(x.game, 'LunariaArtLibrary', 'summer.png')), PIXEL_PNG);
+  assert.deepEqual(await fs.readFile(path.join(x.game, 'LunariaArtLibrary', 'week49.png')), PIXEL_PNG);
+  assert.equal(x.p.startupScreen.periods[0].image, image);
+}));
 test('invasive foci positions and reinforcement settings survive publication',()=>fixture(async root=>{
  const x=await setup(root),level=x.p.levels[0];
  const focus=duplicateEnemy(x.p,'thorn_knot');focus.rules!.spawn={mode:'placement',x:6.5};
@@ -118,8 +276,6 @@ for(const [label,mutate] of [
  ['unknown level',(p:any)=>p.campaign.steps[0].levelId='missing'],
  ['duplicate step',(p:any)=>p.campaign.steps.push(p.campaign.steps[0])],
  ['duplicate level',(p:any)=>p.campaign.steps.push({...p.campaign.steps[0],id:'other'})],
- ['empty sequence',(p:any)=>p.campaign.steps=[]],
- ['no levels',(p:any)=>{p.campaign.cinematics=[{id:'f',title:'Film',file:'a.json',documentId:'d'}];p.campaign.steps=[{id:'s',kind:'cinematic',cinematicId:'f',skippable:true}];}],
  ['missing cinematic',(p:any)=>p.campaign.steps.unshift({id:'s',kind:'cinematic',cinematicId:'missing',skippable:true})],
  ['missing skip flag',(p:any)=>{p.campaign.cinematics=[{id:'f',title:'Film',file:'a.json',documentId:'d'}];p.campaign.steps.unshift({id:'s',kind:'cinematic',cinematicId:'f'});}],
  ['wrong discriminator fields',(p:any)=>p.campaign.steps[0].skippable=true],
@@ -158,6 +314,31 @@ async function setup(root:string){
  return {movies,library,game,profile,p,doc,content};
 }
 test('preflight only reads, deduplicates resources, and never changes the author document',()=>fixture(async root=>{const x=await setup(root),before=JSON.stringify(x.p),r=await planCampaign(x.p,x.library);assert.equal(r.check.films,1);assert.equal(r.check.assets,1);assert.equal(r.check.steps,42);assert.equal(JSON.stringify(x.p),before);assert.equal(await fs.readFile(x.content,'utf8'),'{"old":true}');assert.ok(r.project.campaign!.cinematics[0].file.startsWith('content/cinematics/studio/'));}));
+test('publication preserves original GIF backdrops for a compatible reader', () => fixture(async root => {
+  const x = await setup(root);
+  const draft = newCinematic();
+  draft.title = 'Quai animé';
+  draft.shots[0].background.asset = 'library://quai.gif';
+  x.p.cinematics!.push(draft);
+  const preview = await planCampaign(x.p, x.library);
+  assert.equal(preview.check.films, 1);
+  x.doc.shots[0].background.asset = 'library://Quai.GIF';
+  const source = path.join(x.library, 'Quai.GIF');
+  await fs.writeFile(source, SAMPLE_GIF);
+  await assert.rejects(planCampaign(x.p, x.library, x.game), /Mets à jour le lecteur/);
+  const addon = path.join(x.game, 'addons', 'lunaria_cinematics');
+  await fs.mkdir(addon, { recursive: true });
+  await fs.writeFile(path.join(addon, 'CinematicGif.gd'), 'extends RefCounted');
+  await fs.writeFile(source, SAMPLE_GIF.subarray(0, -4));
+  await assert.rejects(planCampaign(x.p, x.library, x.game), /Décor GIF illisible/);
+  await fs.writeFile(source, SAMPLE_GIF);
+  const result = await publishCampaign(x.p, x.game, x.library);
+  const published = JSON.parse(await fs.readFile(result.path, 'utf8'));
+  const movie = JSON.parse(await fs.readFile(path.join(x.game, published.campaign.cinematics[0].file), 'utf8'));
+  assert.equal(movie.shots[0].background.asset, 'library://Quai.gif');
+  assert.deepEqual(await fs.readFile(path.join(x.game, 'LunariaArtLibrary', 'Quai.gif')), SAMPLE_GIF);
+  assert.equal(x.doc.shots[0].background.asset, 'library://Quai.GIF');
+}));
 
 test('publication stops at the marker and does not require future-only level or film media',()=>fixture(async root=>{
  const x=await setup(root),c=x.p.campaign!,future=newCinematic();
@@ -227,13 +408,12 @@ test('embedded cinematic with a thought bubble round-trips and publishes without
 test('a project cannot save a linked cinematic missing from its JSON',()=>fixture(async root=>{const x=await setup(root),documents=new GameDocuments(x.profile);x.p.cinematics=[];await assert.rejects(documents.save(x.p,'',path.join(root,'incomplete.game.json')),/intégrée/);}));
 test('republication of identical content is deterministic and non-duplicating',()=>fixture(async root=>{const x=await setup(root);await publishCampaign(x.p,x.game,x.library);const first=await fs.readFile(x.content,'utf8');await publishCampaign(x.p,x.game,x.library);assert.equal(await fs.readFile(x.content,'utf8'),first);assert.equal((await fs.readdir(path.join(x.game,'content/cinematics/studio'))).length,1);}));
 test('Studio categories do not change the published cinematic',()=>fixture(async root=>{const x=await setup(root);x.p.cinematics=[x.doc];const first=await planCampaign(x.p,x.library);x.doc.category='Chapitre final';const second=await planCampaign(x.p,x.library);assert.equal(second.project.campaign!.cinematics[0].file,first.project.campaign!.cinematics[0].file);const published=second.files.find(file=>file.relative===second.project.campaign!.cinematics[0].file);assert.equal(JSON.parse(published!.text!).category,undefined);}));
-test('content archives survive a project save without changing published bytes', () => fixture(async root => {
+test('archived steps leave the next publication while authoring content survives a save', () => fixture(async root => {
   const { p, doc, content, game, library, profile } = await setup(root);
   await fs.writeFile(path.join(game, 'content/design/game-project.schema.json'), JSON.stringify(GAME_SCHEMA));
   await publishCampaign(p, game, library);
   const catalog = await fs.readFile(content);
   const filmFile = path.join(game, JSON.parse(catalog.toString()).campaign.cinematics[0].file);
-  const film = await fs.readFile(filmFile);
 
   setContentArchived(p, 'cinematics', doc.id, true);
   setContentArchived(p, 'levels', p.levels[0].id, true);
@@ -242,82 +422,216 @@ test('content archives survive a project save without changing published bytes',
   await documents.save(p, '', file);
   const reopened = (await documents.open(file)).project;
   assert.deepEqual(reopened.contentArchives, { cinematics: [doc.id], levels: [p.levels[0].id] });
+  assert.deepEqual(reopened.levels, p.levels);
+  assert.deepEqual(reopened.cinematics, p.cinematics);
+  assert.equal(reopened.campaign!.steps.some(step => step.kind === 'cinematic'), false);
 
   const result = await publishCampaign(reopened, game, library);
-  assert.equal(result.films, 1);
-  assert.deepEqual(await fs.readFile(content), catalog);
-  assert.deepEqual(await fs.readFile(filmFile), film);
+  assert.equal(result.films, 0);
+  assert.equal(result.cleanedOrphans, 1);
+  const published = JSON.parse(await fs.readFile(content, 'utf8'));
+  assert.equal(published.contentArchives, undefined);
+  assert.deepEqual(published.levels.map((level: { id: string }) => level.id), p.levels.slice(1).map(level => level.id));
+  assert.deepEqual(published.campaign.cinematics, []);
+  await assert.rejects(fs.stat(filmFile), { code: 'ENOENT' });
 }));
-test('changing a film publishes an immutable new blob without rewriting the previous film',()=>fixture(async root=>{const x=await setup(root);await publishCampaign(x.p,x.game,x.library);const first=JSON.parse(await fs.readFile(x.content,'utf8')).campaign.cinematics[0].file;x.doc.title='Nouveau titre';await fs.writeFile(path.join(x.movies,'intro.json'),JSON.stringify(x.doc));await publishCampaign(x.p,x.game,x.library);const second=JSON.parse(await fs.readFile(x.content,'utf8')).campaign.cinematics[0].file;assert.notEqual(first,second);assert.equal(JSON.parse(await fs.readFile(path.join(x.game,first),'utf8')).title,'Réveil');}));
+test('campaign archive helpers count, list placement/references, and withdraw steps without deleting content', () => fixture(async root => {
+  const { p, doc, library } = await setup(root);
+  const spareFilm = newCinematic();
+  spareFilm.id = 'cin_spare';
+  spareFilm.title = 'Réserve film';
+  p.cinematics!.push(spareFilm);
+  p.campaign!.cinematics.push({ ...p.campaign!.cinematics[0], id: 'film_intro_alias', file: 'intro-alias.json' });
+  const spareLevel = p.levels[1];
+  p.campaign!.steps = [
+    p.campaign!.steps[0],
+    { id: 'step_level_0', kind: 'level', levelId: p.levels[0].id },
+    { id: 'step_end', kind: 'end' },
+    { id: 'step_intro_repeat', kind: 'cinematic', cinematicId: 'film_intro_alias', skippable: true },
+  ];
+  p.levels[0].events = [{
+    id: 'evt_film',
+    name: 'Déclencheur',
+    enabled: true,
+    trigger: { kind: 'level_start', value: 0, ref: '' },
+    conditions: [],
+    once: true,
+    cooldown: 0.1,
+    maxExecutions: 1,
+    actions: [{ type: 'cinematic', delay: 0, cinematicId: 'film_intro', skippable: true }],
+  }];
+  setContentArchived(p, 'cinematics', doc.id, true);
+  setContentArchived(p, 'cinematics', spareFilm.id, true);
+  setContentArchived(p, 'levels', spareLevel.id, true);
+
+  assert.deepEqual(countArchivedContent(p), { cinematics: 2, levels: 1, total: 3 });
+  assert.deepEqual(p.campaign!.steps.map(step => step.id), ['step_level_0', 'step_end']);
+  assert.equal(p.campaign!.cinematics[0].documentId, doc.id);
+  assert.equal((await planCampaign(p, library)).check.films, 1);
+
+  const entries = listCampaignArchiveEntries(p);
+  const introEntry = entries.find(entry => entry.kind === 'cinematics' && entry.id === doc.id)!;
+  const firstLevelEntry = entries.find(entry => entry.kind === 'levels' && entry.id === p.levels[0].id)!;
+  const spareFilmEntry = entries.find(entry => entry.kind === 'cinematics' && entry.id === spareFilm.id)!;
+  const spareLevelEntry = entries.find(entry => entry.kind === 'levels' && entry.id === spareLevel.id)!;
+
+  assert.equal(entries[0].id, p.levels[0].id);
+  assert.deepEqual(introEntry.stepIndices, []);
+  assert.equal(introEntry.afterEnd, false);
+  assert.equal(introEntry.archived, true);
+  assert.deepEqual(introEntry.externalReferences, [`${p.levels[0].title} / Déclencheur`]);
+  assert.deepEqual(firstLevelEntry.stepIndices, [0]);
+  assert.equal(firstLevelEntry.archived, false);
+  assert.deepEqual(spareFilmEntry.stepIndices, []);
+  assert.equal(spareFilmEntry.archived, true);
+  assert.deepEqual(spareLevelEntry.stepIndices, []);
+  assert.equal(spareLevelEntry.archived, true);
+
+  setContentArchived(p, 'cinematics', doc.id, false);
+  assert.deepEqual(p.campaign!.steps.map(step => step.id), ['step_level_0', 'step_end']);
+  assert.equal(removeContentFromCampaign(p, 'cinematics', doc.id), 0);
+  assert.equal(removeContentFromCampaign(p, 'levels', p.levels[0].id), 1);
+  assert.equal(p.campaign!.steps.length, 1);
+  assert.equal(p.campaign!.steps[0].kind, 'end');
+  assert.equal(p.cinematics!.some(film => film.id === doc.id), true);
+  assert.equal(p.levels.some(level => level.id === p.levels[0].id), true);
+  assert.deepEqual(countArchivedContent(p), { cinematics: 1, levels: 1, total: 2 });
+}));
+test('an existing archive on the last placed level opens and saves with an empty campaign', () => fixture(async root => {
+  const { p, doc, library, profile } = await setup(root);
+  const lastLevel = p.levels[0];
+  p.campaign!.steps = p.campaign!.steps.filter(step => step.kind === 'cinematic' || step.kind === 'level' && step.levelId === lastLevel.id);
+  p.contentArchives = { cinematics: [doc.id], levels: [lastLevel.id] };
+  const file = path.join(root, 'existing.game.json');
+  const source = JSON.stringify(p);
+  await fs.writeFile(file, source);
+  const documents = new GameDocuments(profile);
+  const opened = await documents.open(file);
+  assert.deepEqual(opened.project.campaign!.steps, []);
+  assert.equal(await fs.readFile(file, 'utf8'), source);
+  await assert.rejects(planCampaign(opened.project, library), /Ajoute au moins un niveau/);
+
+  setContentArchived(opened.project, 'levels', lastLevel.id, false);
+  await documents.save(opened.project, opened.token);
+  const reopened = (await documents.open(file)).project;
+  assert.deepEqual(reopened.campaign!.steps, []);
+  assert.deepEqual(reopened.contentArchives, { cinematics: [doc.id], levels: [] });
+  assert.equal(reopened.levels.length, p.levels.length);
+}));
+test('changing a film updates its readable canonical file in place without leaving orphan blobs',()=>fixture(async root=>{
+ const x=await setup(root);
+ await publishCampaign(x.p,x.game,x.library);
+ const first=JSON.parse(await fs.readFile(x.content,'utf8')).campaign.cinematics[0].file;
+ assert.equal(first,'content/cinematics/studio/film_intro.cinematic.json');
+ x.doc.title='Nouveau titre';
+ const next=await publishCampaign(x.p,x.game,x.library);
+ assert.equal(next.diff.filmsUpdated,1);
+ const second=JSON.parse(await fs.readFile(x.content,'utf8')).campaign.cinematics[0].file;
+ assert.equal(second,first);
+ assert.equal(JSON.parse(await fs.readFile(path.join(x.game,second),'utf8')).title,'Nouveau titre');
+ assert.deepEqual(await fs.readdir(path.join(x.game,'content/cinematics/studio')),['film_intro.cinematic.json']);
+}));
 test('missing film aborts before any active content write',()=>fixture(async root=>{const x=await setup(root);x.p.cinematics=[];await assert.rejects(publishCampaign(x.p,x.game,x.library),/absente du projet/);assert.equal(await fs.readFile(x.content,'utf8'),'{"old":true}');}));
 test('invalid film aborts without publishing',()=>fixture(async root=>{const x=await setup(root);x.p.cinematics=[{} as any];await assert.rejects(publishCampaign(x.p,x.game,x.library));assert.equal(await fs.readFile(x.content,'utf8'),'{"old":true}');}));
 test('missing asset aborts before writes',()=>fixture(async root=>{const x=await setup(root);await fs.unlink(path.join(x.library,'decor.png'));await assert.rejects(publishCampaign(x.p,x.game,x.library),/Ressource/);assert.equal(await fs.readFile(x.content,'utf8'),'{"old":true}');}));
-test('changed image is versioned across game and cinematic references without changing sources or previous publication',()=>fixture(async root=>{
+test('changed image updates atomically at its canonical path and second publish is up to date',()=>fixture(async root=>{
  const x=await setup(root);x.p.cinematics=[x.doc];x.p.levels[0].terrainImage='library://decor.png';
  x.p.levels[0].restoredTerrainImage='library://decor.png';
  x.p.levels[0].title='library://decor.png';x.doc.title='library://decor.png';
  await publishCampaign(x.p,x.game,x.library);
- const before=await fs.readFile(x.content,'utf8'),old=JSON.parse(before),oldFilm=await fs.readFile(path.join(x.game,old.campaign.cinematics[0].file),'utf8');
+ const before=await fs.readFile(x.content,'utf8');
  const changed=Buffer.concat([PIXEL_PNG,Buffer.from('updated image')]);await fs.writeFile(path.join(x.library,'decor.png'),changed);
  const author=JSON.stringify(x.p),sourceFilm=await fs.readFile(path.join(x.movies,'intro.json'),'utf8');
  const preflight=await planCampaign(x.p,x.library,x.game);
- const ref=preflight.project.levels[0].terrainImage!;
- assert.match(ref,/^library:\/\/studio_versions\/[a-f0-9]{64}\.png$/);
+ assert.equal(preflight.upToDate,false);
+ assert.equal(preflight.diff.assetsUpdated,1);
+ assert.equal(preflight.project.levels[0].terrainImage,'library://decor.png');
  assert.equal(await fs.readFile(x.content,'utf8'),before);
- await assert.rejects(fs.stat(path.join(x.game,'LunariaArtLibrary',ref.slice(10))),{code:'ENOENT'});
- await publishCampaign(x.p,x.game,x.library);
- const published=JSON.parse(await fs.readFile(x.content,'utf8')),film=JSON.parse(await fs.readFile(path.join(x.game,published.campaign.cinematics[0].file),'utf8'));
- assert.equal(published.levels[0].terrainImage,ref);
- assert.equal(published.levels[0].restoredTerrainImage,ref);
- assert.equal(published.balance.plants[0].visual.sprite.asset,ref);
- assert.equal(film.shots[0].background.asset,ref);
- assert.equal(published.levels[0].title,'library://decor.png');assert.equal(film.title,'library://decor.png');
- assert.notEqual(published.campaign.cinematics[0].file,old.campaign.cinematics[0].file);
- assert.deepEqual(await fs.readFile(path.join(x.game,'LunariaArtLibrary',ref.slice(10))),changed);
  assert.deepEqual(await fs.readFile(path.join(x.game,'LunariaArtLibrary/decor.png')),PIXEL_PNG);
- assert.equal(await fs.readFile(path.join(x.game,old.campaign.cinematics[0].file),'utf8'),oldFilm);
+ const applied=await applyCampaignPlan(preflight,x.game);
+ assert.equal(applied.diff.assetsUpdated,1);
+ const published=JSON.parse(await fs.readFile(x.content,'utf8')),film=JSON.parse(await fs.readFile(path.join(x.game,published.campaign.cinematics[0].file),'utf8'));
+ assert.equal(published.levels[0].terrainImage,'library://decor.png');
+ assert.equal(published.levels[0].restoredTerrainImage,'library://decor.png');
+ assert.equal(published.balance.plants[0].visual.sprite.asset,'library://decor.png');
+ assert.equal(film.shots[0].background.asset,'library://decor.png');
+ assert.equal(published.levels[0].title,'library://decor.png');assert.equal(film.title,'library://decor.png');
+ assert.deepEqual(await fs.readFile(path.join(x.game,'LunariaArtLibrary/decor.png')),changed);
  assert.equal(await fs.readFile(x.content+'.bak','utf8'),before);
  assert.equal(JSON.stringify(x.p),author);assert.equal(await fs.readFile(path.join(x.movies,'intro.json'),'utf8'),sourceFilm);
  assert.deepEqual(await fs.readFile(path.join(x.library,'decor.png')),changed);
- const first=await fs.readFile(x.content,'utf8');await publishCampaign(x.p,x.game,x.library);
- assert.equal(await fs.readFile(x.content,'utf8'),first);
- assert.equal((await fs.readdir(path.join(x.game,'LunariaArtLibrary/studio_versions'))).length,1);
- assert.equal((await fs.readdir(path.join(x.game,'content/cinematics/studio'))).length,2);
+ await assert.rejects(fs.stat(path.join(x.game,'LunariaArtLibrary/studio_versions')),{code:'ENOENT'});
+ const secondPlan=await planCampaign(x.p,x.library,x.game);
+ assert.equal(secondPlan.upToDate,true);
+ assert.equal(secondPlan.diff.assetsUnchanged,1);
+ assert.equal(secondPlan.diff.contentChanged,false);
 }));
-test('changed audio is versioned and shared by cinematic cues and the presentation catalogue',()=>fixture(async root=>{
+test('changed audio updates atomically at its canonical path for cinematic cues and presentation catalogue',()=>fixture(async root=>{
  const x=await setup(root),ref='library://song.ogg';x.p.cinematics=[x.doc];
  x.doc.shots[0].audio={asset:ref,volume:1,loop:true};
  x.p.presentation!.audio=[{id:'song',name:'Song',asset:ref,bus:'music',volume:1,loop:true,pitchVariation:0,maxInstances:1}];
  await fs.writeFile(path.join(x.library,'song.ogg'),'old audio');await publishCampaign(x.p,x.game,x.library);
- await fs.writeFile(path.join(x.library,'song.ogg'),'new audio');await publishCampaign(x.p,x.game,x.library);
+ await fs.writeFile(path.join(x.library,'song.ogg'),'new audio');
+ const result=await publishCampaign(x.p,x.game,x.library);
+ assert.equal(result.diff.assetsUpdated,1);
  const published=JSON.parse(await fs.readFile(x.content,'utf8')),film=JSON.parse(await fs.readFile(path.join(x.game,published.campaign.cinematics[0].file),'utf8'));
- const next=published.presentation.audio[0].asset;assert.match(next,/^library:\/\/studio_versions\/[a-f0-9]{64}\.ogg$/);
- assert.equal(film.shots[0].audio.asset,next);assert.equal(x.doc.shots[0].audio.asset,ref);
- assert.equal(await fs.readFile(path.join(x.game,'LunariaArtLibrary',next.slice(10)),'utf8'),'new audio');
- assert.equal(await fs.readFile(path.join(x.game,'LunariaArtLibrary/song.ogg'),'utf8'),'old audio');
+ assert.equal(published.presentation.audio[0].asset,ref);
+ assert.equal(film.shots[0].audio.asset,ref);assert.equal(x.doc.shots[0].audio.asset,ref);
+ assert.equal(await fs.readFile(path.join(x.game,'LunariaArtLibrary/song.ogg'),'utf8'),'new audio');
 }));
-test('corrupted versioned destination aborts before writes and preserves active content',()=>fixture(async root=>{
- const x=await setup(root);await publishCampaign(x.p,x.game,x.library);
- const before=await fs.readFile(x.content,'utf8'),changed=Buffer.concat([PIXEL_PNG,Buffer.from('changed')]);
- await fs.writeFile(path.join(x.library,'decor.png'),changed);
- const folder=path.join(x.game,'LunariaArtLibrary/studio_versions');await fs.mkdir(folder);
- const dest=path.join(folder,createHash('sha256').update(changed).digest('hex')+'.png');await fs.writeFile(dest,'corrupted');
- await assert.rejects(publishCampaign(x.p,x.game,x.library),/Conflit/);
- assert.equal(await fs.readFile(x.content,'utf8'),before);assert.equal(await fs.readFile(dest,'utf8'),'corrupted');
- assert.equal((await fs.readdir(path.join(x.game,'content/cinematics/studio'))).length,1);
- await assert.rejects(fs.stat(path.join(x.game,'.lunaria-campaign-publish.lock')),{code:'ENOENT'});
+test('orphan Studio films and legacy studio_versions assets are reported in diff and cleaned after commit',()=>fixture(async root=>{
+ const x=await setup(root);
+ await publishCampaign(x.p,x.game,x.library);
+ const orphanFilm=path.join(x.game,'content/cinematics/studio/dead_hash.cinematic.json');
+ const versionedDir=path.join(x.game,'LunariaArtLibrary/studio_versions');
+ const orphanImg=path.join(versionedDir,'dead_hash.png');
+ await fs.mkdir(versionedDir,{recursive:true});
+ await fs.writeFile(orphanFilm,'{"obsolete":true}');
+ await fs.writeFile(orphanFilm+'.import','import-meta');
+ await fs.writeFile(orphanImg,'legacy-bytes');
+ await fs.writeFile(orphanImg+'.import','import-meta');
+ const plan=await planCampaign(x.p,x.library,x.game);
+ assert.equal(plan.upToDate,false);
+ assert.equal(plan.diff.orphanFilms,1);
+ assert.equal(plan.diff.orphanVersionedAssets,1);
+ const keepResult=await applyCampaignPlan(plan,x.game,{pruneOrphans:false});
+ assert.equal(keepResult.cleanedOrphans,0);
+ assert.ok(await fs.stat(orphanFilm));
+ assert.ok(await fs.stat(orphanImg));
+ const cleanResult=await applyCampaignPlan(plan,x.game,{pruneOrphans:true});
+ assert.equal(cleanResult.cleanedOrphans,2);
+ await assert.rejects(fs.stat(orphanFilm),{code:'ENOENT'});
+ await assert.rejects(fs.stat(orphanFilm+'.import'),{code:'ENOENT'});
+ await assert.rejects(fs.stat(orphanImg),{code:'ENOENT'});
+ await assert.rejects(fs.stat(orphanImg+'.import'),{code:'ENOENT'});
+ await assert.rejects(fs.stat(versionedDir),{code:'ENOENT'});
 }));
-test('failed commit removes new versions while retaining the old campaign and its media',()=>fixture(async root=>{
+test('failed commit rolls back overwritten media, created files and preserves orphans',()=>fixture(async root=>{
  const x=await setup(root);await publishCampaign(x.p,x.game,x.library);
- const before=await fs.readFile(x.content,'utf8');await fs.unlink(x.content+'.bak');await fs.mkdir(x.content+'.bak');
+ const before=await fs.readFile(x.content,'utf8');
+ const orphanFilm=path.join(x.game,'content/cinematics/studio/orphan.cinematic.json');
+ await fs.writeFile(orphanFilm,'{"keep":true}');
+ await fs.unlink(x.content+'.bak');await fs.mkdir(x.content+'.bak');
  await fs.writeFile(path.join(x.library,'decor.png'),Buffer.concat([PIXEL_PNG,Buffer.from('changed')]));
+ x.p.levels[0].terrainImage='library://new_terrain.png';
+ await fs.writeFile(path.join(x.library,'new_terrain.png'),PIXEL_PNG);
  await assert.rejects(publishCampaign(x.p,x.game,x.library));
  assert.equal(await fs.readFile(x.content,'utf8'),before);
  assert.deepEqual(await fs.readFile(path.join(x.game,'LunariaArtLibrary/decor.png')),PIXEL_PNG);
- assert.deepEqual(await fs.readdir(path.join(x.game,'LunariaArtLibrary/studio_versions')),[]);
- assert.equal((await fs.readdir(path.join(x.game,'content/cinematics/studio'))).length,1);
+ await assert.rejects(fs.stat(path.join(x.game,'LunariaArtLibrary/new_terrain.png')),{code:'ENOENT'});
+ assert.ok(await fs.stat(orphanFilm));
  await assert.rejects(fs.stat(path.join(x.game,'.lunaria-campaign-publish.lock')),{code:'ENOENT'});
 }));
+test('pure compiler sanitizes readable movie paths and avoids Windows reserved names',()=>{
+ const used=new Set<string>();
+ assert.equal(publishedMoviePath('film_intro',used),'content/cinematics/studio/film_intro.cinematic.json');
+ assert.equal(publishedMoviePath('FILM_INTRO',used),'content/cinematics/studio/FILM_INTRO_2.cinematic.json');
+ assert.equal(publishedMoviePath('con',used),'content/cinematics/studio/film.cinematic.json');
+ assert.equal(publishedMoviePath('Été / 01!',used),'content/cinematics/studio/Ete_01.cinematic.json');
+ const compiled=compilePublishedCampaign(fixturePresentation(project(),'library://decor.png'));
+ assert.equal(compiled.project.levels.length,40);
+ assert.equal(compiled.project.cinematics,undefined);
+});
 test('symlinked source asset escaping library is refused',t=>fixture(async root=>{const x=await setup(root);await fs.unlink(path.join(x.library,'decor.png'));await fs.writeFile(path.join(root,'private.png'),'secret');if(!await symlinkOrSkip(t,path.join(root,'private.png'),path.join(x.library,'decor.png')))return;await assert.rejects(publishCampaign(x.p,x.game,x.library),/Ressource/);}));
 test('symlinked target folder is refused even if it is internal',t=>fixture(async root=>{const x=await setup(root);await fs.mkdir(path.join(x.game,'other'));if(!await symlinkOrSkip(t,path.join(x.game,'other'),path.join(x.game,'LunariaArtLibrary'),'dir'))return;await assert.rejects(publishCampaign(x.p,x.game,x.library),/non régulière/);assert.equal(await fs.readFile(x.content,'utf8'),'{"old":true}');}));
 test('publication rejects old engine and existing publication lock',()=>fixture(async root=>{const x=await setup(root);await fs.writeFile(path.join(x.game,'.lunaria-campaign-publish.lock'),'other publisher');await assert.rejects(publishCampaign(x.p,x.game,x.library),/publication/);await fs.unlink(path.join(x.game,'.lunaria-campaign-publish.lock'));await fs.unlink(path.join(x.game,'app/controllers/campaign_flow.gd'));await assert.rejects(publishCampaign(x.p,x.game,x.library),/V1.10/);}));

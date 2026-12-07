@@ -71,13 +71,13 @@ test('Vite dev server falls back to a free port and updates HMR CSP dynamically'
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.ok(
-    html.includes(`connect-src 'self' ws://127.0.0.1:${activeAddress.port};`),
+    html.includes(`connect-src 'self' ws://127.0.0.1:${activeAddress.port} lunaria-asset: blob:;`),
     `Expected dynamic HMR CSP for port ${activeAddress.port}, got: ${html}`,
   );
 });
 
 test('renderer index.html keeps strict static CSP without hardcoded dev port', async () => {
   const html = await fs.readFile(path.join(process.cwd(), 'src', 'renderer', 'index.html'), 'utf8');
-  assert.ok(html.includes("connect-src 'self';"));
+  assert.ok(html.includes("connect-src 'self' lunaria-asset: blob:;"));
   assert.ok(!html.includes('ws://127.0.0.1:5173'));
 });

@@ -142,6 +142,15 @@ export function DeliveryMenu({
         >
           Builder et Déployer sur le téléphone connecté
         </button>
+        <button
+          type="button"
+          className="gd-build gd-play-store"
+          disabled={busy || errorCount > 0}
+          title="Synchroniser la campagne, choisir le numéro de version puis générer et signer le bundle .aab vérifié pour Google Play Console"
+          onClick={() => onExecute({ kind: "playStoreRelease" })}
+        >
+          Préparer pour Google Play (.aab)
+        </button>
         <small>
           La publication met à jour le jeu sélectionné. Un export crée ensuite
           son application PC ou Android.

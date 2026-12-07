@@ -44,10 +44,9 @@ export type ImageTask = {
   kind: ImageTaskKind;
   libraryRoot: string;
   context?: ImageTaskContext;
-  request: BackgroundCorrectionRequest | TerrainGenerationRequest | PoseGenerationRequest | AnimationGenerationRequest;
 } & (
-  | { kind: "background"; job: BackgroundCorrectionJob }
-  | { kind: "terrain"; job: TerrainGenerationJob }
+  | { kind: "background"; job: BackgroundCorrectionJob; request: BackgroundCorrectionRequest }
+  | { kind: "terrain"; job: TerrainGenerationJob; request: TerrainGenerationRequest }
   | { kind: "pose"; job: PoseGenerationJob; request: PoseGenerationRequest }
   | { kind: "animation"; job: AnimationGenerationJob; request: AnimationGenerationRequest }
 );

@@ -4,6 +4,7 @@ import "./studioNavigation.css";
 
 export type GameSection =
   | "lunas"
+  | "startupScreen"
   | "campaign"
   | "levels"
   | "plants"
@@ -77,7 +78,7 @@ export function isAdvancedSection(section: GameSection): boolean {
 }
 
 export function isMoreSection(section: GameSection): boolean {
-  return section === "lunas" || isAdvancedSection(section);
+  return section === "lunas" || section === "startupScreen" || isAdvancedSection(section);
 }
 
 export function advancedSectionMeta(section: GameSection) {
@@ -140,6 +141,8 @@ export function StudioNavigation({
   const moreLabel =
     mode === "levels" && section === "lunas"
       ? "Économie Luna"
+      : mode === "levels" && section === "startupScreen"
+        ? "Écran de démarrage"
       : activeAdvanced
         ? `Avancé · ${activeAdvanced.shortLabel}`
         : "Plus";
@@ -230,6 +233,18 @@ export function StudioNavigation({
         </button>
         {moreOpen && (
           <div className="studio-more-popover" role="region" aria-label="Autres écrans et options avancées">
+            <div className="studio-more-group">
+              <span className="studio-more-heading">Jeu</span>
+              <button
+                type="button"
+                className={mode === "levels" && section === "startupScreen" ? "active" : ""}
+                disabled={disabled}
+                onClick={() => chooseFromMore("startupScreen")}
+              >
+                <span className="studio-more-icon" aria-hidden="true">▣</span>
+                <span><b>Écran de démarrage</b><small>Illustrations et calendrier annuel</small></span>
+              </button>
+            </div>
             <div className="studio-more-group">
               <span className="studio-more-heading">Économie</span>
               <button

@@ -1,0 +1,391 @@
+import React, { useEffect, useState } from 'react';
+import { StudioDialog } from '../components/StudioDialog.js';
+import type { PlayStoreDialogState } from './ProjectDelivery.js';
+import './playStoreReleaseDialog.css';
+
+const VERSION_NAME_PATTERN = /^[0-9A-Za-z._-]{1,40}$/;
+
+const RELEASE_STEPS = [
+  ['publish', 'Campagne'],
+  ['version', 'Version'],
+  ['key', 'Clé'],
+  ['copy', 'Copie'],
+  ['clean', 'Nettoyage'],
+  ['fonts', 'Polices'],
+  ['import', 'Import'],
+  ['compress', 'Compression'],
+  ['reimport', 'Réimport'],
+  ['verify-assets', 'Médias'],
+  ['export', 'Bundle AAB'],
+  ['sign', 'Signature'],
+  ['verify-bundle', 'Vérification'],
+] as const;
+
+interface PlayStoreReleaseDialogProps {
+  state: PlayStoreDialogState;
+  onFieldChange: (
+    patch: Partial<
+      Pick<
+        PlayStoreDialogState,
+        'versionCode' | 'versionName' | 'releaseNotes' | 'updatePresetVersion' | 'pruneOrphans'
+      >
+    >,
+  ) => void;
+  onConfirm: () => void;
+  onClose: () => void;
+  onRevealArtifact: () => void;
+  onOpenConsole: () => void;
+}
+
+export function PlayStoreReleaseDialog({
+  state,
+  onFieldChange,
+  onConfirm,
+  onClose,
+  onRevealArtifact,
+  onOpenConsole,
+}: PlayStoreReleaseDialogProps) {
+  const [elapsed, setElapsed] = useState(0);
+  const [copiedNotes, setCopiedNotes] = useState(false);
+
+  useEffect(() => {
+    if (state.status !== 'running') {
+      setElapsed(0);
+      return;
+    }
+    const update = () => setElapsed(Math.floor((Date.now() - state.startedAt) / 1000));
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [state.startedAt, state.status]);
+
+  useEffect(() => {
+    setCopiedNotes(false);
+  }, [state.result?.artifact]);
+
+  const busy = state.status === 'preparing' || state.status === 'running';
+  const prep = state.preparation;
+  const result = state.result;
+  const orphanTotal = prep
+    ? prep.campaignDiff.orphanFilms + prep.campaignDiff.orphanVersionedAssets
+    : 0;
+  const currentStep = RELEASE_STEPS.findIndex(([phase]) => phase === state.phase);
+
+  const versionCodeInvalid =
+    !Number.isInteger(state.versionCode) ||
+    state.versionCode < 1 ||
+    state.versionCode > 2100000000;
+  const versionCodeExists = prep ? prep.usedVersionCodes.includes(state.versionCode) : false;
+  const versionNameInvalid = !VERSION_NAME_PATTERN.test(state.versionName.trim());
+  const canStart =
+    Boolean(prep?.preflightPassed) &&
+    !busy &&
+    !versionCodeInvalid &&
+    !versionCodeExists &&
+    !versionNameInvalid;
+
+  const copyNotes = async () => {
+    const text = result?.releaseNotes || state.releaseNotes.trim();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedNotes(true);
+    } catch {
+      // Clipboard API may be restricted in headless contexts.
+    }
+  };
+
+  return (
+    <StudioDialog
+      title="Préparer pour Google Play (.aab)"
+      onClose={onClose}
+      disabled={busy}
+      wide
+    >
+      <div className="gd-play-store-dialog">
+        {state.status === 'preparing' && (
+          <div className="gd-ps-progress" role="status">
+            <strong>Préparation de la livraison Google Play…</strong>
+            <p>{state.message}</p>
+          </div>
+        )}
+
+        {state.status === 'running' && (
+          <div className="gd-ps-progress" role="status">
+            <div className="gd-ps-progress-head">
+              <strong>Construction du bundle Google Play (.aab) en cours…</strong>
+              <span>
+                {Math.floor(elapsed / 60)} min {String(elapsed % 60).padStart(2, '0')} s
+              </span>
+            </div>
+            <ol className="gd-ps-steps" aria-label="Étapes de création du bundle Google Play">
+              {RELEASE_STEPS.map(([phase, label], index) => (
+                <li
+                  key={phase}
+                  className={
+                    index < currentStep
+                      ? 'done'
+                      : index === currentStep
+                        ? 'current'
+                        : ''
+                  }
+                >
+                  {label}
+                </li>
+              ))}
+            </ol>
+            <p>{state.message}</p>
+            <small>
+              L’optimisation des images et Gradle peuvent prendre plusieurs minutes. Garde le Studio ouvert jusqu’à la vérification finale.
+            </small>
+          </div>
+        )}
+
+        {state.status === 'error' && (
+          <div className="gd-ps-error" role="alert">
+            <strong>La construction Google Play a échoué</strong>
+            <p>{state.error ?? state.message}</p>
+          </div>
+        )}
+
+        {state.status === 'success' && result && (
+          <div className="gd-ps-success" role="status">
+            <div className="gd-ps-success-head">
+              <strong>Bundle Google Play signé et vérifié</strong>
+              <span>
+                v{result.versionName} (code {result.versionCode}) ·{' '}
+                {(result.bytes / 1048576).toFixed(1)} Mo
+              </span>
+            </div>
+            <code className="gd-ps-artifact" title={result.artifact}>
+              {result.artifact}
+            </code>
+            <div className="gd-ps-badges" aria-label="Contrôles de conformité Google Play">
+              <span className="ok">Signature ✓</span>
+              <span className="ok">API cible {result.targetSdk} ✓</span>
+              <span className="ok">
+                {result.pageAlignment === 'PAGE_ALIGNMENT_16K' ? 'Pages 16 Ko ✓' : result.pageAlignment}
+              </span>
+              <span className="ok">
+                {result.permissions.length === 0
+                  ? '0 permission ✓'
+                  : `${result.permissions.length} permission(s)`}
+              </span>
+              <span>
+                {result.levels} niveau{result.levels > 1 ? 'x' : ''} · {result.films} film
+                {result.films > 1 ? 's' : ''}
+              </span>
+            </div>
+            <p className="gd-ps-sha">
+              SHA-256 : <code>{result.sha256}</code>
+            </p>
+            <div className="gd-ps-next-step">
+              <h3>Étape suivante — Google Play Console</h3>
+              <p>
+                Importe ce fichier <code>.aab</code> sur ton canal (<strong>Test interne</strong> ou <strong>Production</strong>) puis colle tes notes de version.
+              </p>
+              <div className="gd-ps-next-actions">
+                <button
+                  type="button"
+                  className="button primary"
+                  onClick={onRevealArtifact}
+                >
+                  Ouvrir le dossier du .aab
+                </button>
+                <button
+                  type="button"
+                  className="button subtle"
+                  onClick={onOpenConsole}
+                >
+                  Ouvrir Google Play Console
+                </button>
+                {Boolean(result.releaseNotes) && (
+                  <button
+                    type="button"
+                    className="button subtle"
+                    onClick={() => void copyNotes()}
+                  >
+                    {copiedNotes ? 'Notes copiées ✓' : 'Copier les notes de version'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {prep && (state.status === 'ready' || state.status === 'error') && (
+          <>
+            <section className="gd-ps-meta" aria-label="Cible Google Play">
+              <div>
+                <span className="gd-ps-label">Package Android</span>
+                <strong>{prep.packageName}</strong>
+              </div>
+              <div>
+                <span className="gd-ps-label">Clé d’envoi Play Store</span>
+                <strong className={prep.signingKeyPresent ? 'ok' : 'bad'}>
+                  {prep.signingKeyPresent
+                    ? `Prête (${prep.signingAlias})`
+                    : 'Introuvable'}
+                </strong>
+              </div>
+              <div>
+                <span className="gd-ps-label">Campagne synchronisée</span>
+                <strong>
+                  {prep.campaignLevels} niveaux · {prep.campaignFilms} films · {prep.campaignAssets}{' '}
+                  ressources
+                </strong>
+              </div>
+            </section>
+
+            {!prep.preflightPassed && (
+              <section className="gd-ps-blockers" role="alert" aria-label="Prérequis manquants">
+                <strong>Prérequis manquants pour Google Play</strong>
+                <ul>
+                  {prep.blockers.map((blocker) => (
+                    <li key={blocker}>{blocker}</li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            <section className="gd-ps-form" aria-label="Version Google Play">
+              <div className="gd-ps-version-row">
+                <label className="gd-ps-field">
+                  <span>Code de version (versionCode)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={2100000000}
+                    step={1}
+                    value={Number.isFinite(state.versionCode) ? state.versionCode : ''}
+                    disabled={busy}
+                    onChange={(event) =>
+                      onFieldChange({ versionCode: Number(event.target.value) })
+                    }
+                  />
+                  <small>
+                    {prep.existingReleases.length > 0
+                      ? `Dernier bundle local : code ${prep.existingReleases[0].versionCode}${prep.existingReleases[0].versionName ? ` (${prep.existingReleases[0].versionName})` : ''}`
+                      : `Code actuel du preset : ${prep.presetVersionCode}`}
+                  </small>
+                  {versionCodeExists && (
+                    <small className="gd-ps-field-error">
+                      Un bundle avec le code {state.versionCode} existe déjà : choisis un numéro supérieur.
+                    </small>
+                  )}
+                  {versionCodeInvalid && (
+                    <small className="gd-ps-field-error">
+                      Entre un entier strictement positif.
+                    </small>
+                  )}
+                </label>
+
+                <label className="gd-ps-field">
+                  <span>Nom de version affiché (versionName)</span>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={state.versionName}
+                    disabled={busy}
+                    onChange={(event) =>
+                      onFieldChange({ versionName: event.target.value })
+                    }
+                  />
+                  <small>Version actuelle du preset : {prep.currentVersionName}</small>
+                  {versionNameInvalid && (
+                    <small className="gd-ps-field-error">
+                      Utilise des lettres, chiffres, points ou tirets (ex. 7.2.1).
+                    </small>
+                  )}
+                </label>
+              </div>
+
+              <label className="gd-ps-field">
+                <span>Notes de version (français · pour Play Console)</span>
+                <textarea
+                  rows={3}
+                  maxLength={500}
+                  value={state.releaseNotes}
+                  disabled={busy}
+                  onChange={(event) =>
+                    onFieldChange({ releaseNotes: event.target.value })
+                  }
+                />
+                <small>{state.releaseNotes.length} / 500 caractères</small>
+              </label>
+            </section>
+
+            <section className="gd-ps-options" aria-label="Options de livraison">
+              <label className="gd-ps-option">
+                <input
+                  type="checkbox"
+                  checked={state.updatePresetVersion}
+                  disabled={busy}
+                  onChange={(event) =>
+                    onFieldChange({ updatePresetVersion: event.target.checked })
+                  }
+                />
+                <span>
+                  Mettre à jour <code>version/code</code> et <code>version/name</code> dans{' '}
+                  <code>export_presets.cfg</code>
+                </span>
+              </label>
+              {orphanTotal > 0 && (
+                <label className="gd-ps-option">
+                  <input
+                    type="checkbox"
+                    checked={state.pruneOrphans}
+                    disabled={busy}
+                    onChange={(event) =>
+                      onFieldChange({ pruneOrphans: event.target.checked })
+                    }
+                  />
+                  <span>
+                    Nettoyer les {orphanTotal} ancien{orphanTotal > 1 ? 's' : ''} fichier
+                    {orphanTotal > 1 ? 's' : ''} orphelin{orphanTotal > 1 ? 's' : ''} du Studio lors de la synchronisation
+                  </span>
+                </label>
+              )}
+            </section>
+
+            {prep.campaignWarnings.length > 0 && (
+              <section className="gd-ps-warnings" aria-label="Avertissements de campagne">
+                <strong>À noter sur la campagne</strong>
+                <ul>
+                  {prep.campaignWarnings.map((warning) => (
+                    <li key={warning}>{warning}</li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            <p className="gd-ps-note">
+              Sortie : <code>{prep.outputDir}\Lunaria-Founder-Edition-{Number.isFinite(state.versionCode) ? state.versionCode : '?'}.aab</code> · API cible 36 · ARM64 16 Ko · signé localement via DPAPI.
+            </p>
+          </>
+        )}
+
+        <footer className="gd-ps-actions">
+          <button
+            type="button"
+            className="button subtle"
+            disabled={busy}
+            onClick={onClose}
+          >
+            {state.status === 'success' || state.status === 'error' ? 'Fermer' : 'Annuler'}
+          </button>
+          {(state.status === 'ready' || state.status === 'error') && prep && (
+            <button
+              type="button"
+              className="button primary"
+              disabled={!canStart}
+              onClick={onConfirm}
+            >
+              Synchroniser et construire le .aab signé
+            </button>
+          )}
+        </footer>
+      </div>
+    </StudioDialog>
+  );
+}

@@ -1,8 +1,9 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { IMAGE_LIMIT, imageHash, readImage } from './imageFiles.js';
+import { decodeJpgDataUrl, IMAGE_LIMIT, imageHash, readImage } from './imageFiles.js';
 import { isWithin, resolveAsset } from './files.js';
+import { scanLibrary } from './library.js';
 import { ImageJobStore, type ImageTaskQueue } from './imageJobs.js';
 import { runCodexImage } from './codexImageCorrection.js';
 import { runProviderImage } from './aiImageRouter.js';
@@ -10,21 +11,25 @@ import { normalizeAiProvider } from '../shared/aiProviders.js';
 import { normalizeCodexModel, type ImageSize } from '../shared/backgroundCorrection.js';
 import { imageTaskContext, type ImageTask } from '../shared/imageTasks.js';
 import { isSafeAssetRef } from '../shared/schema.js';
-import { poseGenerationPrompt, poseOutputRef, type PoseGenerationJob, type PoseGenerationRequest } from '../shared/poseGeneration.js';
+import { characterMasterReference, poseCanBeRefined, poseGenerationPrompt, poseOutputRef, poseReferenceFiles, type PoseGenerationInput, type PoseGenerationJob, type PoseGenerationRequest } from '../shared/poseGeneration.js';
 
 export interface PoseGenerationTask {
   folder: string;
   inputPath: string[];
-  request: PoseGenerationRequest;
+  hasSceneReference: boolean;
+  request: PoseGenerationInput;
   signal: AbortSignal;
 }
 export type PoseGenerator = (task: PoseGenerationTask) => Promise<string>;
+const masterIndex = (files: string[]) => Math.max(0, files.indexOf('master.png'));
+const promptForTask = (task: PoseGenerationTask) =>
+  poseGenerationPrompt(task.request, task.hasSceneReference);
 export const generatePoseWithCodex: PoseGenerator = task => runCodexImage({
-  ...task, codexModel: task.request.codexModel, prompt: poseGenerationPrompt(task.request, task.inputPath.length > 1),
+  ...task, codexModel: task.request.codexModel, prompt: promptForTask(task),
 });
 export function createPoseGenerator(getGeminiApiKey?: () => Promise<string | undefined>): PoseGenerator {
   return task => {
-    const prompt = poseGenerationPrompt(task.request, task.inputPath.length > 1);
+    const prompt = promptForTask(task);
     return runProviderImage({
       provider: task.request.aiProvider,
       model: task.request.codexModel,
@@ -54,6 +59,7 @@ interface PoseRecord {
   sourceHash: string;
   currentHash: string;
   stagedHashes: string[];
+  sceneHash?: string;
   candidateHash?: string;
   abort: AbortController;
 }
@@ -62,7 +68,21 @@ function normalizeRequest(input: unknown): PoseGenerationRequest {
   const value = input as PoseGenerationRequest;
   if (!isSafeAssetRef(value.ref) || !isSafeAssetRef(value.currentRef) || typeof value.characterName !== 'string' || !value.characterName.trim() || value.characterName.length > 180 || typeof value.instructions !== 'string' || !value.instructions.trim() || value.instructions.length > 5000)
     throw Error('Choisis une référence et décris la pose souhaitée (5 000 caractères maximum).');
-  return { ref: value.ref, currentRef: value.currentRef, characterName: value.characterName.trim(), instructions: value.instructions.trim(), aiProvider: normalizeAiProvider(value.aiProvider), codexModel: normalizeCodexModel(value.codexModel), context: imageTaskContext(value.context) };
+  if (value.masterRef !== undefined && !isSafeAssetRef(value.masterRef)) throw Error('Référence du Master invalide.');
+  const revision = value.revision;
+  if (revision !== undefined && (!revision || typeof revision.parentId !== 'string' || !/^[a-f0-9-]{36}$/.test(revision.parentId) ||
+      typeof revision.originalInstructions !== 'string' || !revision.originalInstructions.trim() || revision.originalInstructions.length > 5000))
+    throw Error('Origine de correction invalide.');
+  const scenePlacement = value.scenePlacement;
+  if (scenePlacement !== undefined && (!scenePlacement || typeof scenePlacement.flipX !== 'boolean' ||
+      ![scenePlacement.x, scenePlacement.y, scenePlacement.rotation].every(Number.isFinite)))
+    throw Error('Placement du personnage dans le plan invalide.');
+  return {
+    ref: value.ref, currentRef: value.currentRef, masterRef: value.masterRef, characterName: value.characterName.trim(), instructions: value.instructions.trim(),
+    aiProvider: normalizeAiProvider(value.aiProvider), codexModel: normalizeCodexModel(value.codexModel), context: imageTaskContext(value.context),
+    revision: revision && { parentId: revision.parentId, originalInstructions: revision.originalInstructions },
+    scenePlacement: scenePlacement && { x: scenePlacement.x, y: scenePlacement.y, flipX: scenePlacement.flipX, rotation: scenePlacement.rotation },
+  };
 }
 export class PoseGenerations {
   private store: ImageJobStore<PoseRecord>;
@@ -71,11 +91,14 @@ export class PoseGenerations {
     this.store = new ImageJobStore(deps.jobsRoot, deps.queue);
     this.ready = this.store.load(async (data, folder) => {
       const request = normalizeRequest(data.request);
-      if (![data.sourceHash, data.currentHash, ...data.stagedHashes].every(value => /^[a-f0-9]{64}$/.test(value)) || !['queued','generating','applying','ready','applied','failed','cancelled','interrupted'].includes(data.job.status)) throw Error('Historique de pose invalide.');
+      const hashes = [data.sourceHash, data.currentHash, ...data.stagedHashes];
+      if (data.sceneHash !== undefined) hashes.push(data.sceneHash);
+      if (!hashes.every(value => /^[a-f0-9]{64}$/.test(value)) || !['queued','generating','applying','ready','applied','failed','cancelled','interrupted'].includes(data.job.status)) throw Error('Historique de pose invalide.');
       await this.store.localFile(folder, 'reference.png');
-      if (request.ref !== request.currentRef) await this.store.localFile(folder, 'current.png');
+      if (poseReferenceFiles(request).includes('current.png')) await this.store.localFile(folder, 'current.png');
       const record: PoseRecord = { ...data, request, folder, abort: new AbortController(), job: {
-        ...data.job, sourceRef: request.ref, aiProvider: request.aiProvider, codexModel: request.codexModel, sourceUrl: this.url(data.job.id, 'source'), candidateUrl: undefined, poseRef: undefined,
+        ...data.job, sourceRef: request.ref, aiProvider: request.aiProvider, codexModel: request.codexModel, sourceUrl: this.url(data.job.id, 'source'),
+        sceneUrl: data.sceneHash ? this.url(data.job.id, 'scene') : undefined, candidateUrl: undefined, poseRef: undefined,
       } };
       const wasApplying = record.job.status === 'applying', wasApplied = record.job.status === 'applied';
       if (['queued','generating','applying'].includes(record.job.status)) Object.assign(record.job, { status: 'interrupted', message: 'Génération interrompue. Relance cette tâche quand tu le souhaites.' });
@@ -119,21 +142,98 @@ export class PoseGenerations {
     this.size(bytes);
     return bytes;
   }
-  async start(libraryRoot: string, input: unknown) {
+  private async masterSource(root: string, ref: string) {
+    try { return await this.source(root, ref); }
+    catch { throw Error('L’image Master est introuvable ou illisible. Vérifie le Master dans la bibliothèque.'); }
+  }
+  private async withMaster(root: string, request: PoseGenerationRequest): Promise<PoseGenerationInput> {
+    if (request.masterRef) return { ...request, masterRef: request.masterRef };
+    const { assets } = await scanLibrary(root);
+    const master = characterMasterReference({ asset: request.currentRef }, assets);
+    if (!master.ref) throw Error(`${master.message} Ouvre le formulaire de génération de pose pour le sélectionner.`);
+    return { ...request, masterRef: master.ref };
+  }
+  async start(libraryRoot: string, input: unknown, scenePreview?: unknown) {
     await this.ready;
     const request = normalizeRequest(input), root = await fs.realpath(libraryRoot);
-    const source = await this.source(root, request.ref), current = request.ref === request.currentRef ? source : await this.source(root, request.currentRef);
-    const staged = [source, ...(request.ref !== request.currentRef ? [current] : [])].map(bytes => this.deps.png(bytes));
+    if (request.revision) throw Error('Sélectionne la proposition à corriger.');
+    if (!request.masterRef) throw Error('Choisis l’image Master du personnage pour générer la pose.');
+    const scene = scenePreview === undefined ? undefined : decodeJpgDataUrl(scenePreview);
+    if (scene) this.size(scene);
+    return this.startFromReferences(root, { ...request, masterRef: request.masterRef }, scene);
+  }
+  private async startFromReferences(root: string, request: PoseGenerationInput, scene?: Buffer) {
+    const master = await this.masterSource(root, request.masterRef);
+    const source = request.ref === request.masterRef ? master : await this.source(root, request.ref);
+    const current = poseReferenceFiles(request).includes('current.png') ? await this.source(root, request.currentRef) : undefined;
+    return this.enqueue(root, request, source, { master, current, scene });
+  }
+  async revise(libraryRoot: string, id: unknown, instructions: unknown) {
+    await this.ready;
+    const root = await fs.realpath(libraryRoot), parent = this.record(id);
+    if (root !== parent.libraryRoot) throw Error('Reconnecte la bibliothèque de cette pose.');
+    if (!poseCanBeRefined(parent.job)) throw Error('La proposition à corriger n’est pas disponible.');
+    const request = await this.withMaster(root, normalizeRequest({
+      ...parent.request,
+      instructions,
+      revision: {
+        parentId: parent.job.id,
+        originalInstructions: parent.request.revision?.originalInstructions ?? parent.request.instructions,
+      },
+    }));
+    if (request.context) request.context.title = `${request.characterName} · ${request.instructions.slice(0, 90)}`;
+    const { bytes } = await this.candidate(parent);
+    const scene = await this.scene(parent);
+    const master = await this.masterForRevision(parent, request.masterRef);
+    return this.enqueue(root, request, bytes, { master, scene: scene?.bytes });
+  }
+  private async enqueue(root: string, request: PoseGenerationInput, source: Buffer, { master, current, scene }: {
+    master: Buffer;
+    current?: Buffer;
+    scene?: Buffer;
+  }) {
+    const files = poseReferenceFiles(request);
+    const staged = [request.revision ? source : this.deps.png(source)];
+    if (files.includes('master.png')) staged.push(request.revision ? master : this.deps.png(master));
+    if (current) staged.push(this.deps.png(current));
     if (staged.some(bytes => !bytes.length || bytes.length > IMAGE_LIMIT)) throw Error('Référence convertie invalide ou supérieure à 40 Mo.');
     const id = randomUUID(), folder = path.join(this.deps.jobsRoot, id);
     await fs.mkdir(folder, { recursive: true });
-    await fs.writeFile(path.join(folder, 'reference.png'), staged[0], { flag: 'wx' });
-    if (staged[1]) await fs.writeFile(path.join(folder, 'current.png'), staged[1], { flag: 'wx' });
-    const record: PoseRecord = { request, libraryRoot: root, folder, sourceHash: imageHash(source), currentHash: imageHash(current), stagedHashes: staged.map(imageHash), abort: new AbortController(), job: {
-      id, sourceRef: request.ref, aiProvider: request.aiProvider, codexModel: request.codexModel, status: 'queued', message: 'Préparation de la pose…', sourceUrl: this.url(id, 'source'),
+    for (const [index, file] of files.entries()) await fs.writeFile(path.join(folder, file), staged[index], { flag: 'wx' });
+    if (scene) await fs.writeFile(path.join(folder, 'scene.jpg'), scene, { flag: 'wx' });
+    const currentSource = !request.revision && request.currentRef === request.masterRef ? master : current ?? source;
+    const record: PoseRecord = { request, libraryRoot: root, folder, sourceHash: imageHash(source), currentHash: imageHash(currentSource), stagedHashes: staged.map(imageHash), sceneHash: scene && imageHash(scene), abort: new AbortController(), job: {
+      id, sourceRef: request.ref, aiProvider: request.aiProvider, codexModel: request.codexModel, status: 'queued', message: 'Préparation de la pose…',
+      sourceUrl: this.url(id, 'source'), sceneUrl: scene ? this.url(id, 'scene') : undefined,
     } };
     await this.store.register(record, () => this.run(record));
     return this.get(id);
+  }
+  private async stagedMaster(record: PoseRecord) {
+    const files = poseReferenceFiles(record.request), index = masterIndex(files);
+    try {
+      const file = await this.store.localFile(record.folder, files[index]);
+      const bytes = await readImage(file);
+      if (imageHash(bytes) === record.stagedHashes[index]) return bytes;
+    } catch { /* Missing and changed snapshots both prevent a faithful revision. */ }
+    throw Error('L’image Master de cette tâche a changé ou n’est plus disponible. Génère une autre proposition.');
+  }
+  private async masterForRevision(record: PoseRecord, masterRef: string) {
+    return record.request.masterRef ? this.stagedMaster(record) : this.deps.png(await this.masterSource(record.libraryRoot, masterRef));
+  }
+  private async scene(record: PoseRecord) {
+    if (!record.sceneHash) return undefined;
+    try {
+      const file = await this.store.localFile(record.folder, 'scene.jpg');
+      const bytes = await readImage(file);
+      if (imageHash(bytes) === record.sceneHash) return { file, bytes };
+    } catch { /* Missing and changed previews both prevent a faithful replay. */ }
+    throw Error('L’aperçu du plan a changé ou n’est plus disponible.');
+  }
+  private async revisionSource(record: PoseRecord) {
+    const file = await this.store.localFile(record.folder, 'reference.png'), bytes = await readImage(file);
+    if (imageHash(bytes) !== record.sourceHash) throw Error('La pose de référence a changé sur disque.');
+    return bytes;
   }
   private async candidate(record: PoseRecord) {
     const file = await this.store.localFile(record.folder, 'pose.png'), bytes = await readImage(file);
@@ -142,8 +242,16 @@ export class PoseGenerations {
     return { bytes, size: this.size(bytes) };
   }
   private async run(record: PoseRecord) {
-    const inputPath = [path.join(record.folder, 'reference.png'), ...(record.request.ref !== record.request.currentRef ? [path.join(record.folder, 'current.png')] : [])];
-    const output = await this.deps.generate({ folder: record.folder, inputPath, request: record.request, signal: record.abort.signal });
+    const { request } = record;
+    if (!request.masterRef) throw Error('L’image Master est obligatoire pour générer la pose.');
+    await this.stagedMaster(record);
+    const inputPath = poseReferenceFiles(request).map(file => path.join(record.folder, file));
+    const scene = await this.scene(record);
+    if (record.abort.signal.aborted) return;
+    if (scene) inputPath.push(scene.file);
+    const output = await this.deps.generate({
+      folder: record.folder, inputPath, hasSceneReference: !!scene, request: { ...request, masterRef: request.masterRef }, signal: record.abort.signal,
+    });
     if (record.abort.signal.aborted) return;
     if (!path.isAbsolute(output)) throw Error('Codex n’a pas renvoyé un chemin absolu.');
     const real = await fs.realpath(output), folder = await fs.realpath(record.folder), generated = await fs.realpath(this.deps.generatedRoot).catch(() => '');
@@ -171,12 +279,19 @@ export class PoseGenerations {
   }
   async image(id: unknown, kind: string) {
     const record = this.record(id);
+    if (kind === 'scene') {
+      const scene = await this.scene(record);
+      if (!scene) throw Error('Aperçu du plan indisponible.');
+      return { bytes: scene.bytes, mime: 'image/jpeg' };
+    }
     if (kind !== 'source' && (kind !== 'candidate' || !['ready','applying','applied'].includes(record.job.status))) throw Error('Image de pose indisponible.');
     const file = await this.store.localFile(record.folder, kind === 'source' ? 'reference.png' : 'pose.png');
     return { bytes: await readImage(file), mime: 'image/png' };
   }
   private async provenance(record: PoseRecord, target: string) {
-    const data = JSON.stringify({ version: 1, taskId: record.job.id, createdAt: record.job.createdAt, characterName: record.request.characterName, reference: record.request.ref, currentRef: record.request.currentRef, instructions: record.request.instructions, codexModel: record.request.codexModel ?? 'automatic', referenceHash: record.sourceHash, imageHash: record.candidateHash }, null, 2);
+    const scene = record.sceneHash ? { shotId: record.request.context?.shotId, hash: record.sceneHash, placement: record.request.scenePlacement } : undefined;
+    const masterHash = record.request.masterRef ? record.stagedHashes[masterIndex(poseReferenceFiles(record.request))] : undefined;
+    const data = JSON.stringify({ version: 1, taskId: record.job.id, createdAt: record.job.createdAt, characterName: record.request.characterName, reference: record.request.ref, currentRef: record.request.currentRef, masterRef: record.request.masterRef, masterHash, instructions: record.request.instructions, codexModel: record.request.codexModel ?? 'automatic', referenceHash: record.sourceHash, imageHash: record.candidateHash, revision: record.request.revision, scene }, null, 2);
     try { await fs.writeFile(`${target}.json`, data, { flag: 'wx' }); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !isWithin(record.libraryRoot, await fs.realpath(`${target}.json`)) || await fs.readFile(`${target}.json`, 'utf8') !== data) throw error; }
   }
@@ -194,7 +309,8 @@ export class PoseGenerations {
     try {
       await this.store.save(record);
       const { bytes } = await this.candidate(record);
-      if (imageHash(await this.source(root, record.request.ref)) !== record.sourceHash || imageHash(await this.source(root, record.request.currentRef)) !== record.currentHash) throw Error('Une référence a changé depuis la génération. Relance une proposition.');
+      if (record.request.revision) await this.revisionSource(record);
+      else if (imageHash(await this.source(root, record.request.ref)) !== record.sourceHash || imageHash(await this.source(root, record.request.currentRef)) !== record.currentHash) throw Error('Une référence a changé depuis la génération. Relance une proposition.');
       const ref = poseOutputRef(record.request, record.job.id), relative = ref.slice('library://'.length);
       let directory = root;
       for (const part of relative.split('/').slice(0, -1)) {
@@ -218,9 +334,16 @@ export class PoseGenerations {
   async retry(root: string, id: string) {
     await this.ready;
     const record = this.record(id);
-    if (await fs.realpath(root) !== record.libraryRoot) throw Error('Reconnecte la bibliothèque de cette pose.');
+    const realRoot = await fs.realpath(root);
+    if (realRoot !== record.libraryRoot) throw Error('Reconnecte la bibliothèque de cette pose.');
     if (!['failed','cancelled','interrupted'].includes(record.job.status)) throw Error('Cette tâche ne peut pas être relancée.');
-    return this.start(root, record.request);
+    const scene = await this.scene(record);
+    const request = await this.withMaster(realRoot, record.request);
+    if (request.revision) {
+      const master = await this.masterForRevision(record, request.masterRef);
+      return this.enqueue(realRoot, request, await this.revisionSource(record), { master, scene: scene?.bytes });
+    }
+    return this.startFromReferences(realRoot, request, scene?.bytes);
   }
   async remove(id: string) { await this.ready; return this.store.remove(id); }
   flush() { return this.store.flush(); }

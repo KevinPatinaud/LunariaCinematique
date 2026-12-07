@@ -1,5 +1,5 @@
 import { ACTOR_ANIMATION_SCHEMA,CATALOG_LINK_SCHEMA } from './presentation/schema.js';
-import { isImage, isAudio } from './assets.js';
+import { isBackgroundImage, isImage, isAudio } from './assets.js';
 import { BUBBLE_KINDS, hasV2Features, hasV3Features, type Cinematic } from './model.js';
 import { bubbleLayout } from './geometry.js';
 import { musicRange } from './cinematicAudio.js';
@@ -42,7 +42,7 @@ const music = obj({ ...audioSettings, id, startShotId: id, endShotId: id,
   ['startTrigger', 'startTargetId', 'startDelay', 'replacePrevious']);
 const shot = obj({ id, name: str(180), duration: num(1, 300), endAdvance: en('auto', 'click'), background: obj({ asset: nullableRef, fit: en('cover', 'contain') }),
   camera: obj({ preset: en('fixed', 'zoom_in', 'zoom_out', 'pan_left', 'pan_right', 'pan_up', 'pan_down'), intensity: num(0, 1) }),
-  transition: obj({ type: en('cut', 'fade'), duration: num(0, 3) }), exitTransition: obj({ type: en('cut', 'fade'), duration: num(0, 3) }), actors: arr(actor, 50), bubbles: arr(bubble, 100),
+  transition: obj({ type: en('cut', 'fade'), duration: num(0, 3) }), exitTransition: obj({ type: en('cut', 'fade', 'crossfade'), duration: num(0, 3) }), actors: arr(actor, 50), bubbles: arr(bubble, 100),
   dialogueStart: num(0, 300), audio, sounds: arr(sound, 100) }, ['endAdvance', 'exitTransition', 'sounds']);
 export const cinematicSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema',
   title: 'Lunaria Cinematic v1 / v2 / v3', ...obj({ schemaVersion: { type: 'number', enum: [1, 2, 3,4] }, id, title: str(200),category: str(100),presentationCatalog:CATALOG_LINK_SCHEMA as Rule,
@@ -105,7 +105,8 @@ export function validationIssues(value: unknown): string[] {
   }
   for (const shot of doc.shots) {
     const imageRef = (value: string | null) => { if (value && !isImage(value)) issues.push(`${shot.name} : la source graphique n’est pas une image prise en charge.`); };
-    imageRef(shot.background.asset); shot.actors.forEach(a => imageRef(a.asset)); shot.bubbles.forEach(b => imageRef(b.frameAsset));
+    if (shot.background.asset && !isBackgroundImage(shot.background.asset)) imageRef(shot.background.asset);
+    shot.actors.forEach(a => imageRef(a.asset)); shot.bubbles.forEach(b => imageRef(b.frameAsset));
     if (shot.audio && !isAudio(shot.audio.asset)) issues.push(`${shot.name} : format audio non pris en charge.`);
     unique(shot.id); shot.actors.forEach(a => unique(a.id)); shot.bubbles.forEach(b => unique(b.id));
     for (const cue of shot.sounds ?? []) {

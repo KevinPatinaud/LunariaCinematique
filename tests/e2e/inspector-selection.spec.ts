@@ -232,10 +232,14 @@ test('changer de cinématique conserve la saisie sur le film et le plan d’orig
   await selectActor(0);
   const delay=page.getByRole('textbox', {name:'Délai d’apparition', exact:true});
   await delay.fill('2,7');
-  await page.getByRole('combobox', {name:'Cinématique du projet', exact:true}).selectOption(other.id);
+  const filmSwitcher = page.getByRole('button', { name: 'Cinématique du projet', exact: true });
+  const filmMenu = page.getByRole('region', { name: 'Choisir une cinématique' });
+  await filmSwitcher.click();
+  await filmMenu.getByRole('button', { name: other.title, exact: true }).click();
   await selectActor(0); await expect(delay).toHaveValue('0');
   await delay.fill('1,9');
-  await page.getByRole('combobox', {name:'Cinématique du projet', exact:true}).selectOption(film.id);
+  await filmSwitcher.click();
+  await filmMenu.getByRole('button', { name: film.title, exact: true }).click();
   await selectActor(0); await expect(delay).toHaveValue('2.7');
   await saveFilm();
   const saved=JSON.parse(await fs.readFile(projectFile, 'utf8')).cinematics as Cinematic[];

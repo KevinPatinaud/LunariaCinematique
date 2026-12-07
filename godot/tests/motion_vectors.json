@@ -102283,12 +102283,18 @@
         "bend": 0.24,
         "easing": "smooth",
         "repeat": "once"
+      },
+      "exit": {
+        "preset": "fade",
+        "start": 1,
+        "duration": 1
       }
     },
     "elapsed": 0.5,
     "expected": {
       "x": 288,
-      "y": 324
+      "y": 324,
+      "opacity": 1
     },
     "expectedTiming": {
       "traveled_px": 0,
@@ -102320,12 +102326,18 @@
         "bend": 0.24,
         "easing": "smooth",
         "repeat": "once"
+      },
+      "exit": {
+        "preset": "fade",
+        "start": 1,
+        "duration": 1
       }
     },
     "elapsed": 0.8,
     "expected": {
       "x": 257.26478359823295,
-      "y": 333.9731384217739
+      "y": 333.9731384217739,
+      "opacity": 1
     },
     "expectedTiming": {
       "traveled_px": 32.31348508773725,
@@ -102357,12 +102369,18 @@
         "bend": 0.24,
         "easing": "smooth",
         "repeat": "once"
+      },
+      "exit": {
+        "preset": "fade",
+        "start": 1,
+        "duration": 1
       }
     },
     "elapsed": 1.5,
     "expected": {
       "x": 72,
-      "y": 459
+      "y": 459,
+      "opacity": 0.5
     },
     "expectedTiming": {
       "traveled_px": 265.95460977561515,
@@ -102394,15 +102412,21 @@
         "bend": 0.24,
         "easing": "smooth",
         "repeat": "once"
+      },
+      "exit": {
+        "preset": "fade",
+        "start": 1,
+        "duration": 1
       }
     },
     "elapsed": 2.31,
     "expected": {
-      "x": 275.1423956408357,
-      "y": 589.9203560650349
+      "x": 209.51329939183026,
+      "y": 566.7157585322857,
+      "opacity": 0
     },
     "expectedTiming": {
-      "traveled_px": 518.4198687661062,
+      "traveled_px": 448.79840399635054,
       "direction_x": 1
     }
   },
@@ -102431,15 +102455,21 @@
         "bend": 0.24,
         "easing": "smooth",
         "repeat": "once"
+      },
+      "exit": {
+        "preset": "fade",
+        "start": 1,
+        "duration": 1
       }
     },
     "elapsed": 2.5,
     "expected": {
-      "x": 288,
-      "y": 594
+      "x": 209.51329939183026,
+      "y": 566.7157585322857,
+      "opacity": 0
     },
     "expectedTiming": {
-      "traveled_px": 531.9092195512303,
+      "traveled_px": 448.79840399635054,
       "direction_x": 1
     }
   },
@@ -102468,15 +102498,21 @@
         "bend": 0.24,
         "easing": "smooth",
         "repeat": "once"
+      },
+      "exit": {
+        "preset": "fade",
+        "start": 1,
+        "duration": 1
       }
     },
     "elapsed": 2.69,
     "expected": {
-      "x": 288,
-      "y": 594
+      "x": 209.51329939183026,
+      "y": 566.7157585322857,
+      "opacity": 0
     },
     "expectedTiming": {
-      "traveled_px": 531.9092195512303,
+      "traveled_px": 448.79840399635054,
       "direction_x": 1
     }
   },
@@ -102505,15 +102541,21 @@
         "bend": 0.24,
         "easing": "smooth",
         "repeat": "once"
+      },
+      "exit": {
+        "preset": "fade",
+        "start": 1,
+        "duration": 1
       }
     },
     "elapsed": 4.5,
     "expected": {
-      "x": 288,
-      "y": 594
+      "x": 209.51329939183026,
+      "y": 566.7157585322857,
+      "opacity": 0
     },
     "expectedTiming": {
-      "traveled_px": 531.9092195512303,
+      "traveled_px": 448.79840399635054,
       "direction_x": 1
     }
   },

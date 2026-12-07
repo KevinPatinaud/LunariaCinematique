@@ -24,3 +24,9 @@
   align-items: center;
   gap: 4px 6px;
 }
+
+.gd-level-archives {
+  display: grid;
+  gap: 5px;
+  padding: 0 4px 4px;
+}

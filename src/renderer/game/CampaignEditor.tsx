@@ -8,16 +8,22 @@ import {
   newId,
   type CampaignFilm,
   type CampaignStep,
+  type ContentArchives,
   type GameProject,
 } from "../../shared/game/types.js";
 import type { Asset } from "../../shared/model.js";
 import { CampaignFilmPreview, CampaignLevelPreview } from "./CampaignStepPreview.js";
 import { CampaignReserve, type ReserveItem } from "./CampaignReserve.js";
+import { CampaignArchivesDialog } from "./CampaignArchivesDialog.js";
 import { gameAPI } from "./bridge.js";
 import { api } from "../browserBridge.js";
 import { placeLevel, stepTitle } from "../../shared/game/levelManagement.js";
-import { isContentArchived } from "../../shared/game/contentArchives.js";
-import { ArchiveStamp } from "../components/ContentArchive.js";
+import {
+  isContentArchived,
+  removeContentFromCampaign,
+  setContentArchived,
+  type CampaignArchiveEntry,
+} from "../../shared/game/contentArchives.js";
 import { Icon } from "../components/Icon.js";
 import "./campaignEditor.css";
 
@@ -58,7 +64,9 @@ interface Props {
   ) => void;
   run: (fn: () => Promise<void>) => Promise<void>;
   selectLevel: (id: string) => void;
-  openFilm: (film: CampaignFilm) => Promise<void>;
+  openFilm: (film: Pick<CampaignFilm, "documentId">) => Promise<void>;
+  deleteLevel: (id: string) => Promise<void>;
+  deleteFilm: (id: string) => Promise<{ deleted: boolean; error?: string } | undefined>;
   report: (message: string) => void;
 }
 export function CampaignEditor({
@@ -69,6 +77,8 @@ export function CampaignEditor({
   run,
   selectLevel,
   openFilm,
+  deleteLevel,
+  deleteFilm,
   report,
   createLevel,
   backup,
@@ -79,9 +89,11 @@ export function CampaignEditor({
   showUnplaced,
 }: Props) {
   const [expandedPreviews, setExpandedPreviews] = useState<ReadonlySet<string>>(() => new Set());
+  const [archivesOpen, setArchivesOpen] = useState(false);
+  const [pendingJumpStepId, setPendingJumpStepId] = useState("");
   const assetByRef = useMemo(() => new Map(assets.map((asset) => [asset.ref, asset])), [assets]);
-  const campaign = campaignOf(project),
-    selected = selectedStepId,
+  const campaign = useMemo(() => campaignOf(project), [project]);
+  const selected = selectedStepId,
     [insertBefore, setInsertBefore] = useState<string | null | undefined>(
       undefined,
     ),
@@ -105,6 +117,7 @@ export function CampaignEditor({
     herbariumUnlockAfterEnd = endIndex >= 0 && herbariumUnlockIndex > endIndex;
   const selectedCard = useRef<HTMLButtonElement>(null);
   const sequence = useRef<HTMLOListElement>(null);
+  const archivesSummary = useRef<HTMLElement>(null);
   const reserveDrag = useRef<ReserveItem | null>(null);
   const focusSelected = useRef(false);
   const previewToReveal = useRef<HTMLElement | null>(null);
@@ -118,15 +131,11 @@ export function CampaignEditor({
   const placedDocumentIds = new Set(campaign.cinematics
     .filter((film) => placedFilmIds.has(film.id))
     .map((film) => film.documentId));
-  const available = project.levels.filter((level) => !placedLevelIds.has(level.id));
-  const availableFilms = (project.cinematics ?? []).filter((film) => !placedDocumentIds.has(film.id));
-  const archivedFilmIds = new Set(campaign.cinematics
-    .filter((film) => isContentArchived(project, "cinematics", film.documentId))
-    .map((film) => film.id));
-  const archivedStepIds = new Set(campaign.steps.filter((step) =>
-    (step.kind === "level" && isContentArchived(project, "levels", step.levelId)) ||
-    (step.kind === "cinematic" && archivedFilmIds.has(step.cinematicId)),
-  ).map((step) => step.id));
+  const available = project.levels.filter((level) => !placedLevelIds.has(level.id) &&
+    !isContentArchived(project, "levels", level.id));
+  const activeFilms = (project.cinematics ?? []).filter((film) => !isContentArchived(project, "cinematics", film.id));
+  const availableFilms = activeFilms.filter((film) => !placedDocumentIds.has(film.id));
+  const filmChoiceId = activeFilms.some((film) => film.id === filmChoice) ? filmChoice : activeFilms[0]?.id;
   const full = campaign.steps.length >= 1000;
 
   function isAvailable(item: ReserveItem) {
@@ -162,6 +171,14 @@ export function CampaignEditor({
     previewToReveal.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
     previewToReveal.current = null;
   }, [expandedPreviews]);
+
+  useEffect(() => {
+    if (archivesOpen || !pendingJumpStepId) return;
+    const targetId = pendingJumpStepId;
+    setPendingJumpStepId("");
+    const frame = window.requestAnimationFrame(() => jumpToStep(targetId));
+    return () => window.cancelAnimationFrame(frame);
+  }, [archivesOpen, pendingJumpStepId]);
 
   function jumpToStep(id: string) {
     if (id === selected) {
@@ -214,8 +231,8 @@ export function CampaignEditor({
     insertAt({ id: newId("step"), kind: "level", levelId }, beforeId);
   }
 
-  function placeExistingFilm(beforeId: string | null, documentId = filmChoice || project.cinematics?.[0]?.id) {
-    const doc = project.cinematics?.find((item) => item.id === documentId);
+  function placeExistingFilm(beforeId: string | null, documentId = filmChoiceId) {
+    const doc = activeFilms.find((item) => item.id === documentId);
     if (!doc) return;
     const existing = campaign.cinematics.find(
       (item) => item.documentId === doc.id,
@@ -347,6 +364,64 @@ export function CampaignEditor({
       if (film) void openFilm(film);
     }
   }
+  function stepContentTarget(step: CampaignStep): { kind: keyof ContentArchives; id: string } | null {
+    if (step.kind === "level") {
+      return project.levels.some((item) => item.id === step.levelId)
+        ? { kind: "levels", id: step.levelId }
+        : null;
+    }
+    if (step.kind === "cinematic") {
+      const film = campaign.cinematics.find((item) => item.id === step.cinematicId);
+      if (!film) return null;
+      return (project.cinematics ?? []).some((item) => item.id === film.documentId)
+        ? { kind: "cinematics", id: film.documentId }
+        : null;
+    }
+    return null;
+  }
+  function toggleArchive(kind: keyof ContentArchives, id: string, archived: boolean) {
+    if (archived && reserveChoice?.id === id &&
+      (reserveChoice.kind === "level" ? "levels" : "cinematics") === kind) {
+      setReserveChoice(null);
+    }
+    change(
+      (p) => setContentArchived(p, kind, id, archived),
+      "",
+      kind === "cinematics"
+        ? archived ? "Archiver la cinématique" : "Désarchiver la cinématique"
+        : archived ? "Archiver le niveau" : "Désarchiver le niveau",
+    );
+  }
+  async function removeFromCampaign(entry: CampaignArchiveEntry) {
+    await run(async () => {
+      const count = entry.stepIds.length;
+      const targetText = count > 1
+        ? `ces ${count} étapes du parcours (le contenu reste dans le Studio)`
+        : "cette étape du parcours (le contenu reste dans le Studio)";
+      if (!(await api.confirmDelete(targetText))) return;
+      change(
+        (p) => {
+          removeContentFromCampaign(p, entry.kind, entry.id);
+        },
+        "",
+        "Retirer du parcours",
+      );
+    });
+  }
+  async function deleteArchiveEntry(entry: CampaignArchiveEntry) {
+    if (entry.kind === "levels") {
+      await deleteLevel(entry.id);
+      return { deleted: true };
+    }
+    return deleteFilm(entry.id);
+  }
+  function openArchiveEntry(entry: CampaignArchiveEntry) {
+    if (entry.kind === "levels") {
+      selectLevel(entry.id);
+    } else {
+      void openFilm({ documentId: entry.id });
+    }
+  }
   function renderStepPreview(step: CampaignStep) {
     if (step.kind === "level") {
       const level = project.levels.find((item) => item.id === step.levelId);
@@ -362,7 +437,7 @@ export function CampaignEditor({
     return null;
   }
 
-  function renderStepDisclosure(step: CampaignStep, index: number) {
+  function renderStepDisclosureToggle(step: CampaignStep, index: number) {
     if (!hasStepPreview(step)) return null;
 
     const expanded = expandedPreviews.has(step.id);
@@ -370,30 +445,38 @@ export function CampaignEditor({
     const action = expanded ? "Replier" : "Déplier";
 
     return (
-      <>
-        <button
-          type="button"
-          className="gd-step-preview-toggle"
-          aria-expanded={expanded}
-          aria-controls={previewId}
-          aria-label={`${action} l’aperçu de l’étape ${index + 1}`}
-          onClick={(event) => {
-            if (!expanded) previewToReveal.current = event.currentTarget.parentElement;
-            setExpandedPreviews((current) => {
-              const next = new Set(current);
-              if (next.has(step.id)) next.delete(step.id);
-              else next.add(step.id);
-              return next;
-            });
-          }}
-        >
-          <Icon name={expanded ? "up" : "down"} size={14} />
-          {action}
-        </button>
-        <div className="gd-step-preview-content" id={previewId} hidden={!expanded}>
-          {active && expanded && renderStepPreview(step)}
-        </div>
-      </>
+      <button
+        type="button"
+        className="gd-step-preview-toggle"
+        aria-expanded={expanded}
+        aria-controls={previewId}
+        aria-label={`${action} l’aperçu de l’étape ${index + 1}`}
+        onClick={(event) => {
+          if (!expanded) previewToReveal.current = event.currentTarget.closest(".gd-step-entry");
+          setExpandedPreviews((current) => {
+            const next = new Set(current);
+            if (next.has(step.id)) next.delete(step.id);
+            else next.add(step.id);
+            return next;
+          });
+        }}
+      >
+        <Icon name={expanded ? "up" : "down"} size={14} />
+        {action}
+      </button>
+    );
+  }
+
+  function renderStepPreviewContainer(step: CampaignStep) {
+    if (!hasStepPreview(step)) return null;
+
+    const expanded = expandedPreviews.has(step.id);
+    const previewId = `${insertionId}-preview-${step.id}`;
+
+    return (
+      <div className="gd-step-preview-content" id={previewId} hidden={!expanded}>
+        {active && expanded && renderStepPreview(step)}
+      </div>
     );
   }
 
@@ -630,19 +713,19 @@ export function CampaignEditor({
                         <div>
                           <strong>Cinématique</strong>
                           <small>
-                            {project.cinematics?.length ? "Choisir une cinématique du projet." : "Aucune cinématique dans le projet."}
+                            {activeFilms.length ? "Choisir une cinématique du projet." : "Aucune cinématique à placer."}
                           </small>
                         </div>
-                        {!!project.cinematics?.length && (
+                        {!!activeFilms.length && (
                           <>
                             <select
                               aria-label="Cinématique à placer"
-                              value={filmChoice || project.cinematics[0].id}
+                              value={filmChoiceId}
                               onChange={(e) => setFilmChoice(e.target.value)}
                             >
-                              {project.cinematics.map((doc) => (
+                              {activeFilms.map((doc) => (
                                 <option key={doc.id} value={doc.id}>
-                                  {doc.title}{isContentArchived(project, "cinematics", doc.id) ? " · Archivé" : ""}
+                                  {doc.title}
                                 </option>
                               ))}
                             </select>
@@ -663,7 +746,7 @@ export function CampaignEditor({
                           <small>
                             {available.length
                               ? "Choisir un niveau qui n’est pas encore dans le parcours."
-                              : "Tous les niveaux du projet sont déjà placés."}
+                              : "Aucun niveau à placer."}
                           </small>
                         </div>
                         {available.length ? (
@@ -675,7 +758,7 @@ export function CampaignEditor({
                             >
                               {available.map((l) => (
                                 <option key={l.id} value={l.id}>
-                                  {l.title}{isContentArchived(project, "levels", l.id) ? " · Archivé" : ""}
+                                  {l.title}
                                 </option>
                               ))}
                             </select>
@@ -757,7 +840,6 @@ export function CampaignEditor({
                 {s && (
                   <li
                     className={`gd-step-item ${s.kind}${endIndex >= 0 && i > endIndex ? " preparing" : ""}`}
-                    data-archived={archivedStepIds.has(s.id) ? "" : undefined}
                     draggable
                     onDragStart={(e) => {
                       e.dataTransfer.effectAllowed = "move";
@@ -770,7 +852,7 @@ export function CampaignEditor({
                         className="gd-step-card"
                         ref={s.id === selected ? selectedCard : undefined}
                         aria-pressed={s.id === selected}
-                        aria-label={`Étape ${i + 1} · ${label(s)}${archivedStepIds.has(s.id) ? " · Archivé" : ""}`}
+                        aria-label={`Étape ${i + 1} · ${label(s)}`}
                         onClick={() => setSelected(s.id)}
                         onDoubleClick={() => editStep(s)}
                         aria-keyshortcuts="Delete Alt+ArrowUp Alt+ArrowDown"
@@ -795,23 +877,43 @@ export function CampaignEditor({
                           <strong>{label(s)}</strong>
                           <small>{stepAppearance[s.kind].label}</small>
                         </span>
-                        {archivedStepIds.has(s.id) && <ArchiveStamp />}
                         {s.kind === "cinematic" && !s.skippable && (
                           <small className="gd-step-required">Obligatoire</small>
                         )}
                         <span className="gd-step-grip" title="Glisser pour déplacer" aria-hidden="true">⠿</span>
                       </button>
-                      {hasStepPreview(s) && (
-                        <button
-                          type="button"
-                          className="gd-step-edit"
-                          aria-label={`Modifier « ${label(s)} »`}
-                          onClick={() => editStep(s)}
-                        >
-                          <Icon name="pencil" size={14} /> Modifier
-                        </button>
-                      )}
-                      {renderStepDisclosure(s, i)}
+                      {hasStepPreview(s) && (() => {
+                        const target = stepContentTarget(s);
+                        return (
+                          <div className="gd-step-actions">
+                            <button
+                              type="button"
+                              className="gd-step-edit"
+                              aria-label={`Modifier « ${label(s)} »`}
+                              onClick={() => editStep(s)}
+                            >
+                              <Icon name="pencil" size={14} /> Modifier
+                            </button>
+                            {target && (
+                              <button
+                                type="button"
+                                className="gd-step-archive"
+                                disabled={busy}
+                                aria-label={`Archiver « ${label(s)} »`}
+                                title="Archiver"
+                                onClick={() => {
+                                  archivesSummary.current?.focus();
+                                  toggleArchive(target.kind, target.id, true);
+                                }}
+                              >
+                                <Icon name="archive" size={14} />
+                              </button>
+                            )}
+                            {renderStepDisclosureToggle(s, i)}
+                          </div>
+                        );
+                      })()}
+                      {renderStepPreviewContainer(s)}
                     </div>
                   </li>
                 )}
@@ -824,18 +926,39 @@ export function CampaignEditor({
         </section>
         <CampaignReserve
           active={active}
+          busy={busy}
           films={availableFilms}
           levels={available}
           assets={assets}
           assetByRef={assetByRef}
           project={project}
+          archivesSummary={archivesSummary}
+          onManageArchives={() => setArchivesOpen(true)}
           choice={chosen}
           full={full}
           onChoose={chooseReserveItem}
+          onArchive={(item, archived) =>
+            toggleArchive(item.kind === "level" ? "levels" : "cinematics", item.id, archived)
+          }
           onDragStart={startReserveDrag}
           onDragEnd={finishDrag}
         />
       </div>
+      {archivesOpen && (
+        <CampaignArchivesDialog
+          project={project}
+          busy={busy}
+          onClose={() => setArchivesOpen(false)}
+          onToggleArchive={toggleArchive}
+          onOpen={openArchiveEntry}
+          onJumpToStep={(stepId) => {
+            setPendingJumpStepId(stepId);
+            setArchivesOpen(false);
+          }}
+          onRemoveFromCampaign={removeFromCampaign}
+          onDelete={deleteArchiveEntry}
+        />
+      )}
     </section>
   );
 }

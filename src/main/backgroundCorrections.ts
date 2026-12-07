@@ -1,10 +1,13 @@
 import { promises as fs, constants } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import sharp from "sharp";
+import { isImage } from "../shared/assets.js";
 import {
   IMAGE_LIMIT as LIMIT,
   imageHash as hash,
   readImage,
+  startupVariantRef,
 } from "./imageFiles.js";
 import type {
   BackgroundCorrectionJob,
@@ -12,10 +15,12 @@ import type {
   BackgroundPreparation,
   CoreRect,
   PanoramaResolution,
+  StartupImageTarget,
 } from "../shared/backgroundCorrection.js";
 import {
   PANORAMA_WIDTHS,
   coreRect,
+  exactPanoramaSize,
   isSixteenNine,
   normalizeCodexModel,
 } from "../shared/backgroundCorrection.js";
@@ -29,6 +34,34 @@ import { normalizeAiProvider } from "../shared/aiProviders.js";
 import { isSafeAssetRef } from "../shared/schema.js";
 
 type Size = { width: number; height: number };
+
+function readStartupTarget(input: unknown): StartupImageTarget | undefined {
+  if (input === undefined) return;
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new Error("Emplacement d’illustration invalide.");
+  const { period, week, previous } = input as StartupImageTarget;
+  const monthDay = /^\d{2}-\d{2}$/;
+  if (
+    (period !== undefined && week !== undefined) ||
+    (previous !== undefined && (!isSafeAssetRef(previous) || !isImage(previous))) ||
+    (week !== undefined && (typeof week !== "number" || !Number.isInteger(week) || week < 1 || week > 53)) ||
+    (period !== undefined && (!period || typeof period.start !== "string" ||
+      typeof period.end !== "string" || !monthDay.test(period.start) || !monthDay.test(period.end)))
+  )
+    throw new Error("Emplacement d’illustration invalide.");
+  const target: StartupImageTarget = {};
+  if (period !== undefined) target.period = { start: period.start, end: period.end };
+  if (week !== undefined) target.week = week;
+  if (previous !== undefined) target.previous = previous;
+  return target;
+}
+
+function correctionKey(sourcePath: string, request: BackgroundCorrectionRequest): string {
+  const file = process.platform === "win32" ? sourcePath.toLowerCase() : sourcePath;
+  if (!request.startupTarget) return file;
+  const { context, startupTarget } = request;
+  return JSON.stringify([file, context?.projectId, context?.projectPath, startupTarget]);
+}
 interface Dependencies {
   queue?: ImageTaskQueue;
   jobsRoot: string;
@@ -37,8 +70,8 @@ interface Dependencies {
   inspect: (bytes: Buffer) => Size;
   encode: (bytes: Buffer, extension: string) => Buffer;
   crop: (bytes: Buffer, rect: CoreRect) => Buffer;
-  canvas: (core: Buffer) => Buffer;
-  finalize: (generated: Buffer, resolution: PanoramaResolution) => Buffer;
+  canvas: (core: Buffer, keepWholeImage?: boolean) => Buffer;
+  finalize: (generated: Buffer, resolution: PanoramaResolution, exact?: boolean) => Buffer;
 }
 interface Record {
   request: BackgroundCorrectionRequest;
@@ -80,12 +113,13 @@ export class BackgroundCorrections {
         throw Error("Historique invalide.");
       const request = {
         ...data.request,
+        startupTarget: readStartupTarget(data.request.startupTarget),
         context: imageTaskContext(data.request.context),
         aiProvider: normalizeAiProvider(data.request.aiProvider),
         codexModel: normalizeCodexModel(data.request.codexModel),
       };
       const extension = path.extname(request.ref).toLowerCase();
-      if (![".png", ".jpg", ".jpeg"].includes(extension))
+      if (request.startupTarget ? !isImage(request.ref) : ![".png", ".jpg", ".jpeg"].includes(extension))
         throw Error("Source invalide.");
       const id = data.job.id;
       const record: Record = {
@@ -105,8 +139,9 @@ export class BackgroundCorrections {
           originalUrl: `lunaria-correction://image/${id}/source`,
           coreUrl: `lunaria-correction://image/${id}/core`,
           candidateUrl: undefined,
+          variantRef: undefined,
           backupPath:
-            data.job.status === "applied"
+            !request.startupTarget && data.job.status === "applied"
               ? path.join(
                   data.libraryRoot,
                   ".lunaria-backups",
@@ -146,7 +181,18 @@ export class BackgroundCorrections {
           }
         }
       }
-      if (data.job.status === "applying" && record.job.status === "ready") {
+      if (request.startupTarget && ["applying", "applied"].includes(data.job.status) &&
+          ["ready", "applied"].includes(record.job.status)) {
+        const ref = startupVariantRef(id);
+        const installed = await resolveAsset(record.libraryRoot, ref)
+          .then(readImage).catch(() => undefined);
+        if (installed && hash(installed) === hash(await readImage(record.candidatePath))) {
+          Object.assign(record.job, { status: "applied", variantRef: ref, message: "Variante 20:9 disponible dans la bibliothèque." });
+        } else {
+          Object.assign(record.job, { status: "ready", message: "La variante est à enregistrer dans la bibliothèque." });
+        }
+      }
+      if (!request.startupTarget && data.job.status === "applying" && record.job.status === "ready") {
         try {
           const target = await resolveAsset(record.libraryRoot, request.ref);
           const backup = path.join(
@@ -284,22 +330,20 @@ export class BackgroundCorrections {
       canonicalRoot,
       (input as BackgroundCorrectionRequest).ref,
     );
-    const key =
-      process.platform === "win32" ? sourcePath.toLowerCase() : sourcePath;
+    const request = input as BackgroundCorrectionRequest;
+    const key = correctionKey(sourcePath, { ...request, startupTarget: readStartupTarget(request.startupTarget) });
     if (
       this.starting.has(key) ||
       [...this.records.values()].some(
         (record) =>
-          (process.platform === "win32"
-            ? record.sourcePath.toLowerCase()
-            : record.sourcePath) === key &&
+          correctionKey(record.sourcePath, record.request) === key &&
           ["queued", "generating", "ready", "applying"].includes(
             record.job.status,
           ),
       )
     ) {
       throw new Error(
-        "Une adaptation existe déjà pour ce décor. Rouvre sa proposition ou abandonne-la avant de recommencer.",
+        "Une adaptation existe déjà pour cette image. Retrouve-la dans Tâches IA.",
       );
     }
     this.starting.add(key);
@@ -317,6 +361,7 @@ export class BackgroundCorrections {
       throw new Error("Demande de correction invalide.");
     const request = {
       ...(input as BackgroundCorrectionRequest),
+      startupTarget: readStartupTarget((input as BackgroundCorrectionRequest).startupTarget),
       context: imageTaskContext((input as BackgroundCorrectionRequest).context),
       aiProvider: normalizeAiProvider((input as BackgroundCorrectionRequest).aiProvider),
       codexModel: normalizeCodexModel(
@@ -339,24 +384,29 @@ export class BackgroundCorrections {
     const canonicalRoot = await fs.realpath(libraryRoot),
       sourcePath = await resolveAsset(canonicalRoot, request.ref);
     const extension = path.extname(sourcePath).toLowerCase();
-    if (![".png", ".jpg", ".jpeg"].includes(extension))
-      throw new Error(
-        "La correction du décor prend en charge les images PNG et JPG.",
-      );
-    const source = await readImage(sourcePath),
-      sourceSize = this.deps.inspect(source);
+    const startup = !!request.startupTarget;
+    if (startup ? !isImage(sourcePath) : ![".png", ".jpg", ".jpeg"].includes(extension))
+      throw new Error(startup ? "Choisis une image PNG, JPG ou WebP." : "La correction du décor prend en charge les images PNG et JPG.");
+    const source = await readImage(sourcePath);
+    const wholeImage = startup
+      ? await sharp(source, { limitInputPixels: 64 * 1024 * 1024 })
+        .autoOrient().png().toBuffer({ resolveWithObject: true })
+        .catch(() => { throw new Error("L’illustration est illisible ou trop grande."); })
+      : undefined;
+    const { width, height } = wholeImage?.info ?? this.deps.inspect(source);
+    const sourceSize = { width, height };
     if (
       !sourceSize.width ||
       !sourceSize.height ||
       sourceSize.width * sourceSize.height > 64 * 1024 * 1024
     )
       throw new Error("Le décor ne peut pas être décodé.");
-    if (request.mode === "extend" && !isSixteenNine(sourceSize))
+    if (!startup && request.mode === "extend" && !isSixteenNine(sourceSize))
       throw new Error(
         "Ce décor est déjà large. Choisis « Refaire les côtés » pour sélectionner son centre 16:9.",
       );
     const original =
-      request.mode === "rebuild" && request.useOriginal
+      !startup && request.mode === "rebuild" && request.useOriginal
         ? await this.original(canonicalRoot, request.ref)
         : undefined;
     if (request.useOriginal && !original)
@@ -365,8 +415,11 @@ export class BackgroundCorrections {
       );
     const retainedSize = original?.size ?? sourceSize,
       retained = original?.bytes ?? source;
-    const rect = coreRect(retainedSize, original ? 0.5 : request.cropPosition);
-    const core = this.deps.crop(retained, rect);
+    const rect = wholeImage
+      ? { width: sourceSize.width, height: sourceSize.height, x: 0, y: 0 }
+      : coreRect(retainedSize, original ? 0.5 : request.cropPosition);
+    const core = wholeImage?.data ?? this.deps.crop(retained, rect);
+    const canvas = this.deps.canvas(core, startup);
     const id = randomUUID(),
       folder = path.join(this.deps.jobsRoot, id),
       originalPath = path.join(folder, "source" + extension),
@@ -376,7 +429,7 @@ export class BackgroundCorrections {
     await fs.mkdir(folder, { recursive: true });
     await fs.writeFile(originalPath, source, { flag: "wx" });
     await fs.writeFile(corePath, core);
-    await fs.writeFile(canvasPath, this.deps.canvas(core));
+    await fs.writeFile(canvasPath, canvas);
     const record: Record = {
       request,
       libraryRoot: canonicalRoot,
@@ -461,15 +514,11 @@ export class BackgroundCorrections {
           "Codex n’a pas respecté les proportions 20:9. Relance une proposition.",
         );
       record.job.message = "Préparation du panorama généré…";
-      const png = this.deps.finalize(bytes, request.outputWidth);
+      const png = this.deps.finalize(bytes, request.outputWidth, !!request.startupTarget);
       const outputSize = this.deps.inspect(png);
-      const expected =
-        request.outputWidth === "native"
-          ? size
-          : {
-              width: request.outputWidth,
-              height: (request.outputWidth * 9) / 20,
-            };
+      const expected = request.outputWidth !== "native"
+        ? { width: request.outputWidth, height: request.outputWidth * 9 / 20 }
+        : request.startupTarget ? exactPanoramaSize(size) : size;
       if (
         outputSize.width !== expected.width ||
         outputSize.height !== expected.height
@@ -481,7 +530,9 @@ export class BackgroundCorrections {
       if (record.abort.signal.aborted) return;
       Object.assign(record.job, {
         status: "ready",
-        message: "Proposition 20:9 prête. Teste les raccords dans le plan.",
+        message: request.startupTarget
+          ? "Proposition 20:9 prête. Compare-la à l’illustration d’origine."
+          : "Proposition 20:9 prête. Teste les raccords dans le plan.",
         candidateUrl: `lunaria-correction://image/${record.job.id}/corrected`,
         ...outputSize,
       });
@@ -501,7 +552,7 @@ export class BackgroundCorrections {
     record.abort.abort();
     Object.assign(record.job, {
       status: "cancelled",
-      message: "Proposition abandonnée. Le décor original est conservé.",
+      message: "Proposition abandonnée. L’image d’origine est conservée.",
     });
     void this.store.save(record);
     return this.get(id);
@@ -527,9 +578,11 @@ export class BackgroundCorrections {
             : record.candidatePath,
       ),
       mime:
-        kind === "source" && path.extname(record.originalPath) !== ".png"
-          ? "image/jpeg"
-          : "image/png",
+        kind === "source" && path.extname(record.originalPath) === ".webp"
+          ? "image/webp"
+          : kind === "source" && path.extname(record.originalPath) !== ".png"
+            ? "image/jpeg"
+            : "image/png",
     };
   }
   async apply(
@@ -555,8 +608,30 @@ export class BackgroundCorrections {
         hash(await readImage(target)) !== record.sourceHash
       )
         throw new Error(
-          "Le décor original a été modifié depuis la génération. Relance la correction pour préserver cette version.",
+          "L’image d’origine a été modifiée depuis la génération. Relance l’adaptation.",
         );
+      if (record.request.startupTarget) {
+        const ref = startupVariantRef(record.job.id);
+        const destination = path.join(record.libraryRoot, ref.slice(10));
+        const folder = path.dirname(destination);
+        await fs.mkdir(folder, { recursive: true });
+        if (!isWithin(record.libraryRoot, await fs.realpath(folder)))
+          throw new Error("Le dossier des variantes sort de la bibliothèque.");
+        try {
+          await fs.copyFile(record.candidatePath, destination, constants.COPYFILE_EXCL);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+          const existing = await resolveAsset(record.libraryRoot, ref);
+          if (hash(await readImage(existing)) !== hash(await readImage(record.candidatePath))) throw error;
+        }
+        Object.assign(record.job, {
+          status: "applied",
+          message: "Variante 20:9 disponible dans la bibliothèque.",
+          variantRef: ref,
+        });
+        await this.store.save(record);
+        return this.get(id);
+      }
       const backupRoot = path.join(record.libraryRoot, ".lunaria-backups");
       await fs.mkdir(backupRoot, { recursive: true });
       if (!isWithin(record.libraryRoot, await fs.realpath(backupRoot)))
@@ -633,7 +708,7 @@ export class BackgroundCorrections {
       await this.store.save(record);
       return this.get(id);
     } catch (error) {
-      if (!record.job.backupPath) record.job.status = "ready";
+      if (!record.job.backupPath && !record.job.variantRef) record.job.status = "ready";
       await this.store.save(record);
       throw error;
     } finally {

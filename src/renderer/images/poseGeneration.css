@@ -1,6 +1,29 @@
 .studio-dialog.wide:has(>.pose-generation) { width: min(920px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; overflow: hidden; }
 .studio-dialog[open]:has(>.pose-generation) { display: flex; flex-direction: column; }
 .studio-dialog:has(>.pose-generation)>header { flex: 0 0 auto; margin: 0; padding: 20px 24px; border-bottom: 1px solid #40533f; }
+.pose-window-bar:has(> .pose-window-tab) {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+  padding: 6px 12px;
+  overflow-x: auto;
+  border-top: 1px solid #40533f;
+  background: #172019;
+}
+.pose-window-tab {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  max-width: min(290px, 85vw);
+  padding-right: 3px;
+  border: 1px solid #506748;
+  border-radius: 7px;
+  background: #252f28;
+}
+.pose-window-tab .pose-window-restore { min-width: 0; padding: 7px 10px; border: 0; background: transparent; }
+.pose-window-restore svg, .pose-window-tab .icon-button { flex-shrink: 0; }
+.pose-window-restore span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pose-window-tab button:focus-visible { outline: 2px solid #c6d7ac; outline-offset: -2px; }
 .pose-generation { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px; scrollbar-gutter: stable; }
 .pose-generation p, .pose-task-actions p { margin: 0; line-height: 1.5; }
 .pose-generation fieldset { display: flex; flex-direction: column; gap: 12px; border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -9,6 +32,13 @@
 .pose-generation .lp-image-current .lp-image-preview { max-height: 130px; width: 130px; }
 .pose-generation .lp-image-current { display: flex; align-items: center; gap: 14px; overflow-wrap: anywhere; }
 .pose-help { font-size: 12px; color: #b5c7ad; }
+.pose-master-reference { overflow-wrap: anywhere; }
+.pose-ref-switch { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.pose-ref-switch .link-button { font-size: 12px; padding: 0; text-align: left; }
+.pose-plan-context, .pose-plan-result { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.pose-generation .pose-plan-option { flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
+.pose-plan-preview { display: block; width: min(320px, 100%); aspect-ratio: 16 / 9; object-fit: contain; border: 1px solid #506748; border-radius: 8px; }
+.pose-plan-result { margin: 0; font-size: 13px; }
 .pose-model { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
 .pose-model label { flex: 1; min-width: 180px; }
 .pose-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
@@ -20,4 +50,7 @@
 .pose-task-previews .pose-preview>img { background: transparent; }
 .pose-preview span { padding: 20px; background: #15241ce6; text-align: center; line-height: 1.5; }
 .pose-task-actions { display: flex; flex-direction: column; gap: 12px; }
+.pose-revision-form { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.pose-revision-form label { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.pose-revision-form textarea { width: 100%; min-height: 64px; resize: vertical; }
 @media (max-width: 680px) { .pose-preview { height: 190px; } .pose-comparison { gap: 10px; } }

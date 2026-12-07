@@ -1,6 +1,6 @@
 /** Pure cinematic animation-to-movement synchronization shared by Studio and mirrored by CinematicPresentation.gd. */
 import { STAGE, type Actor } from '../model.js';
-import { entryEnd, sampleMovementPath } from '../motion.js';
+import { entryEnd, sampleMovementPath, travelSampleTime } from '../motion.js';
 import type { GameProject } from '../game/types.js';
 import { IDENTITY, type ActorAnimation, type AnimationDefinition, type SpeciesVisual } from './types.js';
 import { animationOwnerId, isCinematicAnimation } from './ownership.js';
@@ -29,9 +29,7 @@ export function movementTimingAt(actor: Actor, elapsed: number): MovementTiming 
     return { hasMovement: false, traveling: false, traveledPx: 0, travelElapsed: 0, directionX: 0 };
   }
   const time = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
-  const exit = actor.exit;
-  const effectiveTime = exit && exit.preset !== 'none' && time >= exit.start ? exit.start : time;
-  const local = effectiveTime - entryEnd(actor) - m.delay;
+  const local = travelSampleTime(actor, time) - entryEnd(actor) - m.delay;
   if (local <= 0 || Math.hypot(m.dx * STAGE.width, m.dy * STAGE.height) < 1e-3) {
     return { hasMovement: true, traveling: false, traveledPx: 0, travelElapsed: 0, directionX: 0 };
   }

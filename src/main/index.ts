@@ -5,20 +5,37 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { atomicJson, readJson, readJsonSource, resolveAsset, isWithin } from './files.js';
 import { scanLibrary, libraryKey, IMAGE_EXTENSIONS, AUDIO_EXTENSIONS } from './library.js';
+import { BACKGROUND_EXTENSIONS } from '../shared/assets.js';
+import { MAX_GIF_BYTES, readGifTiming } from '../shared/gif.js';
 import { GameDocuments } from './gameDocuments.js';
 import { createCampaignBackup, campaignBackupLibrary } from './campaignBackup.js';
-import { planCampaign, publishCampaign } from './campaignPublisher.js';
-import { discoverGodot, installedGodotExecutables, launchGodotLevel, prepareLevelPreview, importPreview, loadGamePreviewSettings, saveGamePreviewSettings, validGameRoot, validGodotExecutable, type GamePreviewSettings } from './gamePreview.js';
+import { applyCampaignPlan, planCampaign, publishCampaign, type CampaignPlan } from './campaignPublisher.js';
+import { inspectRecoverableAssets, restoreAssetsFromGame } from './libraryRecovery.js';
+import { discoverGodot, installedGodotExecutables, launchGodotLevel, prepareLevelPreview, importPreview, loadGamePreviewSettings, saveGamePreviewSettings, validGameRoot, resolveSelectedGameRoot, validGodotExecutable, type GamePreviewSettings } from './gamePreview.js';
 import { runGameBuild, simulateGameBuild, type GameBuildTarget } from './gameBuild.js';
+import {
+  PLAY_CONSOLE_URL,
+  playStorePaths,
+  preparePlayStoreReleaseState,
+  readAndroidPresetVersion,
+  resolveSafePlayStoreArtifact,
+  runPlayStoreBuild,
+  simulatePlayStoreBuild,
+  validatePlayStoreVersionCode,
+  validatePlayStoreVersionName,
+} from './playStoreRelease.js';
 import { firstWebLevel, publishFirstWebLevel, validWebsite } from './webPublication.js';
 import { runAndroidDeployment, type AdbCommand } from './androidDeployment.js';
 import { parseGameProject, parseGameDraft } from '../shared/game/validation.js';
+import { setContentArchived } from '../shared/game/contentArchives.js';
 import { ensureCampaign, moveCampaignStep } from '../shared/game/campaign.js';
 import { type GameFile } from '../shared/game/types.js';
 import { type LibrarySnapshot } from '../shared/model.js';
 import { isSafeAssetRef } from '../shared/schema.js';
 import { JpgExports } from './jpgExport.js';
 import { BackgroundCorrections } from './backgroundCorrections.js';
+import { createStartupCrop } from './startupCrop.js';
+import { GifAdaptations } from './gifAdaptations.js';
 import { ImageTaskQueue } from './imageJobs.js';
 import { imageTaskFinished } from '../shared/imageTasks.js';
 import { TerrainGenerations, createTerrainGenerator } from './terrainGenerations.js';
@@ -26,7 +43,7 @@ import { PoseGenerations, createPoseGenerator } from './poseGenerations.js';
 import { AnimationGenerations, createAnimationGenerator } from './animationGenerations.js';
 import { ensureTransparentBackground, stabilizeSpritesheet } from './animationSheets.js';
 import { validatePosePixels } from './poseImages.js';
-import { codexImagesRoot, createBackgroundGenerator } from './codexImageCorrection.js';
+import { codexImagesRoot, createBackgroundGenerator, type ImageGenerator } from './codexImageCorrection.js';
 import { listCodexModels } from './codexModels.js';
 import { findCodexExecutable } from './codexExecutable.js';
 import { findAgyExecutable } from './agyExecutable.js';
@@ -56,10 +73,28 @@ let window: BrowserWindow | null = null;
 let root = '', snapshot: LibrarySnapshot | null = null, dirty = false;
 let watcher: FSWatcher | null = null, changeTimer: NodeJS.Timeout | undefined;
 let generation = 0, scanRevision = 0, allowClose = false, activeOperations = 0, rendererAlive = true;
-let nativeBuildRunning=false;
-async function withNativeBuild<T>(operation:()=>Promise<T>):Promise<T>{
- if(nativeBuildRunning)throw Error('Une compilation ou un déploiement est déjà en cours.');
- nativeBuildRunning=true;try{return await operation();}finally{nativeBuildRunning=false;}
+let deliveryRunning=false;
+async function withDeliveryOperation<T>(operation:()=>Promise<T>):Promise<T>{
+ if(deliveryRunning)throw Error('Une publication, compilation ou déploiement est déjà en cours.');
+ deliveryRunning=true;try{return await operation();}finally{deliveryRunning=false;}
+}
+interface PendingPublishPlan {
+ plan:CampaignPlan;
+ projectJson:string;
+ libraryRoot:string;
+ gameRoot:string;
+ createdAt:number;
+}
+const MAX_PENDING_PUBLISH_PLANS=8;
+const pendingPublishPlans=new Map<string,PendingPublishPlan>();
+function storePendingPublishPlan(entry:PendingPublishPlan):string{
+ const id=globalThis.crypto.randomUUID();
+ if(pendingPublishPlans.size>=MAX_PENDING_PUBLISH_PLANS){
+  const oldest=pendingPublishPlans.keys().next().value;
+  if(oldest!==undefined)pendingPublishPlans.delete(oldest);
+ }
+ pendingPublishPlans.set(id,entry);
+ return id;
 }
 let gameDocuments: GameDocuments;
 const thumbnailCache = new Map<string, Buffer>();
@@ -91,10 +126,7 @@ const generateAnimation = createAnimationGenerator(
   ({ pixels, width, height }) => nativeImage.createFromBitmap(pixels, { width, height }).toPNG(),
   getGeminiApiKey,
 );
-const backgroundCorrections = new BackgroundCorrections({
-  queue: imageTaskQueue,
-  jobsRoot: dataFile('background-corrections'), generatedRoot: codexImagesRoot(),
-  generate: async task => {
+const generateBackgroundWithFixture: ImageGenerator = async task => {
     // An opt-in fixture can only read inside the isolated E2E profile.
     const fixture = e2e ? process.env.LUNARIA_E2E_IMAGE_RESULT : undefined;
     if (!fixture) return generateBackground(task);
@@ -111,7 +143,12 @@ const backgroundCorrections = new BackgroundCorrections({
     if (task.signal.aborted) throw new Error('Correction annulée.');
     const result = path.join(task.folder, 'fixture-result.png');
     await fs.copyFile(real, result); return result;
-  },
+};
+const gifAdaptations = new GifAdaptations(imageTaskQueue, dataFile('gif-adaptations'), codexImagesRoot(), generateBackgroundWithFixture);
+const backgroundCorrections = new BackgroundCorrections({
+  queue: imageTaskQueue,
+  jobsRoot: dataFile('background-corrections'), generatedRoot: codexImagesRoot(),
+  generate: generateBackgroundWithFixture,
   inspect: bytes => nativeImage.createFromBuffer(bytes).getSize(),
   crop: cropPanoramaCore, canvas: panoramaCanvas, finalize: finalizePanorama,
   encode: (bytes, extension) => {
@@ -239,7 +276,7 @@ async function selectRoot(next: string): Promise<LibrarySnapshot> {
   await atomicJson(dataFile('settings.json'), { libraryRoot: canonical });
   if (request !== generation) throw new Error('Sélection de bibliothèque remplacée par une autre.');
   watcher?.close(); watcher = null; clearTimeout(changeTimer); scanRevision++;
-  root = canonical; snapshot = result; thumbnailCache.clear();
+  root = canonical; snapshot = result; thumbnailCache.clear(); pendingPublishPlans.clear();
   try {
     watcher = watch(root, { recursive: true }, () => {
       clearTimeout(changeTimer);
@@ -255,18 +292,27 @@ async function selectRoot(next: string): Promise<LibrarySnapshot> {
 }
 async function previewSettings():Promise<GamePreviewSettings>{return loadGamePreviewSettings(dataFile('game-preview.json'));}
 async function rememberPreview(patch:GamePreviewSettings):Promise<GamePreviewSettings>{const value={...await previewSettings(),...patch};await saveGamePreviewSettings(dataFile('game-preview.json'),value);return value;}
+async function resolveConfiguredGameRoot():Promise<string|null>{
+ const settings=await previewSettings();
+ const configured=await validGameRoot(settings.gameRoot);if(configured)return configured;
+ if(!e2e&&!app.isPackaged)return validGameRoot(path.resolve(appRoot(),'..','Lunaria','game'));
+ return null;
+}
 async function choosePreviewGameRoot(settings:GamePreviewSettings):Promise<string|null>{
  const configured=await validGameRoot(settings.gameRoot);if(configured)return configured;
  if(!e2e&&!app.isPackaged){const sibling=await validGameRoot(path.resolve(appRoot(),'..','Lunaria','game'));if(sibling){await rememberPreview({gameRoot:sibling});return sibling;}}
- const result=await dialog.showOpenDialog(window!,{title:'Choisir le dossier game du projet Godot Lunaria',properties:['openDirectory']});
+ const result=await dialog.showOpenDialog(window!,{title:'Choisir le dossier game de Lunaria (contenant project.godot)',properties:['openDirectory']});
  if(result.canceled||!result.filePaths[0])return null;
- const selected=await validGameRoot(result.filePaths[0]);if(!selected)throw Error('Choisis le dossier game de Lunaria contenant project.godot.');
+ const selected=await resolveSelectedGameRoot(result.filePaths[0]);if(!selected)throw Error('Choisis le dossier game de Lunaria contenant project.godot (ou le dossier Lunaria parent).');
  await rememberPreview({gameRoot:selected});return selected;
 }
-async function chooseGodot(settings:GamePreviewSettings):Promise<string|null>{
+async function detectGodotExecutable(settings:GamePreviewSettings):Promise<string|null>{
  const programFiles=process.env.ProgramFiles??'C:\\Program Files';
  const installed=process.platform==='win32'?await installedGodotExecutables(path.join(programFiles,'Godot')):[];
- const automatic=await discoverGodot([settings.godotPath,process.env.GODOT_BIN,...installed]);
+ return discoverGodot([settings.godotPath,process.env.GODOT_BIN,...installed]);
+}
+async function chooseGodot(settings:GamePreviewSettings):Promise<string|null>{
+ const automatic=await detectGodotExecutable(settings);
  if(automatic){if(automatic!==settings.godotPath)await rememberPreview({godotPath:automatic});return automatic;}
  const result=await dialog.showOpenDialog(window!,{title:'Choisir Godot pour lancer ou construire le jeu',properties:['openFile'],filters:process.platform==='win32'?[{name:'Godot',extensions:['exe']}]:undefined});
  if(result.canceled||!result.filePaths[0])return null;
@@ -275,7 +321,9 @@ async function chooseGodot(settings:GamePreviewSettings):Promise<string|null>{
 }
 function previewProject(value:unknown,levelId:string){
  const project=parseGameProject(value),level=project.levels.find(item=>item.id===levelId);if(!level)throw Error('Le niveau sélectionné n’existe plus.');
- const preview=structuredClone(project),campaign=ensureCampaign(preview);
+ const preview=structuredClone(project);
+ setContentArchived(preview,'levels',levelId,false);
+ const campaign=ensureCampaign(preview);
  // Only the selected draft level crosses the boundary in this disposable preview.
  const end=campaign.steps.findIndex(step=>step.kind==='end'),index=campaign.steps.findIndex(step=>step.kind==='level'&&step.levelId===levelId);
  if(index<0)campaign.steps.splice(end<0?campaign.steps.length:end,0,{id:'studio_preview_'+globalThis.crypto.randomUUID().replaceAll('-','').slice(0,12),kind:'level',levelId});
@@ -321,20 +369,116 @@ function setupIpc() {
   });
   handle('game:clear-recovery',()=>gameDocuments.clearRecovery());
   handle('campaign:check',async value=>(await planCampaign(value,root)).check);
-  handle('game:publish',async value=>{
-    const project=parseGameProject(value),libraryRoot=root;
-    const result=await dialog.showOpenDialog(window!,{title:'Choisir le dossier du jeu V1.10 contenant project.godot',properties:['openDirectory']});
+  handle('game:inspect-missing-assets',async refs=>{
+    if(!root||isWithin(appRoot(),root)||!Array.isArray(refs))return {recoverable:[]};
+    const gameRoot=await resolveConfiguredGameRoot();
+    return inspectRecoverableAssets(refs,root,gameRoot);
+  });
+  handle('game:restore-missing-assets',async refs=>{
+    if(!root||isWithin(appRoot(),root))throw Error('Choisis une bibliothèque de production avant de restaurer des ressources.');
+    if(!Array.isArray(refs))throw Error('Liste de ressources invalide.');
+    const gameRoot=await resolveConfiguredGameRoot();
+    if(!gameRoot)throw Error('Aucun projet Godot Lunaria configuré pour restaurer les ressources.');
+    const result=await restoreAssetsFromGame(refs,root,gameRoot);
+    const updated=result.restored.length?await refresh(true):snapshot;
+    return {...result,library:updated};
+  });
+  handle('game:publish-choose-root',async()=>{
+    const settings=await previewSettings();
+    const current=await resolveConfiguredGameRoot();
+    const result=await dialog.showOpenDialog(window!,{
+      title:'Choisir le dossier game de Lunaria (contenant project.godot)',
+      defaultPath:current??settings.gameRoot??undefined,
+      properties:['openDirectory'],
+    });
     if(result.canceled||!result.filePaths[0])return null;
-    const gameRoot=await validGameRoot(result.filePaths[0]);
-    if(!gameRoot)throw Error('Choisis le projet Godot fourni avec Lunaria Studio V1.10.');
-    const check=(await planCampaign(project,libraryRoot,gameRoot)).check;
-    const answer=await dialog.showMessageBox(window!,{type:'warning',title:'Publier la campagne',message:`Publier ${check.steps} étapes : ${check.levels} niveaux et ${check.films} films ?`,detail:`${check.assets} ressources uniques seront réutilisées ou copiées dans la bibliothèque commune du jeu. Les images existantes différentes ne seront jamais écrasées. Le contenu actif est remplacé en dernier, avec une copie .bak. Ferme le jeu puis relance-le. ${check.warnings.join(' ')} La progression est conservée lors des mises à jour. Un combat suspendu devenu incompatible devra être recommencé.`,buttons:['Annuler','Publier'],defaultId:0,cancelId:0});
-    if(answer.response!==1)return null;
-    const published=await publishCampaign(project,gameRoot,libraryRoot);
+    const selected=await resolveSelectedGameRoot(result.filePaths[0]);
+    if(!selected)throw Error('Choisis le dossier game de Lunaria contenant project.godot (ou le dossier Lunaria parent).');
+    await rememberPreview({gameRoot:selected});
+    return selected;
+  });
+  handle('game:publish-prepare',async(value,requestedGameRoot)=>{
+    const project=parseGameProject(value),libraryRoot=root;
+    const settings=await previewSettings();
+    let gameRoot:string|null=null;
+    if(typeof requestedGameRoot==='string'&&requestedGameRoot.trim()){
+      gameRoot=await resolveSelectedGameRoot(requestedGameRoot);
+      if(!gameRoot)throw Error('Choisis le dossier game de Lunaria contenant project.godot (ou le dossier Lunaria parent).');
+      await rememberPreview({gameRoot});
+    }else{
+      gameRoot=await choosePreviewGameRoot(settings);
+      if(!gameRoot)return null;
+    }
+    const plan=await planCampaign(project,libraryRoot,gameRoot);
+    const godotAvailable=Boolean(await detectGodotExecutable(settings));
+    const planId=storePendingPublishPlan({
+      plan,
+      projectJson:JSON.stringify(project),
+      libraryRoot,
+      gameRoot,
+      createdAt:Date.now(),
+    });
+    return {
+      planId,
+      gameRoot,
+      ...plan.check,
+      diff:plan.diff,
+      upToDate:plan.upToDate,
+      godotAvailable,
+    };
+  });
+  handle('game:publish-execute',(value,rawOptions)=>withDeliveryOperation(async()=>{
+    if(!rawOptions||typeof rawOptions!=='object')throw Error('Options de publication invalides.');
+    const options=rawOptions as {planId?:unknown;requestId?:unknown;pruneOrphans?:unknown;importGodot?:unknown};
+    if(typeof options.planId!=='string'||!options.planId)throw Error('Plan de publication invalide.');
+    if(typeof options.requestId!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(options.requestId))throw Error('Requête de publication invalide.');
+    const requestId=options.requestId;
+    const pruneOrphans=options.pruneOrphans!==false;
+    const importGodot=options.importGodot===true;
+    const project=parseGameProject(value),libraryRoot=root;
+    const emit=(event:import('../shared/game/types.js').CampaignPublishProgress)=>window?.webContents.send('game:publish-progress',{...event,requestId});
+
+    const cached=pendingPublishPlans.get(options.planId);
+    pendingPublishPlans.delete(options.planId);
+    let plan:CampaignPlan;
+    let gameRoot:string;
+    if(cached&&cached.libraryRoot===libraryRoot&&cached.projectJson===JSON.stringify(project)){
+      plan=cached.plan;
+      gameRoot=cached.gameRoot;
+    }else{
+      const resolved=await resolveConfiguredGameRoot();
+      if(!resolved)throw Error('Le dossier Godot cible n’est plus disponible. Relance la publication.');
+      gameRoot=resolved;
+      emit({phase:'plan',message:'Vérification du projet et des ressources…'});
+      plan=await planCampaign(project,libraryRoot,gameRoot);
+    }
+
+    const published=await applyCampaignPlan(plan,gameRoot,{pruneOrphans,onProgress:emit});
+    await rememberPreview({gameRoot});
+    if(importGodot){
+      emit({phase:'import',message:'Import des médias dans Godot…'});
+      if(e2e){
+        published.importedGodot=true;
+      }else{
+        const executable=await chooseGodot(await previewSettings());
+        if(executable){
+          await importPreview(executable,gameRoot);
+          published.importedGodot=true;
+        }
+      }
+    }
+    return published;
+  }));
+  handle('game:publish',value=>withDeliveryOperation(async()=>{
+    const project=parseGameProject(value),libraryRoot=root;
+    const gameRoot=await choosePreviewGameRoot(await previewSettings());
+    if(!gameRoot)return null;
+    const plan=await planCampaign(project,libraryRoot,gameRoot);
+    const published=await applyCampaignPlan(plan,gameRoot);
     await rememberPreview({gameRoot});
     return published;
-  });
-  handle('game:publish-web', value => withNativeBuild(async () => {
+  }));
+  handle('game:publish-web', value => withDeliveryOperation(async () => {
     firstWebLevel(value);
     const gameRoot = await choosePreviewGameRoot(await previewSettings());
     if (!gameRoot) return null;
@@ -391,7 +535,7 @@ function setupIpc() {
       return{path:staged.path,levelId:level.id,title:level.title,gameRoot:staged.gameRoot,executable,simulated:e2e};
     }catch(error){await staged.dispose();throw error;}
   });
-  handle('game:build',async(value,rawTarget)=>withNativeBuild(async()=>{
+  handle('game:build',async(value,rawTarget)=>withDeliveryOperation(async()=>{
     if(rawTarget!=='windows'&&rawTarget!=='android')throw Error('Cible de build invalide.');
     const target:GameBuildTarget=rawTarget,project=parseGameProject(value),settings=await previewSettings();
     const gameRoot=await choosePreviewGameRoot(settings);if(!gameRoot)return null;
@@ -399,7 +543,81 @@ function setupIpc() {
     await publishCampaign(project,gameRoot,root);
     return e2e?simulateGameBuild(gameRoot,target):runGameBuild(gameRoot,executable,target);
   }));
-  handle('game:deploy-android',async(value,requestId)=>withNativeBuild(async()=>{
+  handle('game:play-store-prepare',async value=>{
+    const project=parseGameProject(value),libraryRoot=root,settings=await previewSettings();
+    const gameRoot=await choosePreviewGameRoot(settings);if(!gameRoot)return null;
+    const executable=await detectGodotExecutable(settings);
+    const {plan,preparation}=await preparePlayStoreReleaseState(project,gameRoot,libraryRoot,executable,{simulated:e2e});
+    const planId=storePendingPublishPlan({
+      plan,
+      projectJson:JSON.stringify(project),
+      libraryRoot,
+      gameRoot:preparation.gameRoot,
+      createdAt:Date.now(),
+    });
+    return {planId,...preparation};
+  });
+  handle('game:play-store-build',(value,rawRequest)=>withDeliveryOperation(async()=>{
+    if(!rawRequest||typeof rawRequest!=='object')throw Error('Requête Google Play invalide.');
+    const req=rawRequest as {
+      planId?:unknown;requestId?:unknown;versionCode?:unknown;versionName?:unknown;
+      releaseNotes?:unknown;updatePresetVersion?:unknown;pruneOrphans?:unknown;
+    };
+    if(typeof req.planId!=='string'||!req.planId)throw Error('Plan de publication invalide.');
+    if(typeof req.requestId!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(req.requestId))throw Error('Identifiant de requête invalide.');
+    const versionCode=validatePlayStoreVersionCode(req.versionCode);
+    const versionName=validatePlayStoreVersionName(req.versionName);
+    const releaseNotes=typeof req.releaseNotes==='string'?req.releaseNotes.slice(0,500):'';
+    const updatePresetVersion=req.updatePresetVersion!==false;
+    const pruneOrphans=req.pruneOrphans!==false;
+    const requestId=req.requestId;
+    const project=parseGameProject(value),libraryRoot=root;
+    const emit=(event:import('../shared/game/types.js').PlayStoreReleaseProgress)=>window?.webContents.send('game:play-store-progress',{...event,requestId});
+
+    const cached=pendingPublishPlans.get(req.planId);
+    pendingPublishPlans.delete(req.planId);
+    let plan:CampaignPlan;
+    let gameRoot:string;
+    if(cached&&cached.libraryRoot===libraryRoot&&cached.projectJson===JSON.stringify(project)){
+      plan=cached.plan;
+      gameRoot=cached.gameRoot;
+    }else{
+      const resolved=await choosePreviewGameRoot(await previewSettings());
+      if(!resolved)throw Error('Dossier Godot Lunaria introuvable.');
+      gameRoot=resolved;
+      emit({phase:'publish',message:'Vérification de la campagne et des ressources…'});
+      plan=await planCampaign(project,libraryRoot,gameRoot);
+    }
+
+    const executable=e2e?'simulated-godot':await chooseGodot(await previewSettings());
+    if(!executable)throw Error('Exécutable Godot introuvable.');
+
+    emit({phase:'publish',message:'Synchronisation de la campagne et des médias dans le jeu…'});
+    const published=await applyCampaignPlan(plan,gameRoot,{pruneOrphans});
+    await rememberPreview({gameRoot});
+
+    const {packageName}=await readAndroidPresetVersion(playStorePaths(gameRoot).presetsPath);
+    return e2e
+      ? simulatePlayStoreBuild({
+          gameRoot,versionCode,versionName,packageName,releaseNotes,
+          levels:published.levels,films:published.films,steps:published.steps,
+          updatePresetVersion,onProgress:emit,
+        })
+      : runPlayStoreBuild({
+          gameRoot,godotExecutable:executable,versionCode,versionName,packageName,
+          releaseNotes,updatePresetVersion,onProgress:emit,
+        });
+  }));
+  handle('game:play-store-reveal',async filePath=>{
+    const gameRoot=await resolveConfiguredGameRoot();
+    if(!gameRoot)throw Error('Aucun projet Godot Lunaria configuré.');
+    const safeFile=await resolveSafePlayStoreArtifact(gameRoot,filePath);
+    if(!e2e)shell.showItemInFolder(safeFile);
+  });
+  handle('game:play-store-console',async()=>{
+    if(!e2e)await shell.openExternal(PLAY_CONSOLE_URL);
+  });
+  handle('game:deploy-android',async(value,requestId)=>withDeliveryOperation(async()=>{
     if(typeof requestId!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(requestId))throw Error('Requête de déploiement invalide.');
     const project=parseGameProject(value),gameRoot=await choosePreviewGameRoot(await previewSettings());if(!gameRoot)return null;
     const executable=await chooseGodot(await previewSettings());if(!executable)return null;
@@ -477,9 +695,13 @@ function setupIpc() {
     return terrainGenerations.start(root, request);
   });
   handle('terrain-generation:get', id => terrainGenerations.get(id));
-  handle('pose-generation:start', request => {
+  handle('pose-generation:start', (request, scenePreview) => {
     if (!root || isWithin(appRoot(), root)) throw Error('Choisis une bibliothèque de production avant de générer une pose.');
-    return poseGenerations.start(root, request);
+    return poseGenerations.start(root, request, scenePreview);
+  });
+  handle('pose-generation:revise', (id, instructions) => {
+    if (!root || isWithin(appRoot(), root)) throw Error('Choisis une bibliothèque de production avant de corriger une pose.');
+    return poseGenerations.revise(root, id, instructions);
   });
   handle('pose-generation:get', id => poseGenerations.get(id));
   handle('pose-generation:cancel', async id => { const job = poseGenerations.cancel(id); await poseGenerations.flush(); return job; });
@@ -547,15 +769,48 @@ function setupIpc() {
     const job = await backgroundCorrections.apply(root, id); thumbnailCache.clear();
     return { job, library: await refresh(true) };
   });
+  handle('startup-crop:create', async request => {
+    const activeRoot = root;
+    if (!activeRoot) throw new Error('La bibliothèque est déconnectée.');
+    const variant = await createStartupCrop(activeRoot, request);
+    if (root !== activeRoot) throw new Error('La bibliothèque a changé.');
+    await refresh(true);
+    return variant;
+  });
   handle('background-correction:reveal-backup', id => {
     const job = backgroundCorrections.get(id);
     if (job.status !== 'applied' || !job.backupPath) throw new Error('Aucune sauvegarde disponible.');
     shell.showItemInFolder(job.backupPath);
   });
-  handle('library:import-images', async () => {
+  handle('gif-adaptation:start', (ref, libraryRoot) => {
+    if (!root || libraryRoot !== root || isWithin(appRoot(), root)) throw new Error('Choisis la bibliothèque de production de ce GIF.');
+    if (typeof ref !== 'string' || !isSafeAssetRef(ref)) throw new Error('Référence GIF invalide.');
+    return gifAdaptations.start(root, ref);
+  });
+  handle('gif-adaptation:get', id => gifAdaptations.get(id));
+  handle('gif-adaptation:discard', id => gifAdaptations.discard(id));
+  handle('gif-adaptation:apply', async id => {
+    if (!root || isWithin(appRoot(), root)) throw new Error('La bibliothèque est indisponible.');
+    const rootAtStart = root;
+    const ref = await gifAdaptations.apply(rootAtStart, id);
+    if (root !== rootAtStart) throw new Error('La bibliothèque a changé pendant l’adaptation.');
+    const library = await refresh(true);
+    const asset = library?.assets.find(item => item.ref === ref);
+    if (!asset) throw new Error('La version adaptée est introuvable dans la bibliothèque.');
+    return asset;
+  });
+  handle('library:import-images', async includeGif => {
     if (!root || isWithin(appRoot(), root)) throw Error('Choisis une bibliothèque de production avant d’importer des images.');
-    const result = await dialog.showOpenDialog(window!, { title: 'Importer des images dans la bibliothèque Lunaria', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] });
+    const rootAtOpen = root;
+    const gifOnly = includeGif === 'gif';
+    const extensions = gifOnly ? new Set(['.gif']) : includeGif === true ? BACKGROUND_EXTENSIONS : IMAGE_EXTENSIONS;
+    const result = await dialog.showOpenDialog(window!, {
+      title: gifOnly ? 'Choisir un GIF pour le plan' : 'Importer des images dans la bibliothèque Lunaria',
+      properties: gifOnly ? ['openFile'] : ['openFile', 'multiSelections'],
+      filters: [{ name: gifOnly ? 'GIF' : 'Images', extensions: [...extensions].map(ext => ext.slice(1)) }],
+    });
     if (result.canceled || !result.filePaths.length) return null;
+    if (root !== rootAtOpen) throw Error('La bibliothèque a changé pendant l’import.');
     if (result.filePaths.length > 512) throw Error('Sélectionne au maximum 512 images à la fois.');
     const base = await fs.realpath(root), folder = path.join(base, 'studio_imports');
     await fs.mkdir(folder, { recursive: true });
@@ -563,7 +818,11 @@ function setupIpc() {
     const imported: string[] = [];
     for (const selected of result.filePaths) {
       const source = await fs.realpath(selected), stat = await fs.stat(source), ext = path.extname(source).toLowerCase();
-      if (!stat.isFile() || stat.size < 1 || stat.size > 40 * 1024 * 1024 || !IMAGE_EXTENSIONS.has(ext)) throw Error('Image invalide ou supérieure à 40 Mo : ' + path.basename(selected));
+      if (!stat.isFile() || stat.size < 1 || stat.size > MAX_GIF_BYTES || !extensions.has(ext)) throw Error('Image invalide ou supérieure à 40 Mo : ' + path.basename(selected));
+      if (ext === '.gif') {
+        try { readGifTiming(await fs.readFile(source)); }
+        catch { throw Error('GIF illisible ou trop grand : ' + path.basename(selected)); }
+      }
         const existingRef = 'library://' + path.relative(base, source).split(path.sep).join('/');
         if (isWithin(base, source) && isSafeAssetRef(existingRef)) { imported.push(existingRef); continue; }
       const stem = path.basename(source, ext).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 90) || 'image';
@@ -594,7 +853,7 @@ function setupIpc() {
     if (typeof ref !== 'string' || !root) throw new Error('Image de bibliothèque introuvable.');
     const file = await resolveAsset(root, ref);
     const extension = path.extname(file).toLowerCase();
-    const mime = extension === '.png' ? 'image/png' : extension === '.webp' ? 'image/webp' : extension === '.jpg' || extension === '.jpeg' ? 'image/jpeg' : '';
+    const mime = extension === '.gif' ? 'image/gif' : extension === '.png' ? 'image/png' : extension === '.webp' ? 'image/webp' : extension === '.jpg' || extension === '.jpeg' ? 'image/jpeg' : '';
     if (!mime) throw new Error('Format d’image non pris en charge.');
     const stat = await fs.stat(file);
     if (stat.size > 80 * 1024 * 1024) throw new Error('Image trop volumineuse pour l’export.');
@@ -627,7 +886,11 @@ function setupProtocols() {
   protocol.handle('lunaria-correction', async request => {
     try {
       const url = new URL(request.url), parts = url.pathname.split('/').filter(Boolean);
-      if (!['image', 'terrain', 'pose', 'animation'].includes(url.hostname) || parts.length !== 2) return new Response('Introuvable', { status: 404 });
+      if (!['image', 'terrain', 'pose', 'animation', 'gif'].includes(url.hostname) || parts.length !== 2) return new Response('Introuvable', { status: 404 });
+      if (url.hostname === 'gif') {
+        if (parts[1] !== 'candidate') return new Response('Introuvable', { status: 404 });
+        return new Response(new Uint8Array(await gifAdaptations.image(parts[0])), { headers: { 'Content-Type': 'image/gif', 'Cache-Control': 'no-store' } });
+      }
       const result = await (url.hostname === 'animation' ? animationGenerations : url.hostname === 'pose' ? poseGenerations : url.hostname === 'terrain' ? terrainGenerations : backgroundCorrections).image(parts[0], parts[1]);
       return new Response(new Uint8Array(result.bytes), { headers: { 'Content-Type': result.mime, 'Cache-Control': 'no-store' } });
     } catch { return new Response('Introuvable', { status: 404 }); }
@@ -639,24 +902,31 @@ function setupProtocols() {
       if (url.searchParams.has('root') && url.searchParams.get('root') !== libraryKey(activeRoot)) return new Response('Ancienne bibliothèque', { status: 410 });
       const ref = 'library://' + url.pathname.slice(1).split('/').map(decodeURIComponent).join('/');
       const target = await resolveAsset(activeRoot, ref), extension = path.extname(target).toLowerCase();
-      if (!IMAGE_EXTENSIONS.has(extension) && !AUDIO_EXTENSIONS.has(extension)) return new Response('Type interdit', { status: 403 });
-      if (url.searchParams.get('thumb') === '1' && IMAGE_EXTENSIONS.has(extension)) {
+      if (!BACKGROUND_EXTENSIONS.has(extension) && !AUDIO_EXTENSIONS.has(extension)) return new Response('Type interdit', { status: 403 });
+      if (extension === '.gif' && (await fs.stat(target)).size > MAX_GIF_BYTES) return new Response('GIF trop volumineux', { status: 413 });
+      if (url.searchParams.get('thumb') === '1' && BACKGROUND_EXTENSIONS.has(extension)) {
         const stat = await fs.stat(target), key = `${target}:${stat.mtimeMs}:${stat.size}`;
         if (stat.size > 80 * 1024 * 1024) return new Response('Image trop volumineuse', { status: 413 });
         let buffer = thumbnailCache.get(key);
         if (!buffer) {
           // Native thumbnail decoding yields back to the UI instead of decoding every PNG synchronously.
           if (process.platform !== 'win32' && process.platform !== 'darwin') return net.fetch(pathToFileURL(target).toString());
-          const image = await nativeImage.createThumbnailFromPath(target, { width: 360, height: 240 });
-          if (image.isEmpty()) return new Response('Image illisible', { status: 415 });
-          buffer = image.toPNG();
-          if (thumbnailCache.size >= 200) thumbnailCache.delete(thumbnailCache.keys().next().value!);
-          thumbnailCache.set(key, buffer);
+          const image = await nativeImage.createThumbnailFromPath(target, { width: 360, height: 240 }).catch(error => {
+            if (extension !== '.gif') throw error;
+            return null;
+          });
+          if (image && !image.isEmpty()) {
+            buffer = image.toPNG();
+            if (thumbnailCache.size >= 200) thumbnailCache.delete(thumbnailCache.keys().next().value!);
+            thumbnailCache.set(key, buffer);
+          }
         }
-        return new Response(new Uint8Array(buffer), { headers: { 'Content-Type': 'image/png', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-cache' } });
+        if (buffer) return new Response(new Uint8Array(buffer), { headers: { 'Content-Type': 'image/png', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-cache' } });
+        if (extension !== '.gif') return new Response('Image illisible', { status: 415 });
       }
       const response = await net.fetch(pathToFileURL(target).toString(), { headers: request.headers });
       const headers = new Headers(response.headers); headers.set('Access-Control-Allow-Origin', '*'); headers.set('Cache-Control', 'no-cache');
+      if (extension === '.gif') headers.set('Content-Type', 'image/gif');
       return new Response(response.body, { status: response.status, headers });
     } catch { return new Response('Asset introuvable ou illisible', { status: 404 }); }
   });
@@ -695,4 +965,4 @@ else {
     createWindow();
   }).catch(error => { console.error(error); app.quit(); });
 }
-app.on('window-all-closed', () => { watcher?.close(); clearTimeout(changeTimer); void Promise.all([backgroundCorrections.close(), terrainGenerations.close(), poseGenerations.close(), animationGenerations.close()]).finally(() => app.quit()); });
+app.on('window-all-closed', () => { watcher?.close(); clearTimeout(changeTimer); void Promise.all([backgroundCorrections.close(), terrainGenerations.close(), poseGenerations.close(), animationGenerations.close(), gifAdaptations.close()]).finally(() => app.quit()); });

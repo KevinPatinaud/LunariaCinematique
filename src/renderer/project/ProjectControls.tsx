@@ -34,6 +34,7 @@ export function ProjectControls({
     project,
     history,
     dirty,
+    pendingDraft,
     path,
     busy,
     ready,
@@ -43,6 +44,7 @@ export function ProjectControls({
     [filesOpen, setFilesOpen] = useState(false),
     [menuOpen, setMenuOpen] = useState(false);
   const locked = disabled || busy || !ready;
+  const modified = dirty || pendingDraft;
   const undo = history.undoCommands.at(-1),
     redo = history.redoCommands[0];
   useEffect(() => {
@@ -135,11 +137,11 @@ export function ProjectControls({
         role="status"
         title={path || project.title}
       >
-        <span className={dirty ? "pending" : ""}>
-          <i className={`studio-state-dot${dirty ? " pending" : busy ? " busy" : ""}`} aria-hidden="true" />
+        <span className={modified ? "pending" : ""}>
+          <i className={`studio-state-dot${modified ? " pending" : busy ? " busy" : ""}`} aria-hidden="true" />
           {busy
             ? "Opération en cours…"
-            : dirty
+            : modified
               ? "Modifications non enregistrées"
               : path
                 ? "Projet enregistré"
@@ -147,8 +149,10 @@ export function ProjectControls({
         </span>
         <small>
           <span>{path.split(/[\\/]/).pop() || "Projet sans fichier"}</span>
-          {dirty && (
-            <span className="project-draft-status">{recoveryStatus}</span>
+          {modified && (
+            <span className="project-draft-status">
+              {pendingDraft ? "Écran de démarrage à enregistrer" : recoveryStatus}
+            </span>
           )}
         </small>
       </span>

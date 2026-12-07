@@ -42,7 +42,7 @@ test('Sac Plastique: actual art and drawn animations, editable attachment, wave 
   await expect(page.locator('.lp-owned-editor .lp-preview svg image').first()).toHaveAttribute('width','1774');
   await page.locator('.lp-owned-editor .lp-preview').getByLabel('Ancrages',{exact:true}).uncheck();await page.locator('.lp-owned-editor .lp-preview').screenshot({path:info.outputPath('sac-plastique-studio-pose.png')});
   await page.getByRole('button',{name:'Caractéristiques',exact:true}).click();await page.getByRole('button',{name:'Capacités',exact:true}).click();await page.getByText('Ciblage et déclenchement avancés',{exact:true}).click();
-  await expect(page.getByLabel('Mode de frappe')).toHaveValue('attach');await expect(page.getByLabel('Empêcher la cible d’attaquer')).toBeChecked();
+  await expect(page.getByLabel('Mode de frappe')).toHaveValue('attach');await expect(page.getByLabel('Empêcher la cible d’attaquer')).not.toBeChecked();
   await page.getByLabel('Mode de frappe').scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('sac-plastique-studio-attack.png')});
   expect(await fs.readFile(FILE)).toEqual(before);
  }finally{if(app){await app.evaluate(({BrowserWindow})=>{for(const w of BrowserWindow.getAllWindows())w.destroy();}).catch(()=>undefined);await app.close();}await fs.rm(temp,{recursive:true,force:true});}

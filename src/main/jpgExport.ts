@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { decodeJpgDataUrl } from './imageFiles.js';
 
 interface Session { directory: string; count: number; next: number; title: string }
 
@@ -33,10 +34,7 @@ export class JpgExports {
   async write(id: string, index: number, dataUrl: string): Promise<void> {
     const session = this.sessions.get(id);
     if (!session || index !== session.next || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/jpeg;base64,')) throw new Error('Image JPG ou ordre d’export invalide.');
-    const encoded = dataUrl.slice('data:image/jpeg;base64,'.length);
-    if (encoded.length > 20 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new Error('Image JPG invalide ou trop volumineuse.');
-    const bytes = Buffer.from(encoded, 'base64');
-    if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes.at(-2) !== 0xff || bytes.at(-1) !== 0xd9) throw new Error('Fichier JPG invalide.');
+    const bytes = decodeJpgDataUrl(dataUrl);
     await fs.writeFile(path.join(session.directory, jpgFrameName(index, session.count, session.title)), bytes, { flag: 'wx' });
     session.next++;
   }

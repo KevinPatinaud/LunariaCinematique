@@ -44,7 +44,7 @@ test('levels and complete films save and reopen in one JSON',async({},info)=>{
   await page.locator('.studio-modebar').getByRole('button',{name:/^Niveaux/}).click();
   await expect(page.locator('.gd-level-items button')).toHaveCount(1);
   await page.locator('.studio-modebar').getByRole('button',{name:/^Cinématiques/}).click();
-  await expect(page.getByLabel('Cinématique du projet')).toHaveCount(0);
+  await expect(page.getByLabel('Cinématique du projet')).toBeVisible();
   for(const width of [1462,1280,1000]){
    await page.setViewportSize({width,height:800});
    const layout=await page.evaluate(()=>{
@@ -60,7 +60,8 @@ test('levels and complete films save and reopen in one JSON',async({},info)=>{
    expect(layout.saveRight).toBeLessThanOrEqual(layout.viewport+1);
   }
   await page.setViewportSize({width:1462,height:800});
-  await page.getByRole('button',{name:'Nouvelle cinématique'}).click();
+  await page.getByRole('button', { name: 'Cinématique du projet' }).click();
+  await page.getByRole('region', { name: 'Choisir une cinématique' }).getByRole('button', { name: 'Nouvelle cinématique' }).click();
   await expect(page.getByLabel('Cinématique du projet')).toBeVisible();
   expect((await page.getByLabel('Cinématique du projet').boundingBox())!.width).toBeLessThanOrEqual(150);
   await page.getByRole('button',{name:'Enregistrer le projet'}).click();
@@ -74,7 +75,9 @@ test('levels and complete films save and reopen in one JSON',async({},info)=>{
   app=await _electron.launch({args:[ROOT],env:env as Record<string,string>});
   page=await app.firstWindow();await page.waitForURL('app://studio/index.html');
   await expect(page.getByLabel('Titre de la cinématique')).toHaveValue('Film dans le projet');
-  await expect(page.getByLabel('Cinématique du projet').locator('option')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Cinématique du projet' }).click();
+  await expect(page.getByRole('region', { name: 'Choisir une cinématique' }).locator('.film-switcher-title')).toHaveCount(2);
+  await page.keyboard.press('Escape');
   await page.locator('.studio-modebar').getByRole('button',{name:'Campagne',exact:true}).click();
   await expect(page.getByLabel('Titre du projet')).toHaveValue(saved.title);
   await expect(page.locator('.studio-project-state')).toHaveAttribute('title',await fs.realpath(file));

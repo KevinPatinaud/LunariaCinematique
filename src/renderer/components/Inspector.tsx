@@ -42,6 +42,40 @@ interface Props {
   select: (s: Selection) => void; remove: () => void; duplicate: () => void;
   layer: (direction: number) => void; moveBubble: (id: string, direction: number) => void;
 }
+function ExitTransitionFields({ doc, shot, updateShot }: Pick<Props, 'doc' | 'shot' | 'updateShot'>) {
+  const exit = shot.exitTransition;
+  const type = exit?.type ?? 'cut';
+  const hasNext = doc.shots.findIndex(item => item.id === shot.id) < doc.shots.length - 1;
+  const options = [
+    { type: 'cut', label: 'Coupe' },
+    { type: 'fade', label: 'Vers le noir' },
+    { type: 'crossfade', label: 'Fondu enchaîné' },
+  ] as const;
+  return <>
+    <div className="segmented" role="group" aria-label="Transition de sortie">
+      {options.map(option => <button key={option.type}
+        aria-pressed={type === option.type}
+        disabled={option.type === 'crossfade' && !hasNext}
+        title={option.type === 'crossfade' && !hasNext ? 'Ajoute un plan suivant pour utiliser ce fondu.' : undefined}
+        className={type === option.type ? 'active' : ''}
+        onClick={() => {
+          if (type !== option.type) updateShot({ exitTransition: { type: option.type, duration: option.type === 'cut' ? 0 : 0.6 } });
+        }}
+      >{option.label}</button>)}
+    </div>
+    {exit && (type === 'fade' || (type === 'crossfade' && hasNext)) &&
+      <Field label={type === 'crossfade' ? 'Durée du fondu enchaîné' : 'Durée du fondu de sortie'}
+        hint={type === 'crossfade' ? 'Le plan suivant apparaît progressivement à la fin de ce plan.' : 'Le fondu commence après la durée minimale et toutes les répliques. Si le plan attend un clic, ce clic lance le fondu.'}>
+        <div className="unit-input">
+          <NumberInput label={type === 'crossfade' ? 'Durée du fondu enchaîné' : 'Durée du fondu de sortie'}
+            min={0.1} max={3} value={exit.duration}
+            onCommit={duration => updateShot({ exitTransition: { type, duration } }, 'exit-fade-duration')}/>
+          <span>s</span>
+        </div>
+      </Field>}
+  </>;
+}
+
 export function Inspector(p: Props) {
   const scrollArea = React.useRef<HTMLFieldSetElement>(null);
   const pendingAnimationScroll = React.useRef<number | null>(null);
@@ -126,8 +160,7 @@ export function Inspector(p: Props) {
         <div className="segmented"><button className={p.shot.transition.type === 'cut' ? 'active' : ''} onClick={() => p.updateShot({ transition: { type: 'cut', duration: 0 } })}>Coupe</button><button className={p.shot.transition.type === 'fade' ? 'active' : ''} onClick={() => p.updateShot({ transition: { type: 'fade', duration: Math.min(0.6, p.shot.duration) } })}>Depuis le noir</button></div>
         {p.shot.transition.type === 'fade' && <Field label="Durée du fondu"><div className="unit-input"><NumberInput min={0.1} max={Math.min(3, p.shot.duration)} value={p.shot.transition.duration} onCommit={duration => p.updateShot({ transition: { type: 'fade', duration } }, 'fade-duration')}/><span>s</span></div></Field>}
         <div className="section-label"><Icon name="layers" size={15}/> TRANSITION DE SORTIE</div>
-        <div className="segmented"><button className={p.shot.exitTransition?.type !== 'fade' ? 'active' : ''} onClick={() => p.updateShot({ exitTransition: { type: 'cut', duration: 0 } })}>Coupe</button><button className={p.shot.exitTransition?.type === 'fade' ? 'active' : ''} onClick={() => p.updateShot({ exitTransition: { type: 'fade', duration: p.shot.exitTransition?.type === 'fade' ? p.shot.exitTransition.duration : 0.6 } })}>Vers le noir</button></div>
-        {p.shot.exitTransition?.type === 'fade' && <Field label="Durée du fondu de sortie" hint="Le fondu commence après la durée minimale et toutes les répliques. Si le plan attend un clic, ce clic lance le fondu."><div className="unit-input"><NumberInput min={0.1} max={3} value={p.shot.exitTransition.duration} onCommit={duration => p.updateShot({ exitTransition: { type: 'fade', duration } }, 'exit-fade-duration')}/><span>s</span></div></Field>}
+        <ExitTransitionFields doc={p.doc} shot={p.shot} updateShot={p.updateShot}/>
         <div className="section-label"><Icon name="image" size={15}/> DÉCOR</div>
         <p className="asset-reference" title={p.shot.background.asset ?? ''}>{p.shot.background.asset?.split('/').pop() ?? 'Aucun décor sélectionné'}</p>
         <Field label="Cadrage"><select value={p.shot.background.fit} onChange={e => p.updateShot({ background: { ...p.shot.background, fit: e.target.value as 'cover' | 'contain' } })}><option value="cover">Remplir le cadre</option><option value="contain">Afficher l’image entière</option></select></Field>

@@ -39,7 +39,7 @@ export async function readJsonSource(file: string, maxBytes = 5 * 1024 * 1024): 
 export async function readJson(file: string, maxBytes?: number): Promise<unknown> {
   return (await readJsonSource(file, maxBytes)).value;
 }
-async function replaceWithRetry(from: string, to: string): Promise<void> {
+export async function replaceWithRetry(from: string, to: string): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     try { await fs.rename(from, to); return; }
     catch (error) {

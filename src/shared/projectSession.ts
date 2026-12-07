@@ -11,6 +11,7 @@ import { ensureLogic } from "./game/logicDefaults.js";
 import { ensurePresentation } from "./presentation/defaults.js";
 import { ensureCampaign } from "./game/campaign.js";
 import { setContentArchived } from "./game/contentArchives.js";
+import { duplicateCinematicSelection, removeCinematicSelection } from "./game/cinematicSelections.js";
 import {
   cinematicReferences,
   moveCinematic,
@@ -27,6 +28,7 @@ import {
   type ProjectRecoveryContext,
 } from "./game/types.js";
 import { mergeProject } from "./projectMerge.js";
+import { cleanIpcErrorMessage } from "./errorMessage.js";
 
 export type ProjectLocation = {
   mode: "cinematics" | "levels";
@@ -42,6 +44,7 @@ export type ProjectLocation = {
 export interface ProjectSessionState {
   history: History<GameProject>;
   dirty: boolean;
+  pendingDraft: boolean;
   path: string;
   token: string;
   busy: boolean;
@@ -87,6 +90,7 @@ export class ProjectSession {
   private saved: string;
   private savedProject: GameProject;
   private closing = false;
+  private draftFlusher?: () => void;
   private listeners = new Set<() => void>();
   private locations = new WeakMap<object, ProjectLocation>();
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -104,6 +108,7 @@ export class ProjectSession {
     this.state = {
       history: createHistory(initial),
       dirty: false,
+      pendingDraft: false,
       path: "",
       token: "",
       busy: true,
@@ -130,6 +135,15 @@ export class ProjectSession {
   }
   get project() {
     return this.state.history.present;
+  }
+  registerDraftFlusher(flush: () => void) {
+    this.draftFlusher = flush;
+    return () => {
+      if (this.draftFlusher === flush) this.draftFlusher = undefined;
+    };
+  }
+  setPendingDraft(pendingDraft: boolean) {
+    if (pendingDraft !== this.state.pendingDraft) this.patch({ pendingDraft });
   }
   setLocation(location: ProjectLocation) {
     if (JSON.stringify(this.location) !== JSON.stringify(location))
@@ -254,6 +268,7 @@ export class ProjectSession {
     doc: Cinematic,
     previousId = doc.id,
     label = "Ajouter une cinématique",
+    copySelectionFromId?: string,
   ) {
     this.change(
       (p) => {
@@ -262,6 +277,7 @@ export class ProjectSession {
         if (i < 0) films.push(structuredClone(doc));
         else films[i] = structuredClone(doc);
         updateCinematicReferences(p, previousId, doc);
+        if (copySelectionFromId) duplicateCinematicSelection(p, copySelectionFromId, doc.id);
       },
       "",
       label,
@@ -276,7 +292,7 @@ export class ProjectSession {
       { mode: "cinematics", filmId: id },
     );
   }
-  removeFilm(id: string) {
+  removeFilm(id: string, location?: ProjectLocation) {
     this.change(
       (p) => {
         if (cinematicReferences(p, id).length)
@@ -285,6 +301,7 @@ export class ProjectSession {
           );
         p.cinematics = (p.cinematics ?? []).filter((f) => f.id !== id);
         setContentArchived(p, "cinematics", id, false);
+        removeCinematicSelection(p, id);
         if (p.campaign)
           p.campaign.cinematics = p.campaign.cinematics.filter(
             (f) => f.documentId !== id,
@@ -292,21 +309,28 @@ export class ProjectSession {
       },
       "",
       "Supprimer la cinématique",
-      { mode: "cinematics", filmId: id },
+      location,
     );
   }
   report(error: unknown) {
     this.patch({
-      message: error instanceof Error ? error.message : String(error),
+      message: cleanIpcErrorMessage(error),
     });
   }
   message(message: string) {
     this.patch({ message });
   }
-  async run<T>(fn: () => Promise<T>): Promise<T | undefined> {
+  async run<T>(fn: () => Promise<T>, { flushDrafts = false } = {}): Promise<T | undefined> {
     if (this.state.busy) return;
     this.closing = false;
     this.flushInput();
+    try {
+      // Drafts commit through normal history before the operation locks edits.
+      if (flushDrafts) this.draftFlusher?.();
+    } catch (e) {
+      this.report(e);
+      return;
+    }
     this.patch({ busy: true });
     clearTimeout(this.timer);
     try {
@@ -391,6 +415,7 @@ export class ProjectSession {
     this.patch({
       history: createHistory(project),
       dirty: modified,
+      pendingDraft: false,
       path: file?.path ?? "",
       token: file?.token ?? "",
       epoch: this.state.epoch + 1,
@@ -574,7 +599,7 @@ export class ProjectSession {
     });
   }
   save(as = false) {
-    return this.run(() => this.saveCurrent(as)).then(
+    return this.run(() => this.saveCurrent(as), { flushDrafts: true }).then(
       (result) => result ?? false,
     );
   }
@@ -611,7 +636,7 @@ export class ProjectSession {
             : "Projet ouvert.",
       );
       return true;
-    });
+    }, { flushDrafts: true });
   }
   fresh() {
     return this.run(async () => {
@@ -630,10 +655,10 @@ export class ProjectSession {
       if (!this.state.recovery)
         await this.recoveryJob(() => this.io.clearRecovery());
       this.message("Projet vide créé. Ajoute des niveaux et des cinématiques.");
-    });
+    }, { flushDrafts: true });
   }
   backup() {
-    return this.run(() => this.io.backup(this.project));
+    return this.run(() => this.io.backup(this.project), { flushDrafts: true });
   }
   prepareClose() {
     return this.run(async () => {
@@ -648,7 +673,7 @@ export class ProjectSession {
         await this.recoveryJob(() => this.io.clearRecovery());
       this.closing = true;
       return true;
-    }).then((result) => result ?? false);
+    }, { flushDrafts: true }).then((result) => result ?? false);
   }
   resumeRecovery() {
     return this.run(async () => {
@@ -701,7 +726,7 @@ export class ProjectSession {
       this.message(
         "Brouillon repris. Enregistre le projet pour conserver ces modifications dans le fichier.",
       );
-    });
+    }, { flushDrafts: true });
   }
   discardRecovery() {
     return this.run(async () => {

@@ -12,6 +12,11 @@ import { newId } from "../shared/game/types.js";
 import type { CampaignFilm } from "../shared/game/types.js";
 import { cinematicReferences } from "../shared/game/cinematicManagement.js";
 import { setContentArchived } from "../shared/game/contentArchives.js";
+import { campaignOf } from "../shared/game/campaign.js";
+import {
+  getCinematicSelection,
+  toggleCinematicSelectionAsset,
+} from "../shared/game/cinematicSelections.js";
 import React, {
   useCallback,
   useEffect,
@@ -21,6 +26,7 @@ import React, {
 } from "react";
 import { ProjectOverview } from "./components/ProjectOverview.js";
 import { CinematicsBrowser } from "./components/CinematicsBrowser.js";
+import { StudioDialog } from "./components/StudioDialog.js";
 import {
   StudioNavigation,
   type GameSection,
@@ -28,8 +34,12 @@ import {
 import { GameEditor, type GameEditorHandle } from "./game/GameEditor.js";
 import { DeliveryMenu } from "./game/DeliveryMenu.js";
 import { AndroidDeploymentStatus } from "./game/AndroidDeploymentStatus.js";
+import { CampaignPublishDialog } from "./game/CampaignPublishDialog.js";
+import { PlayStoreReleaseDialog } from "./game/PlayStoreReleaseDialog.js";
 import { useProjectDelivery } from "./game/useProjectDelivery.js";
 import { gameIssues } from "../shared/game/validation.js";
+import { projectAssetIssues } from "../shared/game/assetValidation.js";
+import { cleanIpcErrorMessage } from "../shared/errorMessage.js";
 import { textIntroDuration } from "../shared/textAnimation.js";
 import { api } from "./browserBridge.js";
 import { ImageCache } from "./images.js";
@@ -43,6 +53,7 @@ import { usePhonePreview } from "./components/PhonePreview.js";
 import { useBackgroundCorrection } from "./components/BackgroundCorrection.js";
 import { renderShotJpg } from "./exportJpg.js";
 import { TemplateDialog, DuplicateDialog } from "./components/PlanDialogs.js";
+import { GifPlanPanel } from "./components/GifPlanPanel.js";
 import { useCollections } from "./hooks/useCollections.js";
 import { useObjectWorkspace } from "./hooks/useObjectWorkspace.js";
 import { diagnose, type Diagnostic } from "../shared/diagnostics.js";
@@ -71,9 +82,11 @@ import {
   newActor,
   newBubble,
   newCinematic,
+  newShot,
   upgradeCinematicFormat,
   type Actor,
   type Asset,
+  type AssetRef,
   type Bubble,
   type Cinematic,
   type LibrarySnapshot,
@@ -82,7 +95,7 @@ import {
 import { demoCinematic } from "../shared/demo.js";
 import { clamp } from "../shared/geometry.js";
 import { centeredObject, proportionalSize } from "../shared/editing.js";
-import { isAudio, isImage } from "../shared/assets.js";
+import { isAudio, isBackgroundImage, isImage } from "../shared/assets.js";
 import { playbackStartIndex } from "../shared/playback.js";
 import { repairAudioLinks } from "../shared/cinematicAudio.js";
 import { AudioEditor } from "./components/AudioEditor.js";
@@ -105,6 +118,8 @@ import {
   type CopiedCinematicObject,
 } from "./cinematics/CinematicWorkspace.js";
 
+type PoseWindowId = `pose:${string}`;
+
 export default function App() {
   return (
     <ProjectSessionProvider>
@@ -121,6 +136,7 @@ function StudioApp() {
     project: presentationProject,
     busy: gameBusy,
     dirty: gameDirty,
+    pendingDraft,
     path: studioProjectPath,
     epoch,
     navigation,
@@ -131,12 +147,13 @@ function StudioApp() {
     "cinematics",
   );
   const [gameSection, setGameSection] = useState<GameSection>("campaign");
-  const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [showGameIssues, setShowGameIssues] = useState(false);
-  const delivery = useProjectDelivery(session);
+  const gameEditor = useRef<GameEditorHandle>(null);
+  const flushProjectDrafts = useCallback(() => gameEditor.current?.flushPendingDrafts(), []);
+  useEffect(() => session.registerDraftFlusher(flushProjectDrafts), [session, flushProjectDrafts]);
+  const delivery = useProjectDelivery(session, flushProjectDrafts);
   const [selectedFilmId, setSelectedFilmId] = useState("");
   const [elementEditor, setElementEditor] = useState<{ id?: string; epoch: number; root?: string } | null>(null);
-  const gameEditor = useRef<GameEditorHandle>(null);
   const libraryLayout = useLibraryLayout();
   const phonePreview = usePhonePreview();
   const emptyFilm = useRef(newCinematic());
@@ -144,6 +161,7 @@ function StudioApp() {
     presentationProject.cinematics?.find((f) => f.id === selectedFilmId) ??
     presentationProject.cinematics?.[0];
   const doc = selectedFilm ?? emptyFilm.current;
+  const [applyingGif, setApplyingGif] = useState(false);
   const [library, setLibrary] = useState<LibrarySnapshot | null>(null),
     [tab, setTab] = useState<LibraryTab>("environment");
   const [shotId, setShotId] = useState(doc.shots[0].id),
@@ -156,17 +174,23 @@ function StudioApp() {
   const workspaceObjects = useObjectWorkspace();
   const [studioModal, setStudioModal] = useState<
     | "templates"
+    | "adapt-gif"
     | "duplicate"
     | "versions"
     | "recents"
     | "project"
     | "films"
     | "audio"
-    | "pose"
+    | PoseWindowId
     | "animationWorkshop"
     | "animationGeneration"
     | null
   >(null);
+  const [filmToArchive, setFilmToArchive] = useState<{ id: string; title: string } | null>(null);
+  const archiveCancelButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (filmToArchive) archiveCancelButton.current?.focus();
+  }, [filmToArchive]);
   const filmReferences = useMemo(
     () =>
       studioModal === "films"
@@ -181,7 +205,7 @@ function StudioApp() {
   );
   const [audioAsset, setAudioAsset] = useState<Asset["ref"]>();
   const [audioModalOptions, setAudioModalOptions] = useState<{ tab?: "music" | "sounds"; linkActorId?: string }>();
-  const [poseSelection, setPoseSelection] = useState<PoseSelection>();
+  const [poseWindows, setPoseWindows] = useState<{ id: PoseWindowId; target: PoseSelection }[]>([]);
   const [workshopSpeciesId, setWorkshopSpeciesId] = useState<string | undefined>();
   const [workshopAnimationId, setWorkshopAnimationId] = useState<string | undefined>();
   const [animationGenTarget, setAnimationGenTarget] = useState<AnimationGenerationTarget>();
@@ -217,6 +241,12 @@ function StudioApp() {
     documentEpoch = useRef(0);
   const closeAction = useRef<() => void>(() => undefined);
   const assetCache = useRef(new ImageCache());
+  const getLibraryRoot = () => libraryRef.current?.rootPath;
+  const updateLibrarySnapshot = (updated: LibrarySnapshot) => {
+    libraryRef.current = updated;
+    setLibrary(updated);
+    assetCache.current.clear();
+  };
   const dirty = gameDirty;
   const assets = library?.assets ?? [];
   const notify = useCallback((message: string) => setToast(message), []);
@@ -271,11 +301,7 @@ function StudioApp() {
   }, [projectMessage, studioMode, notify]);
   const backgroundCorrection = useBackgroundCorrection(
     notify,
-    (updated) => {
-      libraryRef.current = updated;
-      setLibrary(updated);
-      assetCache.current.clear();
-    },
+    updateLibrarySnapshot,
     (target) => {
       const film =
         docRef.current.id === target.documentId
@@ -305,13 +331,42 @@ function StudioApp() {
     library?.rootPath ?? "",
   );
   const collections = useCollections(library?.rootPath ?? "", notify);
+  const currentCinematicSelection = useMemo(
+    () => getCinematicSelection(presentationProject, doc.id),
+    [presentationProject.cinematicSelections, doc.id],
+  );
+  function toggleCinematicAsset(ref: AssetRef, usedInCinematic: boolean) {
+    if (preview.isActive() || running.current || locked) return;
+    const current = docRef.current;
+    const existing = getCinematicSelection(session.project, current.id);
+    const willRemove =
+      existing.pinned.includes(ref) ||
+      (usedInCinematic && !existing.hidden.includes(ref));
+    session.change(
+      (draft) => {
+        const films = (draft.cinematics ??= []);
+        if (!films.some((film) => film.id === current.id)) {
+          films.push(structuredClone(current));
+        }
+        toggleCinematicSelectionAsset(draft, current.id, ref, usedInCinematic);
+      },
+      "",
+      willRemove
+        ? "Retirer une ressource de la cinématique"
+        : "Repérer une ressource pour la cinématique",
+      { mode: "cinematics", filmId: current.id, shotId: currentShotRef.current },
+    );
+    if (activeFilmId.current !== current.id) {
+      setSelectedFilmId(current.id);
+      activeFilmId.current = current.id;
+    }
+  }
   const diagnostics = useMemo(
     () => diagnose(doc, assets, !!library),
     [doc, library],
   );
   const issueCount = diagnostics.filter((i) => i.severity !== "info").length;
-  const errors = (error: unknown) =>
-    notify(error instanceof Error ? error.message : String(error));
+  const errors = (error: unknown) => notify(cleanIpcErrorMessage(error));
   function commitFocusedInput() {
     const active = document.activeElement;
     if (
@@ -485,6 +540,8 @@ function StudioApp() {
     replaceDocument(first ?? emptyFilm.current);
     setGameSection("campaign");
     setShowGameIssues(false);
+    setPoseWindows([]);
+    setStudioModal((current) => current?.startsWith("pose:") ? null : current);
   }, [epoch]);
   useEffect(() => {
     const loc = navigation?.location;
@@ -588,6 +645,18 @@ function StudioApp() {
     const film = presentationProject.cinematics?.find((item) => item.id === id);
     if (film && film.id !== activeFilmId.current) replaceDocument(copy(film));
   }
+  function viewPosePlan(filmId: string, shotId: string) {
+    const film = session.project.cinematics?.find((item) => item.id === filmId);
+    if (!film?.shots.some((shot) => shot.id === shotId)) {
+      notify("Ce plan n’est plus dans le projet ouvert.");
+      return;
+    }
+    preview.stop();
+    motionPreview.stop();
+    setStudioMode("cinematics");
+    if (filmId !== activeFilmId.current) replaceDocument(film);
+    selectShot(shotId);
+  }
   const duplicateFilm = (id: string) =>
     operation(async () => {
       const films = presentationProject.cinematics ?? [];
@@ -604,7 +673,7 @@ function StudioApp() {
         source,
         films.map((film) => film.title),
       );
-      session.upsertFilm(duplicate);
+      session.upsertFilm(duplicate, duplicate.id, "Dupliquer la cinématique", source.id);
       replaceDocument(duplicate);
       setStudioModal(null);
       notify(
@@ -634,28 +703,53 @@ function StudioApp() {
       session.upsertFilm(next);
     }
   }
-  const deleteFilm = (id: string) =>
+  function setFilmArchived(id: string, archived: boolean) {
+    session.change(
+      (draft) => setContentArchived(draft, "cinematics", id, archived),
+      "",
+      archived ? "Archiver la cinématique" : "Désarchiver la cinématique",
+    );
+  }
+  function archiveFilmFromSwitcher(id: string, archived: boolean) {
+    const film = session.project.cinematics?.find((item) => item.id === id);
+    if (!film) return;
+    if (archived) {
+      const campaign = campaignOf(session.project);
+      const links = new Set(campaign.cinematics.filter((ref) => ref.documentId === id).map((ref) => ref.id));
+      if (campaign.steps.some((step) => step.kind === "cinematic" && links.has(step.cinematicId))) {
+        setFilmToArchive({ id, title: film.title });
+        return;
+      }
+    }
+    setFilmArchived(id, archived);
+    notify(archived ? `« ${film.title} » archivée.` : `« ${film.title} » désarchivée et disponible dans À placer.`);
+  }
+  const deleteFilm = (id: string, fromCampaign = false) =>
     operation(async () => {
       const films = presentationProject.cinematics ?? [];
       const film = films.find((item) => item.id === id);
-      if (!film) return;
+      if (!film) return { deleted: false as const };
       const links = cinematicReferences(presentationProject, id);
       if (links.length) {
-        notify(
-          `Retire d’abord « ${film.title} » de ${links.join(", ")} dans Campagne / Niveaux.`,
-        );
-        return;
+        const error = `Retire d’abord « ${film.title} » de ${links.join(", ")} dans Campagne / Niveaux.`;
+        if (fromCampaign) session.message(error);
+        else notify(error);
+        return { deleted: false as const, error };
       }
-      if (!(await api.confirmDelete(film.title))) return;
-      session.removeFilm(id);
+      if (!(await api.confirmDelete(film.title))) return { deleted: false as const };
+      session.removeFilm(
+        id,
+        fromCampaign ? undefined : { mode: "cinematics", filmId: id },
+      );
       if (id === activeFilmId.current) {
         const replacement = films.find((item) => item.id !== id);
         replaceDocument(copy(replacement ?? newCinematic()));
         if (!replacement) activeFilmId.current = "";
       }
-      notify(
-        `« ${film.title} » supprimée du projet. Enregistre pour confirmer la suppression dans le fichier.`,
-      );
+      const message = `« ${film.title} » supprimée du projet. Enregistre pour confirmer la suppression dans le fichier.`;
+      if (fromCampaign) session.message(message);
+      else notify(message);
+      return { deleted: true as const };
     });
   const backupCampaign = () =>
     operation(async () => {
@@ -708,13 +802,19 @@ function StudioApp() {
         "Exemple ajouté au projet. Les images restent dans la bibliothèque exemple.",
       );
     });
-  const openCampaignFilm = (film: CampaignFilm) =>
+  const openCampaignFilm = (
+    film: Pick<CampaignFilm, "documentId">,
+    targetShotId?: string,
+  ) =>
     operation(async () => {
       const embedded = presentationProject.cinematics?.find(
         (item) => item.id === film.documentId,
       );
       if (!embedded) throw new Error("Cette cinématique est absente du projet.");
       replaceDocument(copy(embedded));
+      if (targetShotId && embedded.shots.some((s) => s.id === targetShotId)) {
+        selectShot(targetShotId);
+      }
       preview.stop();
       motionPreview.stop();
       setStudioMode("cinematics");
@@ -725,6 +825,7 @@ function StudioApp() {
     });
   };
   function addShot() {
+    if (docRef.current.shots.length >= 500) return notify("Maximum 500 plans par cinématique.");
     setStudioModal("templates");
   }
   function insertShot(next: Shot, label: string) {
@@ -759,6 +860,20 @@ function StudioApp() {
     } catch (error) {
       errors(error);
     }
+  }
+  function insertGifShot(asset: Asset, seconds: number, title: string) {
+    const next = newShot(asset.ref);
+    next.name = (title.replace(/\.gif$/i, '').trim() || 'Plan GIF').slice(0, 180);
+    next.duration = clamp(seconds, 1, 300);
+    next.transition = { type: 'cut', duration: 0 };
+    insertShot(next, "Créer un plan GIF");
+  }
+  function applyGifToSelectedShot(asset: Asset) {
+    commit((d) => {
+      const current = d.shots.find(item => item.id === selectedShot.id);
+      if (current) current.background.asset = asset.ref;
+    }, "", "Adapter le décor GIF en 20:9");
+    setStudioModal(null);
   }
   function duplicatePlan(options: DuplicateOptions) {
     insertShot(smartDuplicate(selectedShot, options), "Dupliquer le plan");
@@ -848,7 +963,9 @@ function StudioApp() {
     const targetId = selectedShot.id,
       currentEpoch = documentEpoch.current,
       sourceRoot = libraryRef.current?.rootPath;
-    if (as === "audio" ? !isAudio(asset.path) : !isImage(asset.path)) {
+    const compatible = as === "audio" ? isAudio(asset.path)
+      : as === "environment" ? isBackgroundImage(asset.path) : isImage(asset.path);
+    if (!compatible) {
       notify("Ce type de ressource ne convient pas à cette action.");
       return false;
     }
@@ -1399,18 +1516,52 @@ function StudioApp() {
 
   const totalSeconds = doc.shots.reduce((n, s) => n + s.duration, 0);
   const locked = busy || gameBusy;
+  const projectMissingAssetIssues = useMemo(
+    () => projectAssetIssues(presentationProject, library ? library.assets : null),
+    [presentationProject, library],
+  );
   const gameValidationIssues = useMemo(
-    () =>
-      studioMode === "levels" || deliveryOpen || showGameIssues
-        ? gameIssues(presentationProject)
-        : [],
-    [studioMode, deliveryOpen, showGameIssues, presentationProject],
+    () => [
+      ...gameIssues(presentationProject),
+      ...projectMissingAssetIssues,
+    ],
+    [presentationProject, projectMissingAssetIssues],
   );
   const gameErrorCount = useMemo(
     () =>
       gameValidationIssues.filter((issue) => issue.severity === "error").length,
     [gameValidationIssues],
   );
+  const missingAssetsWatchRef = useRef<{
+    key: string;
+    refs: Set<string>;
+  } | null>(null);
+  useEffect(() => {
+    if (!library) {
+      missingAssetsWatchRef.current = null;
+      return;
+    }
+    const key = `${epoch}:${library.rootPath}`;
+    const currentMissing = new Set(
+      projectMissingAssetIssues
+        .filter((issue) => issue.severity === "error" && issue.assetRef)
+        .map((issue) => issue.assetRef!),
+    );
+    const previous = missingAssetsWatchRef.current;
+    if (previous && previous.key === key) {
+      const newlyMissing = [...currentMissing].filter((ref) => !previous.refs.has(ref));
+      if (newlyMissing.length) {
+        const fileName = newlyMissing[0].split("/").pop() ?? newlyMissing[0];
+        const alertText =
+          newlyMissing.length === 1
+            ? `Une ressource du projet a disparu de la bibliothèque (${fileName}). Ouvre « Vérifier le projet » pour la restaurer ou la remplacer.`
+            : `${newlyMissing.length} ressources du projet ont disparu de la bibliothèque (ex. ${fileName}). Ouvre « Vérifier le projet » pour les restaurer ou les remplacer.`;
+        notify(alertText);
+        if (studioMode === "levels") session.message(alertText);
+      }
+    }
+    missingAssetsWatchRef.current = { key, refs: currentMissing };
+  }, [epoch, library, projectMissingAssetIssues, studioMode, notify, session]);
   const openCinematicsMode = () => {
     commitFocusedInput();
     session.boundary();
@@ -1432,7 +1583,7 @@ function StudioApp() {
           type="button"
           className="studio-overview"
           title={`Lunaria Studio V1.10 · ${studioProjectPath || presentationProject.title}`}
-          disabled={locked || !!modal || !!studioModal || !!playback}
+          disabled={locked || !!modal || !!studioModal || !!playback || !!delivery.publishDialog || !!delivery.playStoreDialog}
           onClick={() => setStudioModal("project")}
         >
           <Icon name="leaf" size={14} />
@@ -1443,20 +1594,19 @@ function StudioApp() {
           section={gameSection}
           levelCount={presentationProject.levels.length}
           cinematicCount={presentationProject.cinematics?.length ?? 0}
-          disabled={locked || !!modal || !!studioModal}
+          disabled={locked || !!modal || !!studioModal || !!delivery.publishDialog || !!delivery.playStoreDialog}
           onSelectCinematics={openCinematicsMode}
           onSelectSection={openGameSection}
         />
         <div className="studio-bar-right">
           <ProjectControls
-            disabled={locked || !!modal || !!studioModal || !!playback}
+            disabled={locked || !!modal || !!studioModal || !!playback || !!delivery.publishDialog || !!delivery.playStoreDialog}
             onBackup={() => void backupCampaign()}
           />
           <DeliveryMenu
             busy={locked}
-            disabled={locked || !!modal || !!studioModal || !!playback}
+            disabled={locked || !!modal || !!studioModal || !!playback || !!delivery.publishDialog || !!delivery.playStoreDialog}
             errorCount={gameErrorCount}
-            onOpenChange={setDeliveryOpen}
             onExecute={(action) => void delivery.execute(action)}
             onShowIssues={() => {
               preview.stop();
@@ -1467,13 +1617,17 @@ function StudioApp() {
           />
           <ImageTasks
             library={library}
-            updateLibrary={(updated) => {
-              libraryRef.current = updated;
-              setLibrary(updated);
-              assetCache.current.clear();
+            getLibraryRoot={getLibraryRoot}
+            updateLibrary={updateLibrarySnapshot}
+            onViewPosePlan={viewPosePlan}
+            hasStartupTarget={(target) => gameEditor.current?.startupImageEditor()?.hasImageTarget(target) ?? false}
+            useStartupVariant={(target, variant) => {
+              if (!gameEditor.current?.startupImageEditor()?.useImageVariant(target, variant)) return false;
+              openGameSection("startupScreen");
+              return true;
             }}
             notify={notify}
-            disabled={locked || !!modal || !!studioModal || !!playback}
+            disabled={locked || !!modal || !!studioModal || !!playback || !!delivery.publishDialog || !!delivery.playStoreDialog}
           />
         </div>
       </header>
@@ -1481,6 +1635,25 @@ function StudioApp() {
         <AndroidDeploymentStatus
           state={delivery.androidDeployment}
           onClose={delivery.dismiss}
+        />
+      )}
+      {delivery.publishDialog && (
+        <CampaignPublishDialog
+          state={delivery.publishDialog}
+          onConfirm={() => void delivery.confirmPublish()}
+          onChangeFolder={() => void delivery.changePublishGameRoot()}
+          onOptionChange={delivery.setPublishOption}
+          onClose={delivery.closePublishDialog}
+        />
+      )}
+      {delivery.playStoreDialog && (
+        <PlayStoreReleaseDialog
+          state={delivery.playStoreDialog}
+          onFieldChange={delivery.setPlayStoreField}
+          onConfirm={() => void delivery.confirmPlayStoreRelease()}
+          onClose={delivery.closePlayStoreDialog}
+          onRevealArtifact={() => void delivery.revealPlayStoreArtifact()}
+          onOpenConsole={() => void delivery.openPlayConsole()}
         />
       )}
       <ProjectRecovery />
@@ -1501,11 +1674,19 @@ function StudioApp() {
         tab={tab}
         setTab={setTab}
         collections={collections}
+        cinematicSelection={{
+          cinematicId: doc.id,
+          doc,
+          pinned: currentCinematicSelection.pinned,
+          hidden: currentCinematicSelection.hidden,
+          toggle: toggleCinematicAsset,
+        }}
         libraryLayout={libraryLayout}
         phonePreview={phonePreview}
         preview={preview}
         motionPreview={motionPreview}
         backgroundCorrection={backgroundCorrection}
+        onAdaptGif={() => setStudioModal("adapt-gif")}
         workspaceObjects={workspaceObjects}
         textPreviewId={textPreviewId}
         setTextPreviewId={setTextPreviewId}
@@ -1541,6 +1722,9 @@ function StudioApp() {
           setStudioModal("audio");
         }}
         onCreateDocument={() => void createDocument()}
+        onRenameFilm={(id, title) => updateFilm(id, { title })}
+        onDuplicateFilm={(id) => void duplicateFilm(id)}
+        onArchiveFilm={archiveFilmFromSwitcher}
         onOpenFilmsModal={() => setStudioModal("films")}
         onExportJpg={() => void exportJpg()}
         onStartPlayback={(fromId) => void startPlayback(fromId)}
@@ -1582,14 +1766,34 @@ function StudioApp() {
             (item) => item.id === selection.id,
           );
           if (!actor) return;
-          setPoseSelection({
+          const id: PoseWindowId = `pose:${JSON.stringify([doc.id, selectedShot.id, actor.id])}`;
+          if (poseWindows.some((window) => window.id === id)) {
+            setStudioModal(id);
+            return;
+          }
+          const sceneShot = structuredClone(selectedShot);
+          sceneShot.actors = sceneShot.actors.filter(
+            (item) => !workspaceObjects.hidden.has(item.id),
+          );
+          sceneShot.bubbles = [];
+          const catalogMatches =
+            !doc.presentationCatalog ||
+            doc.presentationCatalog.projectId === presentationProject.id;
+          const target: PoseSelection = {
             actor: structuredClone(actor),
             documentId: doc.id,
             shotId: selectedShot.id,
             projectId: presentationProject.id,
             projectPath: session.getSnapshot().path,
-          });
-          setStudioModal("pose");
+            renderPlanPreview: () => renderShotJpg(
+              sceneShot,
+              libraryRef.current?.assets ?? [],
+              presentationProject,
+              catalogMatches,
+            ),
+          };
+          setPoseWindows((windows) => [...windows, { id, target }]);
+          setStudioModal(id);
         }}
         onOpenAnimationWorkshop={(speciesId, animationId) => {
           setWorkshopSpeciesId(speciesId);
@@ -1685,9 +1889,25 @@ function StudioApp() {
         <TemplateDialog
           shot={selectedShot}
           onCreate={fromTemplate}
+          onCreateGif={insertGifShot}
+          onApplyGifPending={setApplyingGif}
+          library={library}
           onClose={() => setStudioModal(null)}
-          disabled={busy}
+          disabled={busy || applyingGif}
         />
+      )}
+      {studioModal === "adapt-gif" && (
+        <StudioDialog title="Adapter le GIF en 20:9" onClose={() => setStudioModal(null)} disabled={busy || applyingGif} wide>
+          <GifPlanPanel
+            key={`${library?.rootPath}:${selectedShot.id}`}
+            library={library}
+            existing={assets.find(asset => asset.ref === selectedShot.background.asset) ?? null}
+            disabled={busy}
+            onConfirm={applyGifToSelectedShot}
+            onApplyPending={setApplyingGif}
+            onClose={() => setStudioModal(null)}
+          />
+        </StudioDialog>
       )}
       {studioModal === "duplicate" && (
         <DuplicateDialog
@@ -1713,7 +1933,7 @@ function StudioApp() {
         <ProjectOverview
           project={presentationProject}
           path={studioProjectPath}
-          modified={gameDirty}
+          modified={gameDirty || pendingDraft}
           libraryName={library?.rootPath.split(/[\\/]/).pop()}
           disabled={locked}
           onClose={() => setStudioModal(null)}
@@ -1771,6 +1991,23 @@ function StudioApp() {
           }}
         />
       )}
+      {filmToArchive && (
+        <StudioDialog title="Archiver la cinématique" onClose={() => setFilmToArchive(null)}>
+          <p>Les étapes de « {filmToArchive.title} » seront retirées du parcours. La cinématique restera disponible dans les Archives du Studio.</p>
+          <div className="modal-actions">
+            <button ref={archiveCancelButton} type="button" className="button subtle" onClick={() => setFilmToArchive(null)}>
+              Annuler
+            </button>
+            <button type="button" className="button primary" onClick={() => {
+              setFilmArchived(filmToArchive.id, true);
+              notify(`« ${filmToArchive.title} » archivée et retirée du parcours.`);
+              setFilmToArchive(null);
+            }}>
+              Archiver
+            </button>
+          </div>
+        </StudioDialog>
+      )}
       {studioModal === "films" && (
         <CinematicsBrowser
           onBackupCampaign={() => void backupCampaign()}
@@ -1796,13 +2033,7 @@ function StudioApp() {
           onMove={(id, targetId, placement) =>
             session.moveFilm(id, targetId, placement)
           }
-          onArchive={(id, archived) =>
-            session.change(
-              (draft) => setContentArchived(draft, "cinematics", id, archived),
-              "",
-              archived ? "Archiver la cinématique" : "Désarchiver la cinématique",
-            )
-          }
+          onArchive={setFilmArchived}
           onDelete={(id) => {
             void deleteFilm(id);
           }}
@@ -1827,6 +2058,8 @@ function StudioApp() {
         <section className="studio-game-host" hidden={studioMode !== "levels"}>
           <GameEditor
             assets={assets}
+            libraryRoot={library?.rootPath}
+            onLibraryUpdated={updateLibrarySnapshot}
             ref={gameEditor}
             active={studioMode === "levels"}
             section={gameSection}
@@ -1838,16 +2071,10 @@ function StudioApp() {
               void delivery.execute({ kind: "playLevel", levelId: targetLevelId })
             }
             onOpenFilm={openCampaignFilm}
+            onDeleteFilm={(id) => deleteFilm(id, true)}
             onBackupCampaign={() => void backupCampaign()}
           />
         </section>
-        {studioModal === "pose" && poseSelection && (
-          <PoseGenerationDialog
-            target={poseSelection}
-            onClose={() => setStudioModal(null)}
-            notify={notify}
-          />
-        )}
         {studioModal === "animationWorkshop" && presentationProject.presentation && (
           <CharacterAnimationWorkshopDialog
             project={presentationProject}
@@ -1910,6 +2137,28 @@ function StudioApp() {
             onClose={() => setStudioModal(null)}
             notify={notify}
           />
+        )}
+        {poseWindows.length > 0 && (
+          <div className="pose-window-bar">
+            {poseWindows.map(({ id, target }) => (
+              <PoseGenerationDialog
+                key={id}
+                target={target}
+                visible={studioModal === id}
+                restoreDisabled={locked || !!modal || !!studioModal || !!playback}
+                onRestore={() => setStudioModal(id)}
+                onMinimize={() => setStudioModal(null)}
+                onClose={() => {
+                  setPoseWindows((windows) => windows.filter((window) => window.id !== id));
+                  setStudioModal((current) => current === id ? null : current);
+                }}
+                getLibraryRoot={getLibraryRoot}
+                updateLibrary={updateLibrarySnapshot}
+                onViewPlan={viewPosePlan}
+                notify={notify}
+              />
+            ))}
+          </div>
         )}
       </LibraryPickerContext.Provider>
     </div>

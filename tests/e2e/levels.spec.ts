@@ -198,7 +198,8 @@ test('importer une image externe dans la bibliothèque depuis la fiche du person
  const data=await save();expect(data.balance.plants[0].visual.sprite.asset).toBe('library://studio_imports/new-character.png');
 });
 test('dossiers favoris partagés entre cinématiques et choix d’image, puis retirables',async()=>{
- for(const name of ['Radis','Rose']){
+ const names=['Radis','Rose','Noisetier','Capucine','Tournesol','Coquelicot'];
+ for(const name of names){
   const folder=path.join(library,'02_characters',name);await fs.mkdir(folder,{recursive:true});
   await fs.writeFile(path.join(folder,name.toLowerCase()+'.png'),PIXEL_PNG);
  }
@@ -208,12 +209,21 @@ test('dossiers favoris partagés entre cinématiques et choix d’image, puis re
  await page.getByRole('button',{name:'Agrandir la bibliothèque'}).click();
  const cinema=page.getByRole('dialog',{name:'Bibliothèque agrandie'});
  const tree=cinema.getByRole('navigation',{name:'Continent et lieu'});
- await tree.getByRole('button',{name:'Ajouter le dossier Radis aux favoris'}).click();
- await tree.getByRole('button',{name:'Ajouter le dossier Rose aux favoris'}).click();
+ for(const name of names) await tree.getByRole('button',{name:`Ajouter le dossier ${name} aux favoris`}).click();
  const cinemaFolders=cinema.getByRole('group',{name:'Dossiers favoris'});
  await expect(cinemaFolders.getByRole('button',{name:'Radis',exact:true})).toBeVisible();
  await expect(cinemaFolders.getByRole('button',{name:'Rose',exact:true})).toBeVisible();
  await page.keyboard.press('Escape');
+ const sidebarFolders=page.locator('.library').getByRole('group',{name:'Dossiers favoris'});
+ await page.getByRole('separator',{name:'Largeur de la bibliothèque'}).press('Home');
+ const links=sidebarFolders.locator('.favorite-folder-link');
+ await expect(links).toHaveCount(names.length);
+ const rows=await links.evaluateAll(items=>new Set(items.map(item=>item.getBoundingClientRect().top)).size);
+ expect(rows).toBeGreaterThan(1);
+ const linkList=sidebarFolders.locator(':scope > div');
+ expect(await linkList.evaluate(list=>list.scrollWidth-list.clientWidth)).toBe(0);
+ await sidebarFolders.getByRole('button',{name:'Radis',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Choisir un dossier'})).toContainText('Radis');
  await page.locator('.studio-modebar').getByRole('button',{name:/^Niveaux/}).click();
  await page.locator('.studio-sections').getByRole('button',{name:'Plantes',exact:true}).click();
  await page.getByRole('region',{name:'Image principale de Radis',exact:true}).getByRole('button',{name:'Choisir ou importer une image'}).click();
@@ -225,11 +235,10 @@ test('dossiers favoris partagés entre cinématiques et choix d’image, puis re
  await expect(pickerFolders.getByRole('button',{name:'Rose',exact:true})).toHaveCount(0);
  await page.keyboard.press('Escape');
  await page.locator('.studio-modebar').getByRole('button',{name:/^Cinématiques/}).click();
- const sidebarFolders=page.locator('.library').getByRole('group',{name:'Dossiers favoris'});
  await expect(sidebarFolders.getByRole('button',{name:'Radis',exact:true})).toBeVisible();
  await expect(sidebarFolders.getByRole('button',{name:'Rose',exact:true})).toHaveCount(0);
  const persisted=await page.evaluate(root=>JSON.parse(localStorage.getItem('lunaria-collections-v13:'+root)??'null'),library);
- expect(persisted.favoriteFolders).toEqual(['02_characters/Radis']);
+ expect(persisted.favoriteFolders).toEqual(names.filter(name=>name!=='Rose').reverse().map(name=>`02_characters/${name}`));
 });
 test('effectif de vague et roster sont enregistrés sans recopier les statistiques',async({},testInfo)=>{
  await page.getByLabel('Nombre du groupe 1',{exact:true}).fill('7');await page.getByLabel('Nombre du groupe 1',{exact:true}).press('Tab');
@@ -268,8 +277,8 @@ for(const changedAsset of [false,true])test(`le niveau sélectionné est lancé 
  expect(published.levels.some((level:any)=>level.title===title)).toBe(true);
  if(changedAsset){
   const ref=published.balance.plants[0].visual.sprite.asset;
-  expect(ref).toMatch(/^library:\/\/studio_versions\/[a-f0-9]{64}\.png$/);
-  expect(await fs.readFile(path.join(preview,'LunariaArtLibrary',ref.slice(10)))).toEqual(PIXEL_PNG);
+  expect(ref).toBe('library://pixel.png');
+  expect(await fs.readFile(path.join(preview,'LunariaArtLibrary','pixel.png'))).toEqual(PIXEL_PNG);
   expect(await fs.readFile(path.join(game,'LunariaArtLibrary/pixel.png'),'utf8')).toBe('previous image');
   expect(JSON.parse(await fs.readFile(target,'utf8')).balance.plants[0].visual.sprite.asset).toBe('library://pixel.png');
  }
@@ -307,8 +316,48 @@ test('publication native choisit le projet Godot et ne modifie que le contenu de
  await page.locator('.studio-sections').getByRole('button',{name:'Campagne',exact:true}).click();
  await page.getByLabel('Titre du projet').fill('Campagne publiée');
  await page.locator('.gd-delivery > summary').click();await page.getByRole('button',{name:'Publier la campagne',exact:true}).click();
+ const publishDialog=page.getByRole('dialog',{name:'Publier la campagne'});
+ await expect(publishDialog).toBeVisible();
+ await publishDialog.getByRole('button',{name:'Confirmer la publication',exact:true}).click();
  await expect(page.locator('.gd-message')).toContainText('Publié');
  const document=JSON.parse(await fs.readFile(path.join(game,'content/design/game_content.json'),'utf8'));
  expect(document.title).toBe('Campagne publiée');expect(await fs.readFile(path.join(game,'art.png'),'utf8')).toBe('sentinel');
  expect(JSON.parse(await fs.readFile(path.join(game,'content/design/game_content.json.bak'),'utf8')).title).toBe(seedProject().title);
+});
+test('Play Store release dialog syncs campaign, updates export_presets and builds verified AAB',async()=>{
+ const repository=path.join(temp,'play-store-repo'),game=path.join(repository,'game');
+ const outDir=path.join(repository,'build','android','play-store');
+ for(const folder of ['content/design','app/controllers','domain/logic','domain/presentation'])await fs.mkdir(path.join(game,folder),{recursive:true});
+ for(const marker of ['project.godot','app/controllers/campaign_flow.gd','domain/logic/event_runtime.gd','domain/presentation/animation_registry.gd'])await fs.writeFile(path.join(game,...marker.split('/')),'marker');
+ await fs.writeFile(path.join(game,'content/design/game_content.json'),'{}');
+ await fs.writeFile(path.join(game,'export_presets.cfg'),'[preset.0]\nname="Android"\n[preset.0.options]\nversion/code=15\nversion/name="7.2.0"\npackage/unique_name="com.savelunaria.game"\n');
+ await fs.mkdir(outDir,{recursive:true});
+ await fs.writeFile(path.join(outDir,'Lunaria-Founder-Edition-17.aab'),'old-bundle');
+ await fs.writeFile(path.join(outDir,'Lunaria-17-verification.json'),JSON.stringify({manifest:{versionName:'7.2.0'},signatureVerified:true}));
+ await app.evaluate(({dialog},game)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[game]});},game);
+
+ await page.locator('.gd-delivery > summary').click();
+ await page.getByRole('button',{name:'Préparer pour Google Play (.aab)',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Préparer pour Google Play (.aab)'});
+ await expect(dialog).toBeVisible();
+ await expect(dialog).toContainText('com.savelunaria.game');
+ await expect(dialog).toContainText('Dernier bundle local : code 17 (7.2.0)');
+ await expect(dialog.getByLabel('Code de version (versionCode)')).toHaveValue('18');
+ await expect(dialog.getByLabel('Nom de version affiché (versionName)')).toHaveValue('7.2.1');
+ await dialog.getByRole('button',{name:'Synchroniser et construire le .aab signé',exact:true}).click();
+
+ await expect(dialog).toContainText('Bundle Google Play signé et vérifié');
+ await expect(dialog).toContainText('Signature ✓');
+ await expect(dialog).toContainText('API cible 36 ✓');
+ await expect(dialog).toContainText('Pages 16 Ko ✓');
+ await expect(dialog.getByRole('button',{name:'Ouvrir le dossier du .aab',exact:true})).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'Ouvrir Google Play Console',exact:true})).toBeVisible();
+ await dialog.locator('footer').getByRole('button',{name:'Fermer',exact:true}).click();
+ await expect(dialog).toHaveCount(0);
+
+ const aab=path.join(outDir,'Lunaria-Founder-Edition-18.aab');
+ expect((await fs.stat(aab)).size).toBeGreaterThan(0);
+ const presets=await fs.readFile(path.join(game,'export_presets.cfg'),'utf8');
+ expect(presets).toContain('version/code=18');
+ expect(presets).toContain('version/name="7.2.1"');
 });

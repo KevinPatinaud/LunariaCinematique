@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Cinematic, LibrarySnapshot } from '../../shared/model.js';
 import { referencedAssets } from '../../shared/model.js';
-import { isImage } from '../../shared/assets.js';
+import { isGif, isImage } from '../../shared/assets.js';
+import { openGif } from '../gifMedia.js';
 import { CinematicAudioPlayer } from '../audio/CinematicAudioPlayer.js';
 import type { ImageCache } from '../images.js';
 import { CinematicPlaybackSession } from '../playback/CinematicPlaybackSession.js';
@@ -32,8 +33,8 @@ export function useCinematicPlayback({ document: cinematic, project, library, co
           clip?.frames.forEach(frame => refs.add(frame.asset));
         }
       }
-      await Promise.all(assets.filter(asset => refs.has(asset.ref) && isImage(asset.path))
-        .map(asset => cache.load(asset.url, asset.name)));
+      await Promise.all(assets.filter(asset => refs.has(asset.ref) && (isImage(asset.path) || isGif(asset.path)))
+        .map(asset => isGif(asset.path) ? openGif(asset.url).catch(() => undefined) : cache.load(asset.url, asset.name)));
     },
     createAudio: () => new CinematicAudioPlayer(notify),
     requestFrame: callback => requestAnimationFrame(callback),

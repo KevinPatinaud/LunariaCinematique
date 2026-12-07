@@ -12,6 +12,11 @@ import { api } from "../browserBridge.js";
 function useTaskRegistry() {
   const [tasks, setTasks] = useState<ImageTask[]>([]),
     [error, setError] = useState("");
+  const [taskToOpen, setTaskToOpen] = useState<{ id: string }>();
+  const unsavedProjectOrigins = useRef(new Map<string, number>());
+  const rememberUnsavedProjectOrigin = (id: string, epoch: number) => unsavedProjectOrigins.current.set(id, epoch);
+  const unsavedProjectOrigin = (id: string) => unsavedProjectOrigins.current.get(id);
+  const openTask = (id: string) => setTaskToOpen({ id });
   const pending = useRef<Promise<void> | undefined>(undefined);
   const live = useRef(true);
   const refresh = useCallback(() => {
@@ -46,7 +51,7 @@ function useTaskRegistry() {
       clearTimeout(timer);
     };
   }, [refresh]);
-  return { tasks, error, refresh };
+  return { tasks, error, refresh, openTask, taskToOpen, rememberUnsavedProjectOrigin, unsavedProjectOrigin };
 }
 const Context = createContext<ReturnType<typeof useTaskRegistry> | null>(null);
 export function ImageTasksProvider({

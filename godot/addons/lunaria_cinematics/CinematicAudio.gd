@@ -80,9 +80,15 @@ static func music_handoff_time(doc: Dictionary, index: int, track: Dictionary, t
 			earliest = other_at
 	return earliest
 
+static func crossfade_duration(doc: Dictionary, index: int) -> float:
+	if index + 1 >= doc.shots.size():
+		return 0.0
+	var transition: Dictionary = doc.shots[index].get("exitTransition", {})
+	return float(transition.duration) if transition.get("type") == "crossfade" else 0.0
+
 static func exit_duration(doc: Dictionary, index: int, elapsed: float = -1.0, bubbles: Dictionary = {}) -> float:
 	var shot: Dictionary = doc.shots[index]
-	var result: float = 0.0
+	var result: float = crossfade_duration(doc, index)
 	var transition: Dictionary = shot.get("exitTransition", {})
 	if transition.get("type", "cut") == "fade": result = float(transition.duration)
 	for cue: Dictionary in shot.get("sounds", []):
@@ -158,6 +164,7 @@ func _add(id: String, settings: Dictionary, music: bool, origin: float, end_id: 
 func _remove(id: String) -> void:
 	if voices.has(id):
 		var player: AudioStreamPlayer = voices[id].player
+		player.stream_paused = false
 		player.stop()
 		player.stream = null
 		player.queue_free()

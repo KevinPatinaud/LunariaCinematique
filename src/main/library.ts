@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Asset, AssetRef, LibrarySnapshot } from '../shared/model.js';
 import { createHash } from 'node:crypto';
 import { isSafeAssetRef } from '../shared/schema.js';
-import { IMAGE_EXTENSIONS, AUDIO_EXTENSIONS, classifyAsset, prettyName } from '../shared/assets.js';
+import { BACKGROUND_EXTENSIONS, AUDIO_EXTENSIONS, classifyAsset, prettyName } from '../shared/assets.js';
 export { IMAGE_EXTENSIONS, AUDIO_EXTENSIONS, classifyAsset, prettyName } from '../shared/assets.js';
 export const libraryKey = (root: string) => createHash('sha256').update(root).digest('hex').slice(0, 20);
 export const assetUrl = (ref: AssetRef, modified: number, thumbnail = false, rootKey = '') =>
@@ -25,7 +25,7 @@ export async function scanLibrary(root: string): Promise<LibrarySnapshot> {
       const absolute = path.join(folder, entry.name);
       if (entry.isDirectory()) { await visit(absolute, depth + 1); continue; }
       const ext = path.extname(entry.name).toLowerCase();
-      if (!entry.isFile() || (!IMAGE_EXTENSIONS.has(ext) && !AUDIO_EXTENSIONS.has(ext))) continue;
+      if (!entry.isFile() || (!BACKGROUND_EXTENSIONS.has(ext) && !AUDIO_EXTENSIONS.has(ext))) continue;
       if (assets.length >= 10000) { limited = true; warn('Limite de 10 000 assets atteinte. Sélectionner un sous-dossier.'); return; }
       try {
         const stat = await fs.stat(absolute);

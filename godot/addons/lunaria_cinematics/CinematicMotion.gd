@@ -71,11 +71,22 @@ static func travel_offset(actor: Dictionary, elapsed: float) -> Vector2:
 	var t: float = linear if movement["easing"] == "linear" else _smooth(linear)
 	return sample_movement_path(movement, t).offset
 
+static func travel_sample_time(actor: Dictionary, time: float) -> float:
+	var leaving: Dictionary = actor.get("exit", {})
+	var preset: String = str(leaving.get("preset", "none"))
+	if preset == "none":
+		return time
+	var end: float = float(leaving["start"])
+	if preset == "fade":
+		end += maxf(0.1, float(leaving["duration"]))
+	return minf(time, end)
+
 static func pose(actor: Dictionary, elapsed: float, animated: bool = true) -> Dictionary:
 	var time: float = maxf(0.0, elapsed) if is_finite(elapsed) else 0.0
 	var leaving: Dictionary = actor.get("exit", {})
 	var started: bool = animated and str(leaving.get("preset", "none")) != "none" and time >= float(leaving["start"])
-	var result: Dictionary = _active_pose(actor, float(leaving["start"]) if started else time, animated)
+	var pose_time: float = float(leaving["start"]) if started else time
+	var result: Dictionary = _active_pose(actor, pose_time, travel_sample_time(actor, time), animated)
 	if not started:
 		return result
 	var t: float = _smooth((time - float(leaving["start"])) / maxf(0.1, float(leaving["duration"])))
@@ -104,7 +115,7 @@ static func pose(actor: Dictionary, elapsed: float, animated: bool = true) -> Di
 		result["opacity"] = 0.0
 	return result
 
-static func _active_pose(actor: Dictionary, elapsed: float, animated: bool = true) -> Dictionary:
+static func _active_pose(actor: Dictionary, elapsed: float, travel_time: float, animated: bool) -> Dictionary:
 	var pivot_y: float = 0.0 if actor.get("pivot", "center") == "top" else (1.0 if actor.get("pivot", "center") == "bottom" else 0.5)
 	var result: Dictionary = {
 		"position": Vector2(float(actor["x"]), float(actor["y"])) * LOGICAL,
@@ -145,7 +156,7 @@ static func _active_pose(actor: Dictionary, elapsed: float, animated: bool = tru
 			position.y += 100.0 * (1.0 - p)
 			result["scale"] = 0.25 + 0.75 * p
 			result["opacity"] = float(result["opacity"]) * p
-	result["position"] = position + travel_offset(actor, time)
+	result["position"] = position + travel_offset(actor, travel_time)
 	var effect: Dictionary = actor.get("motion", {})
 	var preset: String = str(effect.get("preset", "none"))
 	if preset == "none":

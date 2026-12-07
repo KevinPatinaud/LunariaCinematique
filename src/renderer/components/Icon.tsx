@@ -36,6 +36,7 @@ const paths: Record<string, React.ReactNode> = {
   trash: <><path d="M4 6h16M8 6V3h8v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></>,
   chevron: <path d="m9 5 7 7-7 7"/>, down: <path d="m5 9 7 7 7-7"/>, up: <path d="m5 15 7-7 7 7"/>,
   close: <path d="m6 6 12 12M6 18 18 6"/>,
+  minus: <path d="M6 12h12"/>,
   check: <path d="m4 12 5 5L20 6"/>,
   refresh: <><path d="M20 8A9 9 0 1 0 21 15M20 3v6h-6"/></>,
   help: <><circle cx="12" cy="12" r="9"/><path d="M9 8c0-4 7-3 6 0 0 2-3 2-3 5M12 17h.01"/></>,

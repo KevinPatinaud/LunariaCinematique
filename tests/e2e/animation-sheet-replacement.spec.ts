@@ -126,6 +126,9 @@ test('Radis et Rose: une planche par action, édition, remplacement, réouvertur
   await expect(page.getByLabel('Moment précis (s)',{exact:true})).toHaveValue('0.2');
   await page.locator('.gd-delivery > summary').click();
   await page.getByRole('button',{name:'Publier la campagne',exact:true}).click();
+  const publishDialog=page.getByRole('dialog',{name:'Publier la campagne'});
+  await expect(publishDialog).toBeVisible();
+  await publishDialog.getByRole('button',{name:'Confirmer la publication',exact:true}).click();
   await expect(page.locator('.gd-message')).toContainText('Publié');
   const published:GameProject=JSON.parse(await fs.readFile(path.join(game,'content/design/game_content.json'),'utf8'));
   expect(published.presentation).toEqual(saved.presentation);

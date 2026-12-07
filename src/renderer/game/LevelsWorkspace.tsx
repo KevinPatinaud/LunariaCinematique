@@ -17,7 +17,7 @@ import {
 } from "../../shared/game/levelManagement.js";
 import { linkCinematic } from "../../shared/game/cinematicManagement.js";
 import { isContentArchived, setContentArchived } from "../../shared/game/contentArchives.js";
-import { ArchiveStamp, ContentArchiveFilter, matchesArchiveFilter, type ArchiveFilter } from "../components/ContentArchive.js";
+import { ArchiveDisclosure, ArchiveStamp, ContentArchiveFilter, matchesArchiveFilter, type ArchiveFilter } from "../components/ContentArchive.js";
 import {
   DuplicateLevelDialog,
   LevelCampaignPosition,
@@ -112,6 +112,7 @@ export function LevelsWorkspace({
   onOpenTerrainGenerator,
 }: LevelsWorkspaceProps) {
   const [archiveFilter, setArchiveFilter] = useState<ArchiveFilter>("all");
+  const [archivesOpen, setArchivesOpen] = useState(false);
   const archived = !!level && isContentArchived(project, "levels", level.id);
   const positions = useMemo(
     () =>
@@ -120,21 +121,66 @@ export function LevelsWorkspace({
       ),
     [project],
   );
-  const visible = useMemo(() => {
+  const [activeLevels, archivedLevels] = useMemo(() => {
     const normalizedQuery = norm(query);
-    return orderedLevels(project).filter((item) => {
+    const activeLevels: LevelDefinition[] = [];
+    const archivedLevels: LevelDefinition[] = [];
+    for (const item of orderedLevels(project)) {
       const pos = positions.get(item.id) ?? levelPosition(project, item.id);
-      return (
+      const itemArchived = isContentArchived(project, "levels", item.id);
+      if (
         (continent < 0 || item.act === continent) &&
-        matchesArchiveFilter(archiveFilter, isContentArchived(project, "levels", item.id)) &&
+        matchesArchiveFilter(archiveFilter, itemArchived) &&
         (levelScope === "all" ||
           pos.index >= 0 === (levelScope === "placed")) &&
         norm(item.title + " " + item.id + " " + item.location).includes(
           normalizedQuery,
         )
-      );
-    });
+      ) {
+        (itemArchived ? archivedLevels : activeLevels).push(item);
+      }
+    }
+    return [activeLevels, archivedLevels];
   }, [project, positions, continent, levelScope, query, archiveFilter]);
+
+  function filterArchives(filter: ArchiveFilter) {
+    setArchiveFilter(filter);
+    setArchivesOpen(filter === "archived");
+  }
+
+  function renderLevel(item: LevelDefinition, itemArchived: boolean) {
+    const pos = positions.get(item.id) ?? levelPosition(project, item.id);
+    return (
+      <button
+        key={item.id}
+        className={level?.id === item.id ? "selected" : ""}
+        data-archived={itemArchived ? "" : undefined}
+        onClick={() => {
+          selectLevelId(item.id);
+          setCompareRewards(false);
+        }}
+      >
+        <span className="gd-level-index">
+          {pos.number ? String(pos.number).padStart(2, "0") : "–"}
+        </span>
+        <span>
+          <span className="gd-level-title">
+            <b>{item.title}</b>
+            {itemArchived && <ArchiveStamp />}
+          </span>
+          <small className="level-path-badge">
+            {pos.index < 0
+              ? "Hors parcours"
+              : "Étape " + (pos.index + 1) + " du parcours"}
+          </small>
+          <small>
+            {CONTINENTS[item.act]} · {item.waves.length} vague
+            {item.waves.length > 1 ? "s" : ""} · {totalEnemies(item)} ennemis
+          </small>
+        </span>
+      </button>
+    );
+  }
 
   return (
     <>
@@ -162,7 +208,7 @@ export function LevelsWorkspace({
               <option value="outside">Hors parcours</option>
             </select>
           </label>
-          <ContentArchiveFilter value={archiveFilter} onChange={setArchiveFilter} />
+          <ContentArchiveFilter value={archiveFilter} onChange={filterArchives} />
           <input
             aria-label="Rechercher un niveau"
             placeholder="Rechercher un niveau…"
@@ -189,48 +235,26 @@ export function LevelsWorkspace({
             }
             onClick={() => {
               addLevel();
-              if (archiveFilter === "archived") setArchiveFilter("all");
+              if (archiveFilter === "archived") filterArchives("all");
             }}
           >
             + Créer un niveau
           </button>
         </div>
         <div className="gd-level-items">
-          {visible.map((l) => {
-            const pos = positions.get(l.id) ?? levelPosition(project, l.id);
-            const rowArchived = isContentArchived(project, "levels", l.id);
-            return (
-              <button
-                key={l.id}
-                className={level?.id === l.id ? "selected" : ""}
-                data-archived={rowArchived ? "" : undefined}
-                onClick={() => {
-                  selectLevelId(l.id);
-                  setCompareRewards(false);
-                }}
-              >
-                <span className="gd-level-index">
-                  {pos.number ? String(pos.number).padStart(2, "0") : "–"}
-                </span>
-                <span>
-                  <span className="gd-level-title">
-                    <b>{l.title}</b>
-                    {rowArchived && <ArchiveStamp />}
-                  </span>
-                  <small className="level-path-badge">
-                    {pos.index < 0
-                      ? "Hors parcours"
-                      : "Étape " + (pos.index + 1) + " du parcours"}
-                  </small>
-                  <small>
-                    {CONTINENTS[l.act]} · {l.waves.length} vague
-                    {l.waves.length > 1 ? "s" : ""} · {totalEnemies(l)} ennemis
-                  </small>
-                </span>
-              </button>
-            );
-          })}
-          {!visible.length && (
+          {activeLevels.map((item) => renderLevel(item, false))}
+          {archivedLevels.length > 0 && (
+            <ArchiveDisclosure
+              count={archivedLevels.length}
+              open={archivesOpen}
+              onToggle={(event) => setArchivesOpen(event.currentTarget.open)}
+            >
+              <div className="gd-level-archives">
+                {archivedLevels.map((item) => renderLevel(item, true))}
+              </div>
+            </ArchiveDisclosure>
+          )}
+          {activeLevels.length === 0 && archivedLevels.length === 0 && (
             <div className="gd-empty-search">
               <p>
                 {project.levels.length
@@ -243,7 +267,7 @@ export function LevelsWorkspace({
                     setQuery("");
                     setContinent(-1);
                     setLevelScope("all");
-                    setArchiveFilter("all");
+                    filterArchives("all");
                   }}
                 >
                   Effacer les filtres
@@ -260,7 +284,7 @@ export function LevelsWorkspace({
             setQuery("");
             setContinent(-1);
             setLevelScope("all");
-            setArchiveFilter("all");
+            filterArchives("all");
             selectLevelId(id);
             setDetail(tab);
             setCompareRewards(false);
@@ -335,7 +359,7 @@ export function LevelsWorkspace({
               onClose={() => setDuplicateOpen(false)}
               onDuplicate={(placement, title) => {
                 duplicateLevel(placement, title);
-                if (archiveFilter === "archived") setArchiveFilter("all");
+                if (archiveFilter === "archived") filterArchives("all");
               }}
             />
           )}

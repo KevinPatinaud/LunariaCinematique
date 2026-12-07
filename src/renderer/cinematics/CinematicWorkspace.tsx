@@ -17,8 +17,10 @@ import type {
   ShotTemplate,
 } from "../../shared/studio.js";
 import type { Diagnostic } from "../../shared/diagnostics.js";
+import { shotCrossfadeDuration } from "../../shared/cinematicAudio.js";
 import { textNeedsCompletion } from "../../shared/textAnimation.js";
-import { Library, type LibraryTab } from "../components/Library.js";
+import { isGif } from "../../shared/assets.js";
+import { Library, type CinematicLibrarySelection, type LibraryTab } from "../components/Library.js";
 import { Inspector, cameraLabels } from "../components/Inspector.js";
 import { Scene, type Selection } from "../components/Scene.js";
 import {
@@ -33,7 +35,7 @@ import {
 } from "../components/BackgroundCorrection.js";
 import { Layers } from "../components/Layers.js";
 import { Icon } from "../components/Icon.js";
-import { isContentArchived } from "../../shared/game/contentArchives.js";
+import { FilmSwitcher } from "./FilmSwitcher.js";
 import type { useCinematicPlayback } from "../hooks/useCinematicPlayback.js";
 import type { useMotionPreview } from "../hooks/useMotionPreview.js";
 import type { useLibraryLayout } from "../hooks/useLibraryLayout.js";
@@ -63,11 +65,13 @@ interface CinematicWorkspaceProps {
   tab: LibraryTab;
   setTab: (tab: LibraryTab) => void;
   collections: ReturnType<typeof useCollections>;
+  cinematicSelection: CinematicLibrarySelection;
   libraryLayout: ReturnType<typeof useLibraryLayout>;
   phonePreview: ReturnType<typeof usePhonePreview>;
   preview: ReturnType<typeof useCinematicPlayback>;
   motionPreview: ReturnType<typeof useMotionPreview>;
   backgroundCorrection: ReturnType<typeof useBackgroundCorrection>;
+  onAdaptGif: () => void;
   workspaceObjects: ReturnType<typeof useObjectWorkspace>;
   textPreviewId: string | null;
   setTextPreviewId: (id: string | null) => void;
@@ -101,6 +105,9 @@ interface CinematicWorkspaceProps {
   onChangeTitle: (title: string) => void;
   onOpenAudioModal: (options?: { tab?: "music" | "sounds"; linkActorId?: string }) => void;
   onCreateDocument: () => void;
+  onRenameFilm: (id: string, title: string) => void;
+  onDuplicateFilm: (id: string) => void;
+  onArchiveFilm: (id: string, archived: boolean) => void;
   onOpenFilmsModal: () => void;
   onExportJpg: () => void;
   onStartPlayback: (fromShotId?: string) => void;
@@ -178,11 +185,13 @@ export function CinematicWorkspace({
   tab,
   setTab,
   collections,
+  cinematicSelection,
   libraryLayout,
   phonePreview,
   preview,
   motionPreview,
   backgroundCorrection,
+  onAdaptGif,
   workspaceObjects,
   textPreviewId,
   setTextPreviewId,
@@ -210,6 +219,9 @@ export function CinematicWorkspace({
   onChangeTitle,
   onOpenAudioModal,
   onCreateDocument,
+  onRenameFilm,
+  onDuplicateFilm,
+  onArchiveFilm,
   onOpenFilmsModal,
   onExportJpg,
   onStartPlayback,
@@ -255,6 +267,10 @@ export function CinematicWorkspace({
   onOpenCampaignStepFromContinuity,
 }: CinematicWorkspaceProps) {
   const { playback, readyShot, advance } = preview;
+  const crossfadeDuration = playback ? shotCrossfadeDuration(doc, playback.shotIndex) : 0;
+  const crossfadeShot = playback && playback.exitElapsed !== undefined && crossfadeDuration > 0
+    ? doc.shots[playback.shotIndex + 1]
+    : undefined;
   const activeDialogue =
     playback && !playback.finished && playback.elapsed >= shot.dialogueStart
       ? shot.bubbles[playback.dialogueIndex]
@@ -277,26 +293,20 @@ export function CinematicWorkspace({
       <header className="topbar">
         <div className="project-heading">
           <div className="project-heading-main">
-            {(presentationProject.cinematics?.length ?? 0) > 1 && (
-              <select
-                className="film-switcher"
-                aria-label="Cinématique du projet"
-                value={
-                  presentationProject.cinematics?.some(
-                    (f) => f.id === activeFilmId,
-                  )
-                    ? activeFilmId
-                    : ""
-                }
-                onChange={(e) => selectFilm(e.target.value)}
-              >
-                <option value="">Choisir un film</option>
-                {(presentationProject.cinematics ?? []).map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.title}{isContentArchived(presentationProject, "cinematics", f.id) ? " · Archivé" : ""}
-                  </option>
-                ))}
-              </select>
+            {visible && presentationProject.cinematics && presentationProject.cinematics.length > 0 && (
+              <FilmSwitcher
+                key={studioProjectPath}
+                films={presentationProject.cinematics}
+                archivedIds={presentationProject.contentArchives?.cinematics}
+                activeId={activeFilmId}
+                disabled={!!playback || locked}
+                selectFilm={selectFilm}
+                onCreate={onCreateDocument}
+                onRename={onRenameFilm}
+                onDuplicate={onDuplicateFilm}
+                onArchive={onArchiveFilm}
+                onManage={onOpenFilmsModal}
+              />
             )}
             <input
               ref={filmTitleInput}
@@ -402,6 +412,7 @@ export function CinematicWorkspace({
       >
         <Library
           collections={collections}
+          cinematicSelection={cinematicSelection}
           layout={libraryLayout}
           library={library}
           tab={tab}
@@ -515,11 +526,17 @@ export function CinematicWorkspace({
                   !backgroundCorrection.available
                 }
                 title={
-                  backgroundCorrection.available
+                  selectedShot.background.asset && isGif(selectedShot.background.asset)
+                    ? "Vérifier le format et adapter le GIF en 20:9 avec l’IA"
+                    : backgroundCorrection.available
                     ? "Adapter ce décor en 20:9 avec le Codex connecté sur cet ordinateur"
                     : "Relance le Studio pour activer la correction avec Codex"
                 }
                 onClick={() => {
+                  if (selectedShot.background.asset && isGif(selectedShot.background.asset)) {
+                    onAdaptGif();
+                    return;
+                  }
                   const asset = assets.find(
                     (item) => item.ref === selectedShot.background.asset,
                   );
@@ -585,6 +602,7 @@ export function CinematicWorkspace({
                   playing={!!playback}
                   elapsed={playback?.elapsed ?? 0}
                   exitElapsed={playback?.exitElapsed}
+                  suppressEntryFade={playback?.suppressEntryFade}
                   activeBubble={playback?.dialogueIndex ?? 0}
                   onAdvance={advance}
                   onDropAsset={(ref, as, position) => {
@@ -603,6 +621,32 @@ export function CinematicWorkspace({
                   }}
                   guides={guides}
                 />
+                {crossfadeShot && (
+                  <div aria-hidden="true" data-testid="crossfade-layer"
+                    style={{ position: "absolute", inset: 0, pointerEvents: "none",
+                      opacity: Math.min(1, (playback?.exitElapsed ?? 0) / crossfadeDuration) }}>
+                    <Scene
+                      viewportWidth={phonePreview.width}
+                      transitionLayer
+                      suppressEntryFade
+                      presentationProject={presentationProject}
+                      catalogMatches={!doc.presentationCatalog || doc.presentationCatalog.projectId === presentationProject.id}
+                      presentationRunning={false}
+                      disabled
+                      shot={crossfadeShot}
+                      assets={backgroundCorrection.assetsFor(doc.id, crossfadeShot.id, assets)}
+                      selection={{ kind: "shot" }}
+                      onSelect={() => {}}
+                      onUpdate={() => {}}
+                      playing
+                      elapsed={0}
+                      activeBubble={0}
+                      onAdvance={() => {}}
+                      onDropAsset={() => {}}
+                      guides={false}
+                    />
+                  </div>
+                )}
                 {!shot.background.asset &&
                   !shot.actors.length &&
                   !shot.bubbles.length &&
@@ -706,6 +750,7 @@ export function CinematicWorkspace({
                 {(busy ||
                   (playback &&
                     !playback.finished &&
+                    !playback.suppressEntryFade &&
                     readyShot !== playback.shotIndex)) && (
                   <div className="busy-overlay">
                     <span className="spinner" /> Chargement…
@@ -732,7 +777,7 @@ export function CinematicWorkspace({
                   </button>
                   <span className="timecode">
                     {playback.exitElapsed !== undefined
-                      ? `${shot.exitTransition?.type === "fade" ? "Fondu" : "Fondu sonore"} ${playback.exitElapsed.toFixed(1)} / ${(playback.exitDuration ?? shot.exitTransition?.duration ?? 0).toFixed(1)} s`
+                      ? `${crossfadeShot ? "Fondu enchaîné" : shot.exitTransition?.type === "fade" ? "Fondu" : "Fondu sonore"} ${playback.exitElapsed.toFixed(1)} / ${(playback.exitDuration ?? shot.exitTransition?.duration ?? 0).toFixed(1)} s`
                       : `${Math.min(playback.elapsed, shot.duration).toFixed(1)} / ${shot.duration.toFixed(1)} s`}
                   </span>
                   <div className="playback-progress">
@@ -765,11 +810,13 @@ export function CinematicWorkspace({
                           : awaitingShotClick &&
                               shot.exitTransition?.type === "fade"
                             ? "Lancer le fondu vers le noir"
-                            : awaitingShotClick
-                              ? playback.shotIndex + 1 < doc.shots.length
-                                ? "Passer au plan suivant"
-                                : "Terminer la cinématique"
-                              : playback.finished
+                            : awaitingShotClick && crossfadeDuration > 0
+                              ? "Lancer le fondu enchaîné"
+                              : awaitingShotClick
+                                ? playback.shotIndex + 1 < doc.shots.length
+                                  ? "Passer au plan suivant"
+                                  : "Terminer la cinématique"
+                                : playback.finished
                                 ? "Lecture terminée"
                                 : playback.exitElapsed !== undefined
                                   ? "Fondu de sortie"

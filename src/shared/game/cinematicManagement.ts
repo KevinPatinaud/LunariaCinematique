@@ -1,4 +1,5 @@
 import type { Cinematic } from '../model.js';
+import { renameCinematicSelection } from './cinematicSelections.js';
 import { newId, type GameProject } from './types.js';
 
 export type CinematicPlacement = 'before' | 'after';
@@ -14,6 +15,9 @@ export function updateCinematicReferences(project: GameProject, previousId: stri
     const ids = project.contentArchives.cinematics;
     const index = ids.indexOf(previousId);
     if (index >= 0) ids[index] = film.id;
+  }
+  if (previousId !== film.id) {
+    renameCinematicSelection(project, previousId, film.id);
   }
 }
 

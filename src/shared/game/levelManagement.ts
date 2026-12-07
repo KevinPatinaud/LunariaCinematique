@@ -11,7 +11,7 @@ import {
 import { campaignOf, ensureCampaign, moveCampaignStep } from "./campaign.js";
 import { objectiveText } from "./levelObjectives.js";
 import {groupForEnemy} from './enemyRules.js';
-import { setContentArchived } from "./contentArchives.js";
+import { isContentArchived, setContentArchived } from "./contentArchives.js";
 
 export type LevelPlacement =
   | { kind: "outside" }
@@ -38,7 +38,7 @@ export function stepTitle(project: GameProject, step: CampaignStep): string {
   return step.kind === "level"
     ? (project.levels.find((l) => l.id === step.levelId)?.title ??
         "Niveau introuvable")
-    : (campaignOf(project).cinematics.find((f) => f.id === step.cinematicId)
+    : (project.campaign?.cinematics.find((f) => f.id === step.cinematicId)
         ?.title ?? "Cinématique introuvable");
 }
 export function orderedLevels(project: GameProject): LevelDefinition[] {
@@ -68,6 +68,8 @@ function checkPlacement(
   placement: LevelPlacement,
 ): void {
   if (placement.kind === "outside") return;
+  if (isContentArchived(project, "levels", id))
+    throw Error("Désarchive le niveau avant de le placer dans le parcours.");
   const steps = campaignOf(project).steps;
   if (
     placement.beforeId !== null &&

@@ -3,7 +3,7 @@ import type { ImageSize } from './backgroundCorrection.js';
 import type { AiImageProvider } from './aiProviders.js';
 import type { ImageTaskContext, ImageTaskMetadata, ImageTaskStatus } from './imageTasks.js';
 import type { AnimationFrame, AnimationScope } from './presentation/types.js';
-import { characterFolder, poseReference } from './poseGeneration.js';
+import { characterFolder, characterMasterReference } from './poseGeneration.js';
 
 export type AnimationPreset = 'walk' | 'idle' | 'talk' | 'run' | 'jump' | 'custom';
 export type AnimationFacing = 'right' | 'left';
@@ -166,9 +166,9 @@ export function defaultAnimationReference(options: {
     (!options.speciesId || !options.actorSpeciesId || options.actorSpeciesId === options.speciesId),
   );
   const masterRef = actorMatchesTarget && options.actor
-    ? poseReference(options.actor as Actor, options.assets).ref
+    ? characterMasterReference(options.actor, options.assets).ref
     : options.speciesSpriteRef
-      ? poseReference({ asset: options.speciesSpriteRef } as Actor, options.assets).ref
+      ? characterMasterReference({ asset: options.speciesSpriteRef }, options.assets).ref
       : undefined;
 
   if (options.scope === 'cinematic') {

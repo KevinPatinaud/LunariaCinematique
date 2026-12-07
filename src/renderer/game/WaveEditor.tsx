@@ -4,7 +4,11 @@ import {
   enemyRulesSummary,
 } from "../../shared/game/enemyRules.js";
 import type { Asset } from "../../shared/model.js";
-import { EnemyBoardEditor, SpawnPlacementGrid } from "./EnemyBoardEditor.js";
+import {
+  EnemyBoardEditor,
+  SpawnPlacementControl,
+  SpawnPlacementGrid,
+} from "./EnemyBoardEditor.js";
 import React, { useEffect, useState } from "react";
 import {
   activeEnemies,
@@ -19,6 +23,18 @@ import {
   type SpawnGroup,
 } from "../../shared/game/types.js";
 import { Num } from "./BalanceEditor.js";
+
+function newWaveGroup(enemy: EnemyDefinition, count: number): SpawnGroup {
+  return groupForEnemy({
+    id: newId("group"),
+    enemyId: enemy.id,
+    count,
+    lane: -1,
+    start: 0,
+    interval: 3,
+  }, enemy);
+}
+
 export function WaveEditor({
   level,
   enemies,
@@ -78,19 +94,10 @@ export function WaveEditor({
     const next: WaveDefinition = {
       id: newId("wave"),
       seedReward: DEFAULT_WAVE_SEED_REWARD,
-      groups: [
-        {
-          id: newId("group"),
-          enemyId: available[0].id,
-          count: 5,
-          lane: -1,
-          start: 0,
-          interval: 3,
-        },
-      ],
+      groups: occupied ? [] : [newWaveGroup(available[0], 5)],
     };
     update({
-      waves: [...level.waves, occupied ? { ...next, groups: [] } : next],
+      waves: [...level.waves, next],
     });
     setWaveId(next.id);
   };
@@ -209,124 +216,123 @@ export function WaveEditor({
               <span>Intervalle (s)</span>
               <span />
             </div>
-            {wave.groups.map((g, i) => (
-              <div className="gd-spawn-entry" key={g.id}>
-                <div className="gd-spawn-row">
-                  <select
-                    aria-label={`Ennemi du groupe ${i + 1}`}
-                    value={g.enemyId}
-                    onChange={(e) => {
-                      const enemyId = e.target.value;
-                      const next = groupForEnemy(
-                        g,
-                        enemies.find((e) => e.id === enemyId)!,
-                      );
-                      patch(g.id, {
-                        enemyId,
-                        lane: next.lane,
-                        placement: next.placement,
-                      });
-                    }}
-                  >
-                    {enemyChoices(enemies, g.enemyId).map((e) => (
-                      <option value={e.id} key={e.id}>
-                        {e.name}
-                        {e.archived ? " (archivé)" : ""}
-                      </option>
-                    ))}
-                  </select>
-                  <Num
-                    label={`Nombre du groupe ${i + 1}`}
-                    value={g.count}
-                    min={1}
-                    max={256}
-                    integer
-                    change={(v) => patch(g.id, { count: v })}
-                  />
-                  {usesPlacement(enemies.find((e) => e.id === g.enemyId)) ? (
-                    <span className="gd-spawn-position">
-                      Case / zone ci-dessous
-                    </span>
-                  ) : (
+            {wave.groups.map((g, i) => {
+              const enemy = enemies.find((e) => e.id === g.enemyId);
+              const placement =
+                enemy && usesPlacement(enemy)
+                  ? (g.placement ?? groupForEnemy(g, enemy).placement)
+                  : undefined;
+              const plaque = enemy?.id === "plaque";
+              return (
+                <div className="gd-spawn-entry" key={g.id}>
+                  <div className="gd-spawn-row">
                     <select
-                      aria-label={`Allée du groupe ${i + 1}`}
-                      value={g.lane}
-                      onChange={(e) =>
-                        patch(g.id, { lane: Number(e.target.value) })
-                      }
+                      aria-label={`Ennemi du groupe ${i + 1}`}
+                      value={g.enemyId}
+                      onChange={(e) => {
+                        const enemyId = e.target.value;
+                        const next = groupForEnemy(
+                          g,
+                          enemies.find((e) => e.id === enemyId)!,
+                        );
+                        patch(g.id, {
+                          enemyId,
+                          lane: next.lane,
+                          placement: next.placement,
+                        });
+                      }}
                     >
-                      <option value={-1}>
-                        {["advance", "escort"].includes(level.objective.type)
-                          ? "Aléatoire équilibré"
-                          : "Aléatoire"}
-                      </option>
-                      {[0, 1, 2, 3, 4].map((n) => (
-                        <option key={n} value={n}>
-                          Allée {n + 1}
+                      {enemyChoices(enemies, g.enemyId).map((e) => (
+                        <option value={e.id} key={e.id}>
+                          {e.name}
+                          {e.archived ? " (archivé)" : ""}
                         </option>
                       ))}
                     </select>
-                  )}
-                  <Num
-                    label={`Début du groupe ${i + 1}`}
-                    value={g.start}
-                    max={600}
-                    change={(v) => patch(g.id, { start: v })}
-                  />
-                  <Num
-                    label={`Intervalle du groupe ${i + 1}`}
-                    value={g.interval}
-                    min={0.1}
-                    max={120}
-                    change={(v) => patch(g.id, { interval: v })}
-                  />
-                  <button
-                    aria-label={`Retirer le groupe ${i + 1}`}
-                    disabled={wave.groups.length === 1}
-                    onClick={() =>
-                      edit((w) => {
-                        w.groups = w.groups.filter((x) => x.id !== g.id);
-                      })
-                    }
-                  >
-                    ×
-                  </button>
-                </div>
-                {usesPlacement(enemies.find((e) => e.id === g.enemyId)) &&
-                  g.placement && (
+                    <Num
+                      label={`Nombre du groupe ${i + 1}`}
+                      value={g.count}
+                      min={1}
+                      max={256}
+                      integer
+                      change={(v) => patch(g.id, { count: v })}
+                    />
+                    {enemy && placement && plaque ? (
+                      <SpawnPlacementControl
+                        value={placement}
+                        change={(placement) => patch(g.id, { placement, lane: -1 })}
+                        groupNumber={i + 1}
+                        enemyName={enemy.name}
+                        rulesSummary={enemyRulesSummary(enemy, enemies).slice(1).join(" ")}
+                      />
+                    ) : placement ? (
+                      <span className="gd-spawn-position">Case / zone ci-dessous</span>
+                    ) : (
+                      <select
+                        aria-label={`Allée du groupe ${i + 1}`}
+                        value={g.lane}
+                        onChange={(e) =>
+                          patch(g.id, { lane: Number(e.target.value) })
+                        }
+                      >
+                        <option value={-1}>
+                          {["advance", "escort"].includes(level.objective.type)
+                            ? "Aléatoire équilibré"
+                            : "Aléatoire"}
+                        </option>
+                        {[0, 1, 2, 3, 4].map((n) => (
+                          <option key={n} value={n}>
+                            Allée {n + 1}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <Num
+                      label={`Début du groupe ${i + 1}`}
+                      value={g.start}
+                      max={600}
+                      change={(v) => patch(g.id, { start: v })}
+                    />
+                    <Num
+                      label={`Intervalle du groupe ${i + 1}`}
+                      value={g.interval}
+                      min={0.1}
+                      max={120}
+                      change={(v) => patch(g.id, { interval: v })}
+                    />
+                    <button
+                      aria-label={`Retirer le groupe ${i + 1}`}
+                      disabled={wave.groups.length === 1}
+                      onClick={() =>
+                        edit((w) => {
+                          w.groups = w.groups.filter((x) => x.id !== g.id);
+                        })
+                      }
+                    >
+                      ×
+                    </button>
+                  </div>
+                  {enemy && placement && !plaque && (
                     <div className="gd-plaque-placement">
                       <SpawnPlacementGrid
-                        value={g.placement}
+                        value={placement}
                         change={(placement) => patch(g.id, { placement })}
-                        label={`Mode d’apparition de ${enemies.find((e) => e.id === g.enemyId)?.name} du groupe ${i + 1}`}
-                        enemyName={
-                          enemies.find((e) => e.id === g.enemyId)?.name
-                        }
+                        label={`Mode d’apparition de ${enemy.name} du groupe ${i + 1}`}
+                        enemyName={enemy.name}
                       />
-                      <p>
-                        {enemyRulesSummary(
-                          enemies.find((e) => e.id === g.enemyId)!,
-                          enemies,
-                        ).join(" ")}
-                      </p>
+                      <p>{enemyRulesSummary(enemy, enemies).join(" ")}</p>
                     </div>
                   )}
-              </div>
-            ))}
+                </div>
+              );
+            })}
           </div>
           <button
             className="gd-add"
             disabled={wave.groups.length >= 256 || !available.length}
             onClick={() =>
               edit((w) =>
-                w.groups.push({
-                  id: newId("group"),
-                  enemyId: available[0].id,
-                  count: 3,
-                  lane: -1,
-                  start: 0,
-                  interval: 3,
-                }),
+                w.groups.push(newWaveGroup(available[0], 3)),
               )
             }
           >

@@ -282,10 +282,14 @@ test("copying an archived boss selects its active copy and preserves private ani
 test("changing deployment adapts existing groups and undo restores their exact position", async () => {
   await waves();
   await page.getByLabel("Ennemi du groupe 1").selectOption("plaque");
-  await page
+  await page.getByRole("button", { name: "Modifier l’apparition du groupe 1" }).click();
+  const modal = page.getByRole("dialog", { name: "Apparition de Plaque" });
+  await modal.getByLabel("Mode d’apparition").selectOption("cell");
+  await modal
     .getByRole("group", { name: "Position de Plaque", exact: true })
     .getByRole("button", { name: "Allée 4, colonne 3", exact: true })
     .click();
+  await modal.getByRole("button", { name: "Appliquer", exact: true }).click();
   const before = await save();
   await enemy("plaque");
   await page

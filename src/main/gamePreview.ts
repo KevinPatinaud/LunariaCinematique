@@ -18,6 +18,11 @@ export async function validGameRoot(candidate:unknown):Promise<string|null>{
   return root;
  }catch{return null;}
 }
+/** Accept either the Godot game directory itself or the parent Lunaria repository directory. */
+export async function resolveSelectedGameRoot(candidate:unknown):Promise<string|null>{
+ if(typeof candidate!=='string'||!path.isAbsolute(candidate))return null;
+ return (await validGameRoot(candidate)) ?? (await validGameRoot(path.join(candidate,'game')));
+}
 export async function validGodotExecutable(candidate:unknown):Promise<string|null>{
  if(typeof candidate!=='string'||!path.isAbsolute(candidate))return null;
  try{const real=await fs.realpath(candidate),stat=await fs.stat(real);if(!stat.isFile()||process.platform==='win32'&&path.extname(real).toLowerCase()!=='.exe')return null;return real;}catch{return null;}

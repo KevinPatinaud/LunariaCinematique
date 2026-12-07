@@ -1,0 +1,6 @@
+# Vérifications du 4 décembre 2026
+
+- `npm test` réussit avec 1 340 tests passés et 5 ignorés. Le scénario de pose vérifie l’ordre des images, les consignes transmises à Gemini, l’empreinte de l’aperçu et la reprise d’une correction après redémarrage.
+- `npm run build` réussit. Les 11 scénarios Electron simulés des poses et de l’export JPG ont été vérifiés en plusieurs passages. Les parcours de correction et d’utilisation du plan ont été rejoués sur le build final après correction du doublon de formulaire.
+- La comparaison réelle avec Codex réussit sur un projet isolé. Pour la même consigne, Radis tend la main à droite vers l’autre personnage avec le plan, et à gauche avec la case décochée. Les deux poses passent la validation du canal alpha. Les générations exploitent le fournisseur installé sur le poste.
+- Les poses de la première comparaison présentaient des doigts individualisés. Après ajout de la règle d’anatomie de Radis, un nouvel essai Codex donne deux PNG transparents dont les mains suivent le Master, avec des feuilles nervurées d’un seul tenant. Le test automatisé vérifie aussi la règle dans les consignes de correction et de Gemini. La suite Node compte 1 341 réussites et 5 tests ignorés après cet ajout.

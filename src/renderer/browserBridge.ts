@@ -1,12 +1,12 @@
 import { type Asset, type Cinematic, type LibrarySnapshot, type StudioAPI } from '../shared/model.js';
 import { isSafeAssetRef } from '../shared/schema.js';
-import { classifyAsset, prettyName, isImage, isAudio } from '../shared/assets.js';
+import { classifyAsset, prettyName, isBackgroundImage, isAudio } from '../shared/assets.js';
 declare global { interface Window { lunaria?: StudioAPI } }
 let library: LibrarySnapshot | null = null;
 let urls: string[] = [], libraryRevision = 0;
 function releaseUrls() { urls.forEach(URL.revokeObjectURL); urls = []; }
 function assetsFromPaths(paths: { path: string; url: string; bytes: number; modified: number }[]): Asset[] {
-  return paths.filter(p => (isImage(p.path) || isAudio(p.path)) && isSafeAssetRef(`library://${p.path}`)).map(p => ({
+  return paths.filter(p => (isBackgroundImage(p.path) || isAudio(p.path)) && isSafeAssetRef(`library://${p.path}`)).map(p => ({
     ref: `library://${p.path}` as const, path: p.path, name: prettyName(p.path), folder: p.path.split('/').slice(0, -1).join('/'),
     kind: classifyAsset(p.path), bytes: p.bytes, modified: p.modified, url: p.url, thumbnail: p.url
   })).sort((a,b) => a.path.localeCompare(b.path, 'fr'));
@@ -43,7 +43,7 @@ const browser: StudioAPI = {
   onCloseRequested() { return () => undefined; },
   async chooseLibrary() {
     const files = await pickFiles(true); if (!files?.length) return null;
-    const retained = [...files].filter(file => (isImage(file.name) || isAudio(file.name)) && file.size > 0);
+    const retained = [...files].filter(file => (isBackgroundImage(file.name) || isAudio(file.name)) && file.size > 0);
     if (retained.length > 10000) throw new Error('Bibliothèque trop volumineuse : maximum 10 000 ressources.');
     const paths = retained.map(file => {
       const url = URL.createObjectURL(file);
@@ -68,6 +68,10 @@ const browser: StudioAPI = {
   async refreshLibrary() { return library; },
   async revealLibraryAsset() { throw new Error('L’Explorateur est accessible depuis l’application de bureau.'); },
   async importImages() { throw new Error('L’import d’images dans la bibliothèque est disponible dans l’application Electron.'); },
+  async startGifAdaptation() { throw new Error('L’adaptation GIF est disponible dans l’application Electron.'); },
+  async getGifAdaptation() { throw new Error('L’adaptation GIF est disponible dans l’application Electron.'); },
+  async discardGifAdaptation() {},
+  async applyGifAdaptation() { throw new Error('L’adaptation GIF est disponible dans l’application Electron.'); },
   async beginJpgExport() { return desktopOnly(); },
   async prepareBackgroundCorrection() { return desktopOnly(); },
   async listImageTasks() { return []; },
@@ -82,9 +86,11 @@ const browser: StudioAPI = {
   async getBackgroundCorrection() { return desktopOnly(); },
   async cancelBackgroundCorrection() { return desktopOnly(); },
   async applyBackgroundCorrection() { return desktopOnly(); },
+  async createStartupCrop() { return desktopOnly(); },
   async revealBackgroundBackup() { return desktopOnly(); },
   async startTerrainGeneration() { return desktopOnly(); },
   async startPoseGeneration() { return desktopOnly(); },
+  async revisePoseGeneration() { return desktopOnly(); },
   async getPoseGeneration() { return desktopOnly(); },
   async cancelPoseGeneration() { return desktopOnly(); },
   async applyPoseGeneration() { return desktopOnly(); },

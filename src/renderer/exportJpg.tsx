@@ -3,8 +3,11 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import type { Asset, Shot } from '../shared/model.js';
 import type { GameProject } from '../shared/game/types.js';
+import { isGif } from '../shared/assets.js';
 import { Scene } from './components/Scene.js';
 import { api } from './browserBridge.js';
+import { imageSizes } from './presentation/AnimationPreview.js';
+import { gifPoster } from './gifMedia.js';
 
 const WIDTH = 1600, HEIGHT = 900;
 
@@ -37,19 +40,19 @@ export async function renderShotJpg(shot: Shot, assets: Asset[], project: GamePr
   document.body.append(host);
   const root = createRoot(host);
   try {
-    flushSync(() => root.render(<Scene exporting shot={shot} assets={assets} presentationProject={project}
+    const renderScene = () => flushSync(() => root.render(<Scene exporting shot={shot} assets={assets} presentationProject={project}
       catalogMatches={catalogMatches} selection={{ kind: 'shot' }} onSelect={() => undefined}
       onUpdate={() => undefined} playing={false} elapsed={0} activeBubble={0}
       onAdvance={() => undefined} onDropAsset={() => undefined} guides={false}/>));
+    renderScene();
     const source = host.querySelector('svg.scene-svg');
     if (!source) throw new Error('Scène du plan introuvable.');
-    const svg = source.cloneNode(true) as SVGSVGElement;
-    svg.setAttribute('width', String(WIDTH));
-    svg.setAttribute('height', String(HEIGHT));
     const references = new Map(assets.map(asset => [asset.url, asset.ref]));
-    for (const image of svg.querySelectorAll('image')) {
-      const href = image.getAttribute('href');
-      if (!href) continue;
+    const embeddedImages = new Map<string, string>();
+    const imageUrls = new Set(Array.from(source.querySelectorAll('image'), image => image.getAttribute('href') ?? ''));
+    imageUrls.delete('');
+    const needsLayout = [...imageUrls].some(url => !imageSizes.has(url));
+    for (const href of imageUrls) {
       let embedded = imageCache.get(href);
       if (!embedded) {
         const ref = references.get(href);
@@ -59,10 +62,24 @@ export async function renderShotJpg(shot: Shot, assets: Asset[], project: GamePr
           if (!response.ok) throw new Error(`Image introuvable pour « ${shot.name} » : ${href}`);
           embedded = await dataUrl(await response.blob());
         }
+        if (ref && isGif(ref)) embedded = await gifPoster(embedded);
         if (imageCache.size >= 8) imageCache.delete(imageCache.keys().next().value!);
         imageCache.set(href, embedded);
       }
-      image.setAttribute('href', embedded);
+      embeddedImages.set(href, embedded);
+      if (!imageSizes.has(href)) {
+        const decoded = await loadImage(embedded);
+        imageSizes.set(href, { width: decoded.naturalWidth, height: decoded.naturalHeight });
+      }
+    }
+    // Panorama crops and atlas positions depend on the natural image dimensions.
+    if (needsLayout) renderScene();
+    const svg = source.cloneNode(true) as SVGSVGElement;
+    svg.setAttribute('width', String(WIDTH));
+    svg.setAttribute('height', String(HEIGHT));
+    for (const image of svg.querySelectorAll('image')) {
+      const embedded = embeddedImages.get(image.getAttribute('href') ?? '');
+      if (embedded) image.setAttribute('href', embedded);
     }
     const xml = new XMLSerializer().serializeToString(svg);
     const svgUrl = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml;charset=utf-8' }));

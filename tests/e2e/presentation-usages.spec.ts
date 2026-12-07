@@ -89,7 +89,9 @@ test("live presentation uses protect closed and unplaced films, follow undo, and
 
     // Editing a closed film changes the index immediately; no refresh request is needed.
     await page.locator(".studio-modebar").getByRole("button", { name: "Cinématiques", exact: true }).click();
-    await page.getByLabel("Cinématique du projet").selectOption("usage_film_0");
+    await page.getByRole("button", { name: "Cinématique du projet" }).click();
+    await page.getByRole("region", { name: "Choisir une cinématique" })
+      .getByRole("button", { name: "Film fermé", exact: true }).click();
     await page.getByRole("button", { name: "Sélectionner Acteur Film fermé", exact: true }).click();
     await page.getByLabel("Source de l’acteur", { exact: true }).selectOption("static");
     await inspectProtected();

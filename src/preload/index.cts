@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { StudioAPI, LibrarySnapshot } from '../shared/model.js';
-import type { AndroidDeploymentEvent } from '../shared/game/types.js';
+import type { AndroidDeploymentEvent, CampaignPublishExecuteOptions, CampaignPublishProgressEvent, PlayStoreReleaseProgressEvent, PlayStoreReleaseRequest } from '../shared/game/types.js';
 const api: StudioAPI = {
   bootstrap: () => ipcRenderer.invoke('studio:bootstrap'),
   chooseLibrary: () => ipcRenderer.invoke('library:choose'),
@@ -20,9 +20,11 @@ const api: StudioAPI = {
   getBackgroundCorrection: id => ipcRenderer.invoke('background-correction:get', id),
   cancelBackgroundCorrection: id => ipcRenderer.invoke('background-correction:cancel', id),
   applyBackgroundCorrection: id => ipcRenderer.invoke('background-correction:apply', id),
+  createStartupCrop: request => ipcRenderer.invoke('startup-crop:create', request),
   revealBackgroundBackup: id => ipcRenderer.invoke('background-correction:reveal-backup', id),
   startTerrainGeneration: request => ipcRenderer.invoke('terrain-generation:start', request),
-  startPoseGeneration: request => ipcRenderer.invoke('pose-generation:start', request),
+  startPoseGeneration: (request, scenePreview) => ipcRenderer.invoke('pose-generation:start', request, scenePreview),
+  revisePoseGeneration: (id, instructions) => ipcRenderer.invoke('pose-generation:revise', id, instructions),
   getPoseGeneration: id => ipcRenderer.invoke('pose-generation:get', id),
   cancelPoseGeneration: id => ipcRenderer.invoke('pose-generation:cancel', id),
   applyPoseGeneration: id => ipcRenderer.invoke('pose-generation:apply', id),
@@ -33,7 +35,11 @@ const api: StudioAPI = {
   getTerrainGeneration: id => ipcRenderer.invoke('terrain-generation:get', id),
   cancelTerrainGeneration: id => ipcRenderer.invoke('terrain-generation:cancel', id),
   applyTerrainGeneration: id => ipcRenderer.invoke('terrain-generation:apply', id),
-  importImages: () => ipcRenderer.invoke('library:import-images'),
+  importImages: includeGif => ipcRenderer.invoke('library:import-images', includeGif),
+  startGifAdaptation: (ref, libraryRoot) => ipcRenderer.invoke('gif-adaptation:start', ref, libraryRoot),
+  getGifAdaptation: id => ipcRenderer.invoke('gif-adaptation:get', id),
+  discardGifAdaptation: id => ipcRenderer.invoke('gif-adaptation:discard', id),
+  applyGifAdaptation: id => ipcRenderer.invoke('gif-adaptation:apply', id),
   beginJpgExport: (title, count) => ipcRenderer.invoke('cinematic-jpg:begin', title, count),
   writeJpgFrame: (id, index, dataUrl) => ipcRenderer.invoke('cinematic-jpg:write', id, index, dataUrl),
   imageDataForJpg: ref => ipcRenderer.invoke('cinematic-jpg:image', ref),
@@ -68,6 +74,15 @@ contextBridge.exposeInMainWorld('lunariaGame', {
   testAbility:(project:unknown,sourceId:string,abilityId:string,targetId:string)=>ipcRenderer.invoke('game:test-ability',project,sourceId,abilityId,targetId),
   playLevel:(project:unknown,levelId:string)=>ipcRenderer.invoke('game:play-level',project,levelId),
   build:(project:unknown,target:'windows'|'android')=>ipcRenderer.invoke('game:build',project,target),
+  preparePlayStoreRelease:(project:unknown)=>ipcRenderer.invoke('game:play-store-prepare',project),
+  buildPlayStoreRelease:(project:unknown,request:PlayStoreReleaseRequest)=>ipcRenderer.invoke('game:play-store-build',project,request),
+  onPlayStoreReleaseProgress:(callback:(progress:PlayStoreReleaseProgressEvent)=>void)=>{
+    const listener=(_event:unknown,progress:PlayStoreReleaseProgressEvent)=>callback(progress);
+    ipcRenderer.on('game:play-store-progress',listener);
+    return()=>ipcRenderer.removeListener('game:play-store-progress',listener);
+  },
+  revealPlayStoreArtifact:(filePath:string)=>ipcRenderer.invoke('game:play-store-reveal',filePath),
+  openPlayConsole:()=>ipcRenderer.invoke('game:play-store-console'),
   deployAndroid:(project:unknown,requestId:string)=>ipcRenderer.invoke('game:deploy-android',project,requestId),
   onAndroidDeploymentProgress:(callback:(progress:AndroidDeploymentEvent)=>void)=>{
     const listener=(_event:unknown,progress:AndroidDeploymentEvent)=>callback(progress);
@@ -75,6 +90,16 @@ contextBridge.exposeInMainWorld('lunariaGame', {
     return()=>ipcRenderer.removeListener('game:android-deployment-progress',listener);
   },
   publish:(project:unknown)=>ipcRenderer.invoke('game:publish',project),
+  preparePublish:(project:unknown,gameRoot?:string)=>ipcRenderer.invoke('game:publish-prepare',project,gameRoot),
+  executePublish:(project:unknown,options:CampaignPublishExecuteOptions)=>ipcRenderer.invoke('game:publish-execute',project,options),
+  choosePublishGameRoot:()=>ipcRenderer.invoke('game:publish-choose-root'),
+  onPublishProgress:(callback:(progress:CampaignPublishProgressEvent)=>void)=>{
+    const listener=(_event:unknown,progress:CampaignPublishProgressEvent)=>callback(progress);
+    ipcRenderer.on('game:publish-progress',listener);
+    return()=>ipcRenderer.removeListener('game:publish-progress',listener);
+  },
   publishWeb:(project:unknown)=>ipcRenderer.invoke('game:publish-web',project),
-  checkCampaign:(project:unknown)=>ipcRenderer.invoke('campaign:check',project)
+  checkCampaign:(project:unknown)=>ipcRenderer.invoke('campaign:check',project),
+  inspectMissingAssets:(refs:unknown)=>ipcRenderer.invoke('game:inspect-missing-assets',refs),
+  restoreMissingAssets:(refs:unknown)=>ipcRenderer.invoke('game:restore-missing-assets',refs)
 });

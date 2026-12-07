@@ -5,10 +5,12 @@ import { ensureLogic } from "./logicDefaults.js";
 import { logicFilmIds } from "./logic.js";
 import { combatIssues } from "./combatValidation.js";
 import { ensureCombat } from "./combatDefaults.js";
-import { safeMoviePath } from "./campaign.js";
+import { ensureCampaign, safeMoviePath } from "./campaign.js";
 import { homeScreenIssues } from "./homeScreenValidation.js";
+import { startupScreenIssues } from "./startupScreen.js";
 import { lunaIssues } from "./lunasValidation.js";
-import { validationIssues as cinematicIssues } from "../schema.js";
+import { isSafeAssetRef, validationIssues as cinematicIssues } from "../schema.js";
+import type { AssetRef } from "../model.js";
 import { AUTHORING_GAME_SCHEMA, type Rule } from "./schema.js";
 import { ENEMY_FIRST_COLUMN } from "./boardPlacement.js";
 import { totalEnemies, type GameProject } from "./types.js";
@@ -22,6 +24,9 @@ export interface GameIssue {
   path: string;
   message: string;
   levelId?: string;
+  filmId?: string;
+  shotId?: string;
+  assetRef?: AssetRef;
   severity: "error" | "warning";
 }
 export function walkRule(
@@ -128,6 +133,25 @@ export function gameIssues(input: unknown): GameIssue[] {
         message,
         severity: "error",
       });
+  }
+  const selectionIds = new Set<string>();
+  for (const [i, sel] of (p.cinematicSelections ?? []).entries()) {
+    const selPath = `cinematicSelections[${i}]`;
+    if (selectionIds.has(sel.id))
+      issues.push({
+        path: selPath,
+        message: `Sélection en double pour la cinématique : ${sel.id}`,
+        severity: "error",
+      });
+    selectionIds.add(sel.id);
+    for (const ref of [...sel.pinned, ...(sel.hidden ?? [])]) {
+      if (!isSafeAssetRef(ref))
+        issues.push({
+          path: selPath,
+          message: `Référence de ressource interdite : ${ref}`,
+          severity: "error",
+        });
+    }
   }
   const plants = new Set(p.balance.plants.map((x) => x.id)),
     enemies = new Set(p.balance.enemies.map((x) => x.id));
@@ -431,7 +455,7 @@ export function gameIssues(input: unknown): GameIssue[] {
         "warning",
       );
     if (!used.size && p.levels.length > 0)
-      add("campaign.steps", "Ajoute au moins un niveau à la campagne.");
+      add("campaign.steps", "Ajoute au moins un niveau à la campagne avant de la publier.", "warning");
     const unused = p.levels.length - used.size;
     if (unused > 0)
       add(
@@ -453,6 +477,7 @@ export function gameIssues(input: unknown): GameIssue[] {
     ...logicIssues(p),
     ...presentationIssues(p),
     ...homeScreenIssues(p),
+    ...startupScreenIssues(p.startupScreen),
     ...lunaIssues(p),
   );
   return issues;
@@ -487,6 +512,7 @@ export function parseGameProject(value: unknown): GameProject {
         .join("\n"),
     );
   const copy = structuredClone(normalized) as GameProject;
+  if (copy.contentArchives) ensureCampaign(copy);
   ensureCombat(copy);
   ensureLogic(copy);
   ensurePresentation(copy);
@@ -526,6 +552,7 @@ export function parseGameDraft(value: unknown): GameProject {
       "Le brouillon présente une structure invalide. " + issues[0].message,
     );
   const draft = structuredClone(value) as GameProject;
+  if (draft.contentArchives) ensureCampaign(draft);
   if (
     draft.schemaVersion >= 2 &&
     (!draft.combat ||

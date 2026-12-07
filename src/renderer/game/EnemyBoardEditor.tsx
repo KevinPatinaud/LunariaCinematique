@@ -15,6 +15,7 @@ import {
   paintEnemy,
 } from "../../shared/game/boardPlacement.js";
 import { ImagePreview } from "../presentation/ImagePicker.js";
+import { StudioDialog } from "../components/StudioDialog.js";
 import { Num } from "./BalanceEditor.js";
 
 function Portrait({
@@ -288,17 +289,95 @@ export function EnemyBoardEditor({
   );
 }
 
-/** Click a cell, or two opposite corners for an random placement area. */
+function describePlacement(area: SpawnArea) {
+  const rows =
+    area.rowMin === area.rowMax
+      ? `Allée ${area.rowMin + 1}`
+      : `Allées ${area.rowMin + 1}–${area.rowMax + 1}`;
+  const columns =
+    area.colMin === area.colMax
+      ? `colonne ${area.colMin + 1}`
+      : `colonnes ${area.colMin + 1}–${area.colMax + 1}`;
+  return `${rows} · ${columns}`;
+}
+
+export function SpawnPlacementControl({
+  value,
+  change,
+  groupNumber,
+  enemyName,
+  rulesSummary,
+}: {
+  value: SpawnArea;
+  change: (area: SpawnArea) => void;
+  groupNumber: number;
+  enemyName: string;
+  rulesSummary: string;
+}) {
+  const [draft, setDraft] = useState<SpawnArea | null>(null);
+  const [pendingCorner, setPendingCorner] = useState(false);
+  const position = describePlacement(value);
+  const close = () => {
+    setDraft(null);
+    setPendingCorner(false);
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className="gd-spawn-position-button"
+        aria-label={`Modifier l’apparition du groupe ${groupNumber}`}
+        aria-description={position}
+        aria-haspopup="dialog"
+        onClick={() => setDraft(value)}
+      >
+        Modifier l’apparition
+        <small>{position}</small>
+      </button>
+      {draft && (
+        <StudioDialog title={`Apparition de ${enemyName}`} onClose={close}>
+          <SpawnPlacementGrid
+            value={draft}
+            change={setDraft}
+            label="Mode d’apparition"
+            enemyName={enemyName}
+            onPendingCorner={setPendingCorner}
+          />
+          {rulesSummary && <p className="gd-spawn-rules-summary">{rulesSummary}</p>}
+          <div className="modal-actions">
+            <button type="button" className="button subtle" onClick={close}>
+              Annuler
+            </button>
+            <button
+              type="button"
+              className="button primary gd-primary"
+              disabled={pendingCorner}
+              onClick={() => {
+                change(draft);
+                close();
+              }}
+            >
+              Appliquer
+            </button>
+          </div>
+        </StudioDialog>
+      )}
+    </>
+  );
+}
+
 export function SpawnPlacementGrid({
   value,
   change,
   label,
-  enemyName = "l’ennemi",
+  enemyName,
+  onPendingCorner,
 }: {
   value: SpawnArea;
   change: (area: SpawnArea) => void;
   label: string;
-  enemyName?: string;
+  enemyName: string;
+  onPendingCorner?: (pending: boolean) => void;
 }) {
   const [zone, setZone] = useState(
       value.rowMin !== value.rowMax || value.colMin !== value.colMax,
@@ -311,6 +390,7 @@ export function SpawnPlacementGrid({
     }
     if (!corner) {
       setCorner({ row, col });
+      onPendingCorner?.(true);
       return;
     }
     change({
@@ -320,6 +400,7 @@ export function SpawnPlacementGrid({
       colMax: Math.max(corner.col, col),
     });
     setCorner(null);
+    onPendingCorner?.(false);
   };
   return (
     <div className="gd-plaque-grid-editor">
@@ -331,6 +412,7 @@ export function SpawnPlacementGrid({
           onChange={(e) => {
             setZone(e.target.value === "zone");
             setCorner(null);
+            onPendingCorner?.(false);
             if (e.target.value === "cell")
               change({ ...value, rowMax: value.rowMin, colMax: value.colMin });
           }}
@@ -339,7 +421,7 @@ export function SpawnPlacementGrid({
           <option value="zone">Case aléatoire dans une zone</option>
         </select>
       </label>
-      <p>
+      <p role="status">
         {zone
           ? corner
             ? "Clique sur le coin opposé pour terminer la zone."
@@ -385,10 +467,7 @@ export function SpawnPlacementGrid({
           }),
         )}
       </div>
-      <small>
-        Allées {value.rowMin + 1}–{value.rowMax + 1} · colonnes{" "}
-        {value.colMin + 1}–{value.colMax + 1}
-      </small>
+      <small>{describePlacement(value)}</small>
     </div>
   );
 }

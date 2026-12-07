@@ -7,7 +7,9 @@ import {
   type LevelPlacement,
 } from "../../shared/game/levelManagement.js";
 import { useProjectSession } from "../project/ProjectSessionContext.js";
-import type { Asset, AssetRef } from "../../shared/model.js";
+import type { Asset, AssetRef, LibrarySnapshot } from "../../shared/model.js";
+import { cleanIpcErrorMessage } from "../../shared/errorMessage.js";
+import { gameAPI } from "./bridge.js";
 import { animationOwnerId } from "../../shared/presentation/ownership.js";
 import type { PresentationSection } from "../../shared/presentation/types.js";
 import {
@@ -18,6 +20,10 @@ import { BehaviorEditor } from "./BehaviorEditor.js";
 import { VariableEditor } from "./VariableEditor.js";
 import { BalanceAuditView } from "./BalanceAuditView.js";
 import { LunaEconomyEditor } from "./LunaEconomyEditor.js";
+import {
+  StartupScreenEditor,
+  type StartupScreenEditorHandle,
+} from "./StartupScreenEditor.js";
 import { CombatEditor } from "./CombatEditor.js";
 import {
   LevelsWorkspace,
@@ -27,6 +33,8 @@ import React, {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useMemo,
+  useRef,
   useState,
 } from "react";
 import { type HistoryAction } from "../../shared/history.js";
@@ -56,10 +64,14 @@ export interface GameEditorHandle {
   navigate(section: GameSection, targetId?: string, detailTab?: LevelDetailTab): void;
   createLevel(): void;
   showChecks(): void;
+  flushPendingDrafts(): void;
+  startupImageEditor(): StartupScreenEditorHandle | null;
 }
 
 interface Props {
   assets: Asset[];
+  libraryRoot?: string;
+  onLibraryUpdated?: (snapshot: LibrarySnapshot) => void;
   active: boolean;
   section: GameSection;
   onSelectSection: (section: GameSection) => void;
@@ -67,7 +79,8 @@ interface Props {
   showIssues: boolean;
   onShowIssuesChange: (open: boolean) => void;
   onPlayLevel: (levelId: string) => void;
-  onOpenFilm: (film: CampaignFilm) => Promise<void>;
+  onOpenFilm: (film: Pick<CampaignFilm, "documentId">, shotId?: string) => Promise<void>;
+  onDeleteFilm: (id: string) => Promise<{ deleted: boolean; error?: string } | undefined>;
   onBackupCampaign: () => void;
 }
 
@@ -75,6 +88,8 @@ export const GameEditor = forwardRef<GameEditorHandle, Props>(
   function GameEditor(
     {
       assets,
+      libraryRoot,
+      onLibraryUpdated,
       active,
       section,
       onSelectSection,
@@ -83,6 +98,7 @@ export const GameEditor = forwardRef<GameEditorHandle, Props>(
       onShowIssuesChange,
       onPlayLevel,
       onOpenFilm,
+      onDeleteFilm,
       onBackupCampaign,
     },
     ref,
@@ -125,6 +141,64 @@ export const GameEditor = forwardRef<GameEditorHandle, Props>(
       [continent, setContinent] = useState(-1);
 
     const errors = issues.filter((x) => x.severity === "error");
+    const missingAssetRefs = useMemo(
+      () =>
+        [
+          ...new Set(
+            issues
+              .map((issue) => issue.assetRef)
+              .filter((ref): ref is AssetRef => !!ref),
+          ),
+        ],
+      [issues],
+    );
+    const missingAssetKey = missingAssetRefs.join("\0");
+    const [recoverableAssets, setRecoverableAssets] = useState<AssetRef[]>([]);
+    const [restoringAssets, setRestoringAssets] = useState(false);
+
+    useEffect(() => {
+      if (!showIssues || !missingAssetRefs.length) {
+        setRecoverableAssets([]);
+        return;
+      }
+      let alive = true;
+      void gameAPI
+        .inspectMissingAssets(missingAssetRefs)
+        .then((result) => {
+          if (alive) setRecoverableAssets(result.recoverable);
+        })
+        .catch(() => {
+          if (alive) setRecoverableAssets([]);
+        });
+      return () => {
+        alive = false;
+      };
+    }, [showIssues, libraryRoot, missingAssetKey]);
+
+    const restoreMissingAssets = async () => {
+      if (!recoverableAssets.length || restoringAssets) return;
+      setRestoringAssets(true);
+      try {
+        const result = await gameAPI.restoreMissingAssets(recoverableAssets);
+        if (result.library) onLibraryUpdated?.(result.library);
+        setRecoverableAssets([]);
+        if (result.restored.length) {
+          setMessage(
+            `${result.restored.length} ressource${result.restored.length > 1 ? "s" : ""} restaurée${result.restored.length > 1 ? "s" : ""} dans la bibliothèque depuis la copie du jeu.`,
+          );
+        } else if (result.skipped.length) {
+          setMessage(
+            "Les ressources existent déjà dans la bibliothèque. Actualise la bibliothèque si besoin.",
+          );
+        } else {
+          setMessage("Aucune ressource manquante n’a pu être restaurée depuis le jeu.");
+        }
+      } catch (error) {
+        setMessage(cleanIpcErrorMessage(error));
+      } finally {
+        setRestoringAssets(false);
+      }
+    };
 
     const level =
       project.levels.find((l) => l.id === levelId) ?? project.levels[0];
@@ -193,6 +267,7 @@ export const GameEditor = forwardRef<GameEditorHandle, Props>(
     async function run(fn: () => Promise<void>) {
       await session.run(fn);
     }
+    const startupScreenEditorRef = useRef<StartupScreenEditorHandle>(null);
     useImperativeHandle(ref, () => ({
       navigate: (next, targetId, detailTab) => {
         selectSection(next);
@@ -215,6 +290,10 @@ export const GameEditor = forwardRef<GameEditorHandle, Props>(
       },
       showChecks: () => {
         if (!busy) onShowIssuesChange(true);
+      },
+      startupImageEditor: () => startupScreenEditorRef.current,
+      flushPendingDrafts: () => {
+        startupScreenEditorRef.current?.flushDraft();
       },
     }));
 
@@ -291,16 +370,20 @@ export const GameEditor = forwardRef<GameEditorHandle, Props>(
       setLevelId(id);
       setDuplicateOpen(false);
     };
-    const remove = () =>
+    const removeLevelById = (targetId: string) =>
       run(async () => {
-        if (!level || !(await api.confirmDelete(level.title))) return;
+        const target = session.project.levels.find((l) => l.id === targetId);
+        if (!target || !(await api.confirmDelete(target.title))) return;
         const next = structuredClone(session.project),
-          i = next.levels.findIndex((l) => l.id === level.id);
+          i = next.levels.findIndex((l) => l.id === targetId);
         if (i < 0) return;
-        deleteProjectLevel(next, level.id);
+        deleteProjectLevel(next, targetId);
         action({ type: "commit", value: next, label: "Supprimer le niveau" });
-        setLevelId(next.levels[Math.min(i, next.levels.length - 1)]?.id ?? "");
+        if (targetId === levelId)
+          setLevelId(next.levels[Math.min(i, next.levels.length - 1)]?.id ?? "");
       });
+    const remove = () =>
+      level ? removeLevelById(level.id) : Promise.resolve();
     const playLevel = () => {
       if (level) onPlayLevel(level.id);
     };
@@ -371,6 +454,7 @@ export const GameEditor = forwardRef<GameEditorHandle, Props>(
       if (target) return "Niveau · " + target.title;
       const labels: Record<string, string> = {
         homeScreen: "Données d’accueil",
+        startupScreen: "Écran de démarrage",
         lunas: "Économie Luna",
         rewards: "Récompenses",
         presentation: "Animations et sons",
@@ -385,6 +469,11 @@ export const GameEditor = forwardRef<GameEditorHandle, Props>(
       );
     }
     function openIssue(issue: GameIssue) {
+      if (issue.filmId) {
+        onShowIssuesChange(false);
+        void run(() => onOpenFilm({ documentId: issue.filmId! }, issue.shotId));
+        return;
+      }
       const target = issueLevel(issue),
         issuePath = issue.path.replace(/^projet\./, "");
       if (target) {
@@ -406,14 +495,20 @@ export const GameEditor = forwardRef<GameEditorHandle, Props>(
         );
       } else if (issuePath.startsWith("lunas.")) {
         setSection("lunas");
+      } else if (issuePath === "startupScreen" || issuePath.startsWith("startupScreen.")) {
+        setSection("startupScreen");
       } else if (issuePath.startsWith("presentation.")) {
         const parts = issuePath.split(".");
-        setSection(
-          (["animations", "profiles", "audio", "vfx"].includes(parts[1])
-            ? parts[1]
-            : "animations") as PresentationSection,
-        );
-        setCombatId(parts[2] ?? "");
+        if (parts[1] === "animations" && parts[2]) {
+          openAnimationDefinition(parts[2]);
+        } else {
+          setSection(
+            (["animations", "profiles", "audio", "vfx"].includes(parts[1])
+              ? parts[1]
+              : "animations") as PresentationSection,
+          );
+          setCombatId(parts[2] ?? "");
+        }
       } else if (issuePath.startsWith("logic.")) {
         const parts = issuePath.split(".");
         setSection(parts[1] === "variables" ? "variables" : "behaviors");
@@ -480,7 +575,19 @@ export const GameEditor = forwardRef<GameEditorHandle, Props>(
           </div>
         )}
         <fieldset className="gd-body" disabled={busy}>
-          {section === "lunas" ? (
+          <StartupScreenEditor
+            ref={startupScreenEditorRef}
+            key={`${epoch}:${libraryRoot ?? ""}`}
+            screen={project.startupScreen}
+            assets={assets}
+            libraryRoot={libraryRoot}
+            visible={active && section === "startupScreen"}
+            apply={(screen) => change((next) => {
+              if (screen) next.startupScreen = screen;
+              else delete next.startupScreen;
+            }, "", "Modifier l’écran de démarrage")}
+          />
+          {section === "startupScreen" ? null : section === "lunas" ? (
             <LunaEconomyEditor
               project={project}
               change={(edit, key, label) => change(edit, key, label, true)}
@@ -564,6 +671,8 @@ export const GameEditor = forwardRef<GameEditorHandle, Props>(
                 setSection("levels");
               }}
               openFilm={(film) => run(() => onOpenFilm(film))}
+              deleteLevel={removeLevelById}
+              deleteFilm={onDeleteFilm}
             />
           ) : section === "audit" ? (
             <BalanceAuditView
@@ -642,6 +751,7 @@ export const GameEditor = forwardRef<GameEditorHandle, Props>(
             />
           ) : (
             <LevelsWorkspace
+              key={epoch}
               project={project}
               level={level}
               assets={assets}
@@ -769,6 +879,36 @@ export const GameEditor = forwardRef<GameEditorHandle, Props>(
                 Choisis un point pour ouvrir la partie à corriger. Les
                 avertissements ne bloquent pas la publication.
               </p>
+              {recoverableAssets.length > 0 && (
+                <div
+                  className="gd-issue-recovery"
+                  role="region"
+                  aria-label="Restaurer les ressources manquantes"
+                >
+                  <div>
+                    <strong>
+                      {recoverableAssets.length} ressource
+                      {recoverableAssets.length > 1 ? "s" : ""} récupérable
+                      {recoverableAssets.length > 1 ? "s" : ""} depuis la copie du jeu
+                    </strong>
+                    <p>
+                      {recoverableAssets.length > 1
+                        ? "Ces fichiers manquent dans la bibliothèque source mais existent encore dans game/LunariaArtLibrary."
+                        : "Ce fichier manque dans la bibliothèque source mais existe encore dans game/LunariaArtLibrary."}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="gd-primary"
+                    disabled={busy || restoringAssets}
+                    onClick={() => void restoreMissingAssets()}
+                  >
+                    {restoringAssets
+                      ? "Restauration en cours…"
+                      : `Restaurer ${recoverableAssets.length} ressource${recoverableAssets.length > 1 ? "s" : ""} dans la bibliothèque`}
+                  </button>
+                </div>
+              )}
               {issues.length ? (
                 issues.map((issue, index) => {
                   const path = issue.path.replace(/^projet\./, "");

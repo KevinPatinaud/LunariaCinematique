@@ -23,6 +23,7 @@ export function ExitInspector({actor, change, duration, preview}: {actor: Actor;
       <label className="field"><span>Durée (s)</span><NumberInput label="Durée de la sortie" min={0.1} max={10} value={exit.duration} onCommit={duration => change({exit: {...exit, duration}}, 'exit-duration')}/></label>
       <label className="field"><span>Délai de disparition (s)</span><NumberInput label="Délai de disparition" min={0} max={300} value={exit.start} onCommit={start => change({exit: {...exit, start}}, 'exit-start')}/></label>
     </div><p className="field-hint">Le délai commence au début du plan. Une fois sorti, l’élément reste invisible.</p>
+      {exit.preset === 'fade' && actor.movement?.enabled && <p className="field-hint">Le trajet A → B continue pendant le fondu. Pour que l’élément disparaisse à l’arrivée en B, fais coïncider la fin du fondu avec celle du trajet.</p>}
       {exit.start + exit.duration > duration && <p className="inline-warning">La sortie dépasse la durée minimale du plan. Allonge le plan pour la voir entièrement sans attente de dialogue.</p>}
     </>}
     <button className="button subtle full" onClick={preview}><Icon name="play" size={14}/> Tester les animations de l’élément</button>

@@ -92,16 +92,18 @@ test("cross-film and cross-mode undo follows the edited object and keeps a singl
   await page.getByRole("button", { name: "Nouvelle cinématique" }).click();
   await page.getByLabel("Titre de la cinématique").fill("Film B");
   await page.getByLabel("Titre de la cinématique").press("Tab");
-  await page.getByLabel("Cinématique du projet").selectOption("film_A");
+  const filmSwitcher = page.getByRole("button", { name: "Cinématique du projet" });
+  const filmMenu = page.getByRole("region", { name: "Choisir une cinématique" });
+  await filmSwitcher.click();
+  await filmMenu.getByRole("button", { name: "Film A", exact: true }).click();
   await page.getByLabel("Titre de la cinématique").fill("Film A modifié");
   await page.getByLabel("Titre de la cinématique").press("Tab");
   await mode("Niveaux").click();
   await page.getByRole("button", { name: "+ Créer un niveau" }).first().click();
   await page.getByLabel("Continent du niveau").selectOption("2");
   await mode("Cinématiques").click();
-  await page
-    .getByLabel("Cinématique du projet")
-    .selectOption({ label: "Film B" });
+  await filmSwitcher.click();
+  await filmMenu.getByRole("button", { name: "Film B", exact: true }).click();
   await undo();
   await expect(mode("Niveaux")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("Continent du niveau")).toHaveValue("0");

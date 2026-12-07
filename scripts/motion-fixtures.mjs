@@ -20,10 +20,11 @@ for (const movement of [
 ]) {
   const actor = { ...newActor(asset, 0.8, 0.18, 0.36), id: 'curved-actor',
     movement: { enabled: true, duration: 2, delay: 0.5, ...movement } };
+  actor.exit = movement.repeat === 'once' ? { preset: 'fade', start: 1, duration: 1 } : undefined;
   for (const elapsed of [0.5, 0.8, 1.5, 2.31, 2.5, 2.69, 4.5]) {
     const pose = actorPose(actor, elapsed);
     const timing = movementTimingAt(actor, elapsed);
-    vectors.push({ actor, elapsed, expected: { x: pose.x, y: pose.y },
+    vectors.push({ actor, elapsed, expected: { x: pose.x, y: pose.y, ...(actor.exit ? { opacity: pose.opacity } : {}) },
       expectedTiming: { traveled_px: timing.traveledPx, direction_x: timing.directionX } });
   }
 }

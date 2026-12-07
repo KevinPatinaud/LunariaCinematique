@@ -1,4 +1,5 @@
 import React from 'react';
+import { Icon } from './Icon.js';
 import './contentArchive.css';
 
 export type ArchiveFilter = 'all' | 'active' | 'archived';
@@ -30,4 +31,17 @@ export function ContentArchiveFilter({ value, onChange, controlRef }: FilterProp
 
 export function ArchiveStamp() {
   return <span className="archive-stamp">Archivé</span>;
+}
+
+export function ArchiveDisclosure({
+  count,
+  children,
+  ...props
+}: React.ComponentPropsWithRef<'details'> & { count: number }) {
+  return (
+    <details {...props} className="archive-disclosure">
+      <summary><Icon name="chevron" size={14} /> Archives ({count})</summary>
+      {children}
+    </details>
+  );
 }

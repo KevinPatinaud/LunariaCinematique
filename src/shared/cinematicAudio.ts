@@ -96,9 +96,15 @@ export function audioExitDuration(doc: Cinematic, index: number, state?: {elapse
   }
   return result;
 }
+export function shotCrossfadeDuration(doc: Cinematic, index: number): number {
+  const exit = doc.shots[index]?.exitTransition;
+  return exit?.type === 'crossfade' && index + 1 < doc.shots.length ? exit.duration : 0;
+}
+
 export function shotExitDuration(doc: Cinematic, index: number, state?: {elapsed:number; bubbleOpenedAt?:Record<string,number>}): number {
   const exit = doc.shots[index]?.exitTransition;
-  return Math.max(exit?.type === 'fade' ? exit.duration : 0, audioExitDuration(doc, index, state));
+  const visual = exit?.type === 'fade' ? exit.duration : shotCrossfadeDuration(doc, index);
+  return Math.max(visual, audioExitDuration(doc, index, state));
 }
 export function audioGain(settings: Pick<AudioSettings, 'volume'|'fadeIn'|'fadeOut'>, age: number, remaining = Infinity): number {
   const up = settings.fadeIn > 0 ? Math.min(1, Math.max(0, age) / settings.fadeIn) : 1;

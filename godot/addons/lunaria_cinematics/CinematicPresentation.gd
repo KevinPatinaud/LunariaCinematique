@@ -87,12 +87,7 @@ func _movement_timing(actor: Dictionary, elapsed: float) -> Dictionary:
 	if not bool(movement.get("enabled", false)):
 		return {"has_movement":false,"traveling":false,"traveled_px":0.0,"travel_elapsed":0.0,"direction_x":0}
 	var time_value: float = maxf(0.0, elapsed) if is_finite(elapsed) else 0.0
-	var exit_data: Dictionary = actor.get("exit", {})
-	if str(exit_data.get("preset", "none")) != "none" and time_value >= float(exit_data.get("start", 0.0)):
-		time_value = float(exit_data.get("start", 0.0))
-	var entry_data: Dictionary = actor.get("entry", {})
-	var entry_end: float = 0.0 if str(entry_data.get("preset", "none")) == "none" else float(entry_data.get("delay", 0.0)) + float(entry_data.get("duration", 0.0))
-	var local: float = time_value - entry_end - float(movement.get("delay", 0.0))
+	var local: float = Motion.travel_sample_time(actor, time_value) - Motion.entry_end(actor) - float(movement.get("delay", 0.0))
 	var dist_x: float = float(movement.get("dx", 0.0)) * 1600.0
 	var dist_y: float = float(movement.get("dy", 0.0)) * 900.0
 	if local <= 0.0 or sqrt(dist_x * dist_x + dist_y * dist_y) < 0.001:

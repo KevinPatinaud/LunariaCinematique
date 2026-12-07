@@ -11,6 +11,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const ART = 'C:/dev/Lunaria/LunariaArtLibrary';
 const master = '02_characters/radis/stage_01/radis_stage_01_master_v01.png';
 const current = '02_characters/radis/stage_01/poses/Petit radis feuillu souriant.png';
+const corrected = '02_characters/radis/stage_01/poses/Radis feuillu levant les yeux.png';
 const captures = process.env.LUNARIA_QA_OUTPUT || path.join(ROOT, 'test-results', 'pose-captures');
 let app: ElectronApplication, page: Page, folder: string, profile: string, library: string, projectFile: string, film: Cinematic, errors: string[];
 const live = process.env.LUNARIA_POSE_LIVE === '1';
@@ -52,10 +53,13 @@ test.afterEach(async ({}, info) => {
 });
 const dialog = () => page.getByRole('dialog', { name: 'Générer une pose avec Codex', exact: true });
 const center = () => page.getByRole('dialog', { name: 'Tâches et résultats', exact: true });
-async function begin() {
+async function openPose() {
   await page.getByRole('button', { name: 'Sélectionner Radis', exact: true }).click();
   await page.getByRole('button', { name: 'Générer une pose avec Codex', exact: true }).click();
-  await expect(dialog().locator('.lp-image-current')).toContainText('radis_stage_01_master_v01.png');
+  await expect(dialog().locator('.lp-image-current')).toContainText('Petit radis feuillu souriant.png');
+}
+async function begin() {
+  await openPose();
   await dialog().getByLabel('Décris la pose souhaitée').fill('Radis pleure, tête baissée, les larmes visibles.');
   if (!live) await dialog().getByLabel('Modèle Codex', { exact: true }).selectOption('test-model');
   await dialog().getByRole('button', { name: 'Générer la pose', exact: true }).click();
@@ -66,18 +70,67 @@ async function begin() {
 }
 async function release(id: string) { await fs.writeFile(path.join(profile,'pose-generations',id,'fixture-release'), 'go'); }
 async function ready(id: string) {
-  await expect.poll(async () => (await page.evaluate(id => window.lunaria!.getPoseGeneration(id), id)).status, { timeout: live ? 840000 : 15000 }).toBe('ready');
+  const getJob = () => page.evaluate(id => window.lunaria!.getPoseGeneration(id), id);
+  await expect.poll(async () => (await getJob()).status, { timeout: live ? 840000 : 15000 }).not.toMatch(/^(queued|generating)$/);
+  const job = await getJob();
+  expect(job.status, job.message).toBe('ready');
 }
 async function openCenter() { await page.getByRole('button', { name: /^Tâches et résultats/ }).click(); await expect(center()).toBeVisible(); await center().getByLabel('Filtrer les tâches').selectOption('pose'); await center().locator('.image-task-card').first().click(); }
 async function save() { await page.getByRole('button', { name: 'Enregistrer le projet', exact: true }).click(); await expect(page.locator('.studio-project-state')).toContainText('Projet enregistré'); return JSON.parse(await fs.readFile(projectFile,'utf8')).cinematics[0] as Cinematic; }
 
+test('minimized pose drafts stay at the bottom and reopen with their own settings', async () => {
+  test.skip(live);
+  const minimize = () => dialog().getByRole('button', { name: 'Réduire', exact: true }).click();
+  const restore = (actor: string) => page.getByRole('button', { name: `Rouvrir la fenêtre de pose de ${actor}`, exact: true });
+  const instructions = dialog().getByLabel('Décris la pose souhaitée');
+  const planContext = dialog().getByRole('checkbox', { name: 'Tenir compte du plan actuel' });
+  await openPose();
+  await instructions.fill('Radis regarde vers la fenêtre.');
+  await dialog().getByLabel('Modèle Codex', { exact: true }).selectOption('test-model');
+  await planContext.check();
+  await expect(dialog().getByAltText('Aperçu du plan actuel')).toBeVisible();
+  await minimize();
+  await expect(dialog()).toBeHidden();
+  await expect(restore('Radis')).toBeFocused();
+  const barBottom = await page.locator('.pose-window-bar').evaluate(bar => bar.getBoundingClientRect().bottom);
+  expect(barBottom).toBeCloseTo(page.viewportSize()!.height, 0);
+
+  await page.getByRole('button', { name: 'Sélectionner Radis témoin', exact: true }).click();
+  await page.getByRole('button', { name: 'Générer une pose avec Codex', exact: true }).click();
+  await expect(instructions).toHaveValue('');
+  await instructions.fill('Radis témoin recule.');
+  await minimize();
+  await expect(restore('Radis témoin')).toBeVisible();
+  await restore('Radis').click();
+  await expect(instructions).toHaveValue('Radis regarde vers la fenêtre.');
+  await expect(dialog().getByLabel('Modèle Codex', { exact: true })).toHaveValue('test-model');
+  await expect(planContext).toBeChecked();
+  await expect(dialog().getByAltText('Aperçu du plan actuel')).toBeVisible();
+  await dialog().getByRole('button', { name: 'Fermer', exact: true }).click();
+  await expect(restore('Radis')).toHaveCount(0);
+
+  await restore('Radis témoin').click();
+  await expect(instructions).toHaveValue('Radis témoin recule.');
+  await minimize();
+  await page.getByRole('button', { name: 'Fermer la fenêtre de pose de Radis témoin', exact: true }).click();
+  await expect(page.locator('.pose-window-bar')).toHaveCount(0);
+});
+
 test('generate, reduce, change selection, apply to the origin, undo/redo and reopen', async () => {
   test.skip(live); const id = await begin();
   const request = JSON.parse(await fs.readFile(path.join(profile,'pose-generations',id,'fixture-request.json'),'utf8'));
-  expect(request.ref).toBe(`library://${master}`); expect(request.currentRef).toBe(`library://${current}`); expect(request.codexModel).toBe('test-model');
-  await dialog().getByRole('button', { name: 'Réduire', exact: true }).click();
+  expect(request.ref).toBe(`library://${current}`); expect(request.currentRef).toBe(`library://${current}`); expect(request.codexModel).toBe('test-model');
+  expect(request.masterRef).toBe(`library://${master}`);
+  expect((await fs.stat(path.join(profile, 'pose-generations', id, 'master.png'))).size).toBeGreaterThan(0);
+  await expect(fs.stat(path.join(profile, 'pose-generations', id, 'scene.jpg'))).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(dialog().getByRole('button', { name: 'Réduire', exact: true })).toHaveCount(1);
+  await dialog().locator('header').getByRole('button', { name: 'Réduire', exact: true }).click();
   await page.getByRole('button', { name: 'Sélectionner Radis témoin', exact: true }).click();
-  await release(id); await ready(id); await openCenter();
+  await release(id); await ready(id);
+  await page.getByRole('button', { name: 'Rouvrir la fenêtre de pose de Radis', exact: true }).click();
+  await expect(dialog().getByAltText('Pose proposée', { exact: true })).toBeVisible();
+  await dialog().getByRole('button', { name: 'Réduire', exact: true }).click();
+  await openCenter();
   await page.screenshot({ path: path.join(captures,'pose-ready.png') });
   await center().getByRole('button', { name: 'Utiliser cette pose dans le plan', exact: true }).click();
   await expect(center().getByText('Pose utilisée dans :')).toBeVisible();
@@ -91,6 +144,125 @@ test('generate, reduce, change selection, apply to the origin, undo/redo and reo
   await page.keyboard.press('Control+y'); expect((await save()).shots[0].actors[0].asset).toBe(result.shots[0].actors[0].asset);
   await page.screenshot({ path: path.join(captures,'pose-applied.png') });
   await stop(); await boot(); expect((await save()).shots[0].actors[0].asset).toBe(result.shots[0].actors[0].asset);
+});
+
+test('a pose can use the current plan preview and its correction reuses the saved scene after restart', async () => {
+  test.skip(live);
+  test.setTimeout(60000);
+  await openPose();
+  const option = dialog().getByRole('checkbox', { name: 'Tenir compte du plan actuel' });
+  const preview = dialog().getByAltText('Aperçu du plan actuel');
+  await expect(option).not.toBeChecked();
+  await expect(preview).toHaveCount(0);
+  await option.check();
+  await expect.poll(() => preview.evaluate(async image => {
+    const img = image as HTMLImageElement;
+    await img.decode();
+    return [img.naturalWidth, img.naturalHeight];
+  })).toEqual([1600, 900]);
+  const content = await preview.evaluate(image => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 160;
+    canvas.height = 90;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image as HTMLImageElement, 0, 0, 160, 90);
+    const background = context.getImageData(0, 0, 1, 1).data;
+    function countForeground(x: number, y: number, width: number, height: number) {
+      const pixels = context.getImageData(x, y, width, height).data;
+      let count = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if ([0, 1, 2].some(channel => Math.abs(pixels[i + channel] - background[channel]) > 25)) count++;
+      }
+      return count;
+    }
+    return {
+      firstActor: countForeground(28, 31, 25, 30),
+      secondActor: countForeground(92, 31, 25, 30),
+      aboveActors: countForeground(0, 0, 160, 29),
+    };
+  });
+  expect(content.firstActor).toBeGreaterThan(30);
+  expect(content.secondActor).toBeGreaterThan(30);
+  expect(content.aboveActors).toBe(0);
+  await dialog().screenshot({ path: path.join(captures, 'pose-plan-context.png') });
+  await option.uncheck();
+  await expect(preview).toHaveCount(0);
+  await option.check();
+  const src = await preview.getAttribute('src');
+  expect(src).toMatch(/^data:image\/jpeg;base64,/);
+  const bytes = Buffer.from(src!.split(',')[1], 'base64');
+  await dialog().getByLabel('Décris la pose souhaitée').fill('Radis regarde le personnage à sa droite.');
+  await dialog().getByRole('button', { name: 'Générer la pose', exact: true }).click();
+  const listPoses = async () => (await page.evaluate(() => window.lunaria!.listImageTasks())).filter(task => task.kind === 'pose');
+  await expect.poll(async () => (await listPoses())[0]?.job.status).toBe('generating');
+  const [{ job }] = await listPoses();
+  const stagedScene = (id: string) => fs.readFile(path.join(profile, 'pose-generations', id, 'scene.jpg'));
+  expect(await stagedScene(job.id)).toEqual(bytes);
+  await release(job.id);
+  await ready(job.id);
+  await stop();
+
+  const project = JSON.parse(await fs.readFile(projectFile, 'utf8'));
+  project.cinematics[0].shots[0].actors[1].x = .32;
+  await fs.writeFile(projectFile, JSON.stringify(project));
+  await boot();
+  await openCenter();
+  await expect(center().getByAltText('Plan utilisé pour cette proposition')).toBeVisible();
+  await expect.poll(() => center().getByAltText('Plan utilisé pour cette proposition').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1600);
+  await center().getByLabel('Que veux-tu corriger sur cette pose ?').fill('Lève légèrement les yeux.');
+  await center().getByRole('button', { name: 'Relancer avec cette correction' }).click();
+  await expect.poll(async () => (await listPoses()).find(task => task.request.revision)?.job.status).toBe('generating');
+  const revised = (await listPoses()).find(task => task.request.revision)!;
+  expect(await stagedScene(revised.job.id)).toEqual(bytes);
+  await fs.copyFile(path.join(ART, corrected), path.join(profile, 'pose.png'));
+  await release(revised.job.id);
+  await ready(revised.job.id);
+});
+
+test('closing the pose dialog during import still updates and reveals the original plan', async () => {
+  test.skip(live);
+  await page.getByRole('button', { name: 'Continuer ce plan', exact: true }).click();
+  await page.getByTestId('shot-card-0').click();
+
+  const id = await begin();
+  const filename = `pose-${id}.png`;
+  type ImportGate = typeof globalThis & { resumePoseImport?: () => void };
+  await app.evaluate((_, filename) => {
+    const files = process.getBuiltinModule('node:fs')!.promises;
+    const writeFile = files.writeFile;
+    files.writeFile = async (target, data, options) => {
+      if (typeof target === 'string' && target.endsWith(filename)) {
+        await new Promise<void>(resolve => { (globalThis as ImportGate).resumePoseImport = resolve; });
+      }
+      return writeFile(target, data, options);
+    };
+  }, filename);
+  await release(id);
+  await ready(id);
+  await dialog().getByRole('button', { name: 'Utiliser cette pose dans le plan', exact: true }).click();
+  await expect.poll(() => app.evaluate(() => !!(globalThis as ImportGate).resumePoseImport)).toBe(true);
+  await dialog().getByRole('button', { name: 'Réduire', exact: true }).click();
+  await page.getByTestId('shot-card-1').click();
+  await app.evaluate(() => (globalThis as ImportGate).resumePoseImport!());
+  await expect(page.locator('.toast')).toContainText('Pose affectée au plan 01');
+  await expect(page.getByTestId('shot-card-1')).toHaveClass(/active/);
+
+  await openCenter();
+  await expect(center().getByText('Pose utilisée dans :')).toContainText('Plan 01');
+  await center().getByRole('button', { name: 'Voir le plan 01 de « Les émotions de Radis »', exact: true }).click();
+  await expect(center()).toHaveCount(0);
+  await expect(page.getByTestId('shot-card-0')).toHaveClass(/active/);
+  const pose = page.locator(`.canvas-fit image[href*="${filename}"]`);
+  await expect(pose).toBeVisible();
+  await expect.poll(() => pose.evaluate(async node => {
+    const image = new Image();
+    image.src = node.getAttribute('href')!;
+    await image.decode();
+    return image.naturalWidth;
+  })).toBeGreaterThan(0);
+  const saved = await save();
+  expect(saved.shots[0].actors[0].asset).toContain(filename);
+  expect(saved.shots[1].actors[0].asset).toBe(`library://${current}`);
 });
 
 test('ready proposal survives restart and can be imported without assigning it', async () => {
@@ -121,7 +293,9 @@ test('another project with identical actor IDs requires an explicit destination'
   const otherFile = path.join(folder,'other.game.json'); await fs.writeFile(otherFile, JSON.stringify(other));
   await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, otherFile);
   await page.getByRole('button', { name: 'Actions du fichier projet' }).click(); await page.getByRole('button', { name: 'Ouvrir un projet…', exact: true }).click();
-  await expect(page.locator('.studio-project-state')).toContainText('other.game.json'); await openCenter();
+  await expect(page.locator('.studio-project-state')).toContainText('other.game.json');
+  await expect(page.locator('.pose-window-bar')).toHaveCount(0);
+  await openCenter();
   await expect(center().getByLabel('Personnage de destination')).toHaveValue('');
   await expect(center().getByRole('button', { name: 'Utiliser cette pose dans le plan', exact: true })).toBeDisabled();
   await center().getByLabel('Personnage de destination').selectOption(JSON.stringify([film.id,film.shots[0].id,film.shots[0].actors[1].id]));
@@ -141,19 +315,50 @@ test('opaque result is refused and the creation form remains usable in a narrow 
   await expect(dialog().getByRole('button', { name: 'Générer une autre proposition', exact: true })).toBeEnabled();
 });
 
-test('the reference picker imports a custom Master and forwards that image to Codex', async () => {
+test('the reference picker can change the pose while the Master stays attached', async () => {
   test.skip(live);
   await page.getByRole('button', { name: 'Sélectionner Radis', exact: true }).click();
   await page.getByRole('button', { name: 'Générer une pose avec Codex', exact: true }).click();
-  const imported=path.join(folder,'reference-radis.png'); await fs.copyFile(path.join(library,master),imported);
+  await expect(dialog().locator('.lp-image-current')).toContainText('Petit radis feuillu souriant.png');
+  await expect(dialog().getByText('Master joint automatiquement')).toBeVisible();
+  await dialog().getByRole('button', { name: 'Prendre le Master comme référence de pose', exact: true }).click();
+  await expect(dialog().locator('.lp-image-current')).toContainText('radis_stage_01_master_v01.png');
+  await dialog().getByRole('button', { name: 'Revenir à l’image sélectionnée', exact: true }).click();
+  await expect(dialog().locator('.lp-image-current')).toContainText('Petit radis feuillu souriant.png');
+  const imported=path.join(folder,'reference-radis.png'); await fs.copyFile(path.join(ART,corrected),imported);
   await app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});},imported);
   await dialog().getByRole('button',{name:'Choisir une autre référence',exact:true}).click();
-  const picker=page.getByRole('dialog',{name:'Bibliothèque d’images pour Référence officielle du personnage',exact:true});
+  const picker=page.getByRole('dialog',{name:'Bibliothèque d’images pour Image de référence',exact:true});
   await picker.getByRole('button',{name:/Importer/}).click(); await expect(picker).toHaveCount(0);
   await expect(dialog().locator('.lp-image-current')).toContainText('reference-radis.png');
   await dialog().getByLabel('Décris la pose souhaitée').fill('Radis pleure.');
   await dialog().getByRole('button',{name:'Générer la pose',exact:true}).click();
-  await expect.poll(async()=> (await page.evaluate(()=>window.lunaria!.listImageTasks())).find(item=>item.kind==='pose')?.request.ref).toBe('library://studio_imports/reference-radis.png');
+  await expect.poll(async()=> (await page.evaluate(()=>window.lunaria!.listImageTasks())).find(item=>item.kind==='pose')?.request).toMatchObject({
+    ref: 'library://studio_imports/reference-radis.png', masterRef: `library://${master}`,
+  });
+  const task = (await page.evaluate(() => window.lunaria!.listImageTasks())).find(item => item.kind === 'pose')!;
+  const files = await fs.readdir(path.join(profile, 'pose-generations', task.job.id));
+  expect(files).toEqual(expect.arrayContaining(['reference.png', 'master.png', 'current.png']));
+});
+
+test('generation is blocked until an unresolved Master is selected', async () => {
+  test.skip(live);
+  await stop();
+  await fs.unlink(path.join(library, master));
+  await boot();
+  await page.getByRole('button', { name: 'Sélectionner Radis', exact: true }).click();
+  await page.getByRole('button', { name: 'Générer une pose avec Codex', exact: true }).click();
+  await dialog().getByLabel('Décris la pose souhaitée').fill('Radis pleure.');
+  const generate = dialog().getByRole('button', { name: 'Générer la pose', exact: true });
+  await expect(generate).toBeDisabled();
+  await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, path.join(ART, master));
+  await dialog().getByRole('button', { name: 'Choisir le Master', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Bibliothèque d’images pour Master du personnage (obligatoire)', exact: true }).getByRole('button', { name: /Importer/ }).click();
+  await expect(generate).toBeEnabled();
+  await generate.click();
+  await expect.poll(async () => (await page.evaluate(() => window.lunaria!.listImageTasks())).find(task => task.kind === 'pose')?.request).toMatchObject({
+    ref: `library://${current}`, masterRef: `library://studio_imports/${path.basename(master)}`,
+  });
 });
 
 test('applying a fixed pose removes the catalogue animation and undo restores it', async () => {
@@ -172,13 +377,82 @@ test('applying a fixed pose removes the catalogue animation and undo restores it
   await page.keyboard.press('Control+z'); expect((await save()).shots[0].actors[0].animation).toEqual(document.shots[0].actors[0].animation);
 });
 
-test('native Codex generates a real transparent Radis pose through the Studio', async () => {
+test('corrects a pose from the preview and task history while retaining earlier versions', async () => {
+  test.skip(live);
+  test.setTimeout(90000);
+  const firstId = await begin();
+  await release(firstId);
+  await ready(firstId);
+
+  const correction = 'Remonte légèrement le regard de Radis.';
+  const label = 'Que veux-tu corriger sur cette pose ?';
+  const submit = 'Relancer avec cette correction';
+  const firstForm = dialog().getByRole('button', { name: submit });
+  await expect(firstForm).toBeDisabled();
+  await dialog().getByLabel(label).fill(correction);
+  await firstForm.click();
+  await expect(dialog().getByText('Pose avant correction', { exact: true })).toBeVisible();
+  const tasks = () => page.evaluate(async () => (await window.lunaria!.listImageTasks()).filter(task => task.kind === 'pose'));
+  const second = (await tasks()).find(task => task.request.revision?.parentId === firstId)!;
+  expect(second.request.instructions).toBe(correction);
+  expect(second.request.codexModel).toBe('test-model');
+  const jobFile = (id: string, name: string) => path.join(profile, 'pose-generations', id, name);
+  expect(await fs.readFile(jobFile(second.job.id, 'reference.png'))).toEqual(await fs.readFile(jobFile(firstId, 'pose.png')));
+  expect(await fs.readFile(jobFile(second.job.id, 'master.png'))).toEqual(await fs.readFile(jobFile(firstId, 'master.png')));
+  await fs.copyFile(path.join(ART, corrected), path.join(profile, 'pose.png'));
+  await release(second.job.id);
+  await ready(second.job.id);
+  await dialog().getByRole('button', { name: 'Réduire', exact: true }).click();
+
+  await openCenter();
+  await expect(center().locator('.image-task-card')).toHaveCount(2);
+  await expect(center().getByText('Pose avant correction', { exact: true })).toBeVisible();
+  await center().getByLabel(label).fill('Ferme un peu la bouche.');
+  await center().getByRole('button', { name: submit }).click();
+  await expect(center().locator('.image-task-card')).toHaveCount(3);
+  const third = (await tasks()).find(task => task.request.revision?.parentId === second.job.id)!;
+  expect(await fs.readFile(jobFile(third.job.id, 'reference.png'))).toEqual(await fs.readFile(jobFile(second.job.id, 'pose.png')));
+  await center().getByRole('button', { name: 'Annuler la génération', exact: true }).click();
+  await expect.poll(async () => (await tasks()).find(task => task.job.id === third.job.id)?.job.status).toBe('cancelled');
+
+  await stop();
+  await boot();
+  await openCenter();
+  await center().getByRole('button', { name: 'Relancer cette tâche', exact: true }).click();
+  await expect(center().locator('.image-task-card')).toHaveCount(4);
+  const retried = (await tasks()).find(task => task.request.revision?.parentId === second.job.id && task.job.id !== third.job.id)!;
+  await fs.copyFile(path.join(library, current), path.join(profile, 'pose.png'));
+  await release(retried.job.id);
+  await ready(retried.job.id);
+  await center().getByRole('button', { name: 'Utiliser cette pose dans le plan', exact: true }).click();
+  await expect(center().getByText('Pose utilisée dans :')).toBeVisible();
+  await center().getByRole('button', { name: 'Fermer', exact: true }).click();
+  expect((await save()).shots[0].actors[0].asset).toContain(`/pose-${retried.job.id}.png`);
+});
+
+test('native Codex compares a transparent Radis pose with and without the current scene', async () => {
   test.skip(!live); test.setTimeout(900000);
-  const id = await begin(); await ready(id);
+  const instructions = 'Radis se tourne et tend la main droite vers le personnage à côté de lui.';
+  await openPose();
+  await dialog().getByLabel('Décris la pose souhaitée').fill(instructions);
+  await dialog().getByRole('checkbox', { name: 'Tenir compte du plan actuel' }).check();
+  await expect(dialog().getByAltText('Aperçu du plan actuel')).toBeVisible();
+  await dialog().getByRole('button', { name: 'Générer la pose', exact: true }).click();
+  const tasks = () => page.evaluate(async () => (await window.lunaria!.listImageTasks()).filter(task => task.kind === 'pose'));
+  await expect.poll(async () => (await tasks()).length).toBe(1);
+  const id = (await tasks())[0].job.id;
+  await ready(id);
+  await fs.copyFile(path.join(profile,'pose-generations',id,'scene.jpg'), path.join(captures,'pose-live-scene.jpg'));
   await page.screenshot({ path: path.join(captures,'pose-live-result.png') });
   const job = await page.evaluate(id => window.lunaria!.getPoseGeneration(id), id);
-  await fs.copyFile(path.join(profile,'pose-generations',id,'pose.png'), path.join(captures,'radis-pleure-native.png'));
+  await fs.copyFile(path.join(profile,'pose-generations',id,'pose.png'), path.join(captures,'radis-avec-plan.png'));
   await fs.writeFile(path.join(captures,'pose-live-job.json'), JSON.stringify(job,null,2));
+  await dialog().getByRole('checkbox', { name: 'Tenir compte du plan actuel' }).uncheck();
+  await dialog().getByRole('button', { name: 'Générer une autre proposition', exact: true }).click();
+  await expect.poll(async () => (await tasks()).length).toBe(2);
+  const comparison = (await tasks()).find(task => task.job.id !== id)!;
+  await ready(comparison.job.id);
+  await fs.copyFile(path.join(profile,'pose-generations',comparison.job.id,'pose.png'), path.join(captures,'radis-sans-plan.png'));
   await dialog().getByRole('button', { name: 'Utiliser cette pose dans le plan', exact: true }).click();
   await expect(dialog().getByText('Pose utilisée dans :')).toBeVisible();
   await dialog().getByRole('button', { name: 'Réduire', exact: true }).click();
