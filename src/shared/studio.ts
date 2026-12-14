@@ -166,7 +166,7 @@ export function createTemplate(source: Shot, template: ShotTemplate, speakerIds:
   const speakers = sourceIndices.length ? sourceIndices.map(i=>shot.actors[i]) : shot.actors.filter(a=>a.role!=='prop').slice(0,2);
   if (template === 'continue') {
     shot.name=(source.name+' — suite').slice(0,180);
-    const end = Math.max(source.duration, source.bubbles.length ? source.dialogueStart + source.bubbles.reduce((sum,b)=>sum+(b.advance.mode==='auto'?autoDialogueDuration(b):0),0) : 0);
+    const end = Math.max(source.duration, source.bubbles.length ? source.dialogueStart + source.bubbles.reduce((sum,b)=>sum+autoDialogueDuration(b),0) : 0);
     shot.actors = shot.actors.filter((actor,index)=>{
       const previous=source.actors[index];
       // Continuing must not resurrect an actor that already left the scene.

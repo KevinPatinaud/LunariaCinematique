@@ -9,7 +9,8 @@ import { AnimatedBubbleText } from './AnimatedBubbleText.js';
 import { bubbleEntryPose } from '../../shared/bubbleEntry.js';
 import { isLibraryTab } from '../../shared/libraryBrowser.js';
 import React, { useCallback, useEffect, useRef, useState, useId } from 'react';
-import type { Actor, Asset, Box, Bubble, Shot } from '../../shared/model.js';
+import type { Actor, Asset, Box, Bubble, PlaybackMode, Shot } from '../../shared/model.js';
+import { textNeedsCompletion } from '../../shared/textAnimation.js';
 import { ASSET_MIME, ASSET_KIND_MIME, isGif } from '../../shared/assets.js';
 import { applyObjectChanges, moveObjects, selectionBounds, snapMove, objectBox, intersectionArea, type ObjectChange } from '../../shared/studio.js';
 import { copy } from '../../shared/model.js';
@@ -31,7 +32,7 @@ interface Props {
   motionTime?: number; previewBubbleId?: string; dialogueElapsed?: number; textCompleted?: boolean;
   disabled?: boolean; shot: Shot; assets: Asset[]; selection: Selection; onSelect: (s: Selection, additive?: boolean) => void;
   onUpdate: (kind: 'actor' | 'bubble', id: string, patch: Partial<Actor> | Partial<Bubble>) => void;
-  playing: boolean; elapsed: number; exitElapsed?: number; activeBubble: number; onAdvance: () => void;
+  playing: boolean; playbackMode?: PlaybackMode; elapsed: number; exitElapsed?: number; activeBubble: number; onAdvance: () => void;
   onDropAsset: (ref: string, as?: LibraryTab, position?: { x: number; y: number }) => void; guides: boolean;
 }
 interface Drag { kind: 'actor' | 'bubble' | 'marquee'; id: string; ids: string[]; mode: string; start: { x: number; y: number }; box: Box; changes: ObjectChange[]; additive?: boolean; moved?: boolean }
@@ -53,7 +54,7 @@ function Frame({ url, style, width, height }: { url: string; style: FrameStyle; 
   </g>;
 }
 export function Scene(props: Props) {
-  const { shot, assets, selection, onSelect, onUpdate, playing, elapsed, activeBubble, onAdvance } = props;
+  const { shot, assets, selection, onSelect, onUpdate, playing, playbackMode = 'auto', elapsed, activeBubble, onAdvance } = props;
   const [,setImageRevision]=useState(0);
   useEffect(()=>{const redraw=()=>setImageRevision(n=>n+1);window.addEventListener('lunaria-image-size',redraw);return()=>window.removeEventListener('lunaria-image-size',redraw);},[]);
   const animated = playing || props.motionTime !== undefined;
@@ -173,7 +174,7 @@ export function Scene(props: Props) {
   const missing = (name: string, width: number, height: number) => <g><rect data-background="true" width={width} height={height} fill="#223632" stroke="#c99254" strokeDasharray="10 8" strokeWidth="3"/><text x={width / 2} y={height / 2} textAnchor="middle" fill="#e4d9bd" fontSize="22">{name.slice(0, 30)}</text></g>;
   return <svg ref={svg} className={`scene-svg ${playing ? 'is-playing' : ''}`} data-testid={props.transitionLayer ? undefined : "scene"} viewBox={`${viewportX} 0 ${viewportWidth} 900`} role="img" aria-label={`Plan : ${shot.name}`}
     onPointerMove={move} onPointerUp={e => end(e)} onPointerCancel={e => end(e, true)} onLostPointerCapture={() => { clearDraft(); }}
-    onPointerDown={e => { if (e.button !== 0 || props.disabled) return; if (playing) onAdvance(); else if (e.target === svg.current || (e.target as SVGElement).dataset.background) beginMarquee(e); }}
+    onPointerDown={e => { if (e.button !== 0 || props.disabled || playing) return; if (e.target === svg.current || (e.target as SVGElement).dataset.background) beginMarquee(e); }}
     onDragOver={e => { if (e.dataTransfer.types.includes(ASSET_MIME)) e.preventDefault(); }} onDrop={e => {
       e.preventDefault(); e.stopPropagation(); if (playing || props.disabled) return;
       const ref = e.dataTransfer.getData(ASSET_MIME), kind = e.dataTransfer.getData(ASSET_KIND_MIME);
@@ -240,7 +241,8 @@ export function Scene(props: Props) {
         const entry = bubbleTime === undefined ? {dx: 0, dy: 0, scale: 1, rotation: 0, burst: 0} : bubbleEntryPose(b, bubbleTime, playing && props.textCompleted);
         const cx = x + l.width / 2, cy = y + l.height / 2;
         const entryTransform = `translate(${cx + entry.dx},${cy + entry.dy}) rotate(${entry.rotation}) scale(${entry.scale}) translate(${-cx},${-cy})`;
-        return <g key={b.id} data-testid={`bubble-${b.id}`} transform={entryTransform}>
+          const manualClickable = playing && playbackMode === 'manual' && !props.disabled && !textNeedsCompletion(b, bubbleTime ?? 0, props.textCompleted ? 0 : undefined);
+          return <g key={b.id} data-testid={`bubble-${b.id}`} transform={entryTransform}>
           {entry.burst > 0 && <g data-testid={`bubble-burst-${b.id}`} pointerEvents="none" opacity={entry.burst}>
             {Array.from({length:8},(_,index)=>{
               const angle=-Math.PI/2+index*Math.PI/4, vx=Math.cos(angle), vy=Math.sin(angle);
@@ -253,8 +255,19 @@ export function Scene(props: Props) {
           {dots.length > 0 && <g data-testid="thought-trail" fill="#f5eedc" stroke="#b9914e" pointerEvents="none">
             {dots.map(dot => <circle key={dot.radius} cx={dot.x} cy={dot.y} r={dot.radius} strokeWidth={Math.min(1.5, dot.radius / 2)}/>)}
           </g>}
-          <g transform={`translate(${x},${y})`} onPointerDown={e => begin(e, 'bubble', b.id)} className={playing ? '' : locked.has(b.id) ? 'object-locked' : 'movable'}>
-            <rect width={l.width} height={l.height} rx={radius} fill={textured ? "transparent" : fill} stroke={stroke} strokeWidth={textured ? 0 : 3}/>
+          <g transform={`translate(${x},${y})`}
+            onPointerDown={e => {
+              if (playing) {
+                if (e.button === 0 && !props.disabled && playbackMode === 'manual') {
+                  e.stopPropagation();
+                  onAdvance();
+                }
+                return;
+              }
+              begin(e, 'bubble', b.id);
+            }}
+            className={playing ? (manualClickable ? 'bubble-clickable' : '') : locked.has(b.id) ? 'object-locked' : 'movable'}>
+            <rect data-bubble-box="true" width={l.width} height={l.height} rx={radius} fill={textured ? "rgba(0,0,0,0)" : fill} pointerEvents="all" stroke={stroke} strokeWidth={textured ? 0 : 3}/>
             {textured ? <Frame url={frameUrl} style={frameStyle} width={l.width} height={l.height}/>
               : !plain && <rect x="7" y="7" width={l.width - 14} height={l.height - 14} rx={innerRadius} fill="none" stroke="#bba677" strokeWidth="1" pointerEvents="none"/>}
             <svg x={l.paddingX} y={l.paddingY} width={Math.max(1, l.width - l.paddingX * 2)} height={Math.max(1, l.height - l.paddingY * 2)} pointerEvents="none" overflow="hidden">

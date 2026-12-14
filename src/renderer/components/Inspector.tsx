@@ -5,7 +5,7 @@ import {ActorBindingFields} from '../presentation/PresentationFields.js';
 import {cinematicWalkOptionsForActor, inferActorSpecies} from '../../shared/presentation/cinematicMotion.js';
 import {resolveAnimation} from '../../shared/presentation/runtime.js';
 import type { Actor, Asset, Bubble, Cinematic, EntryPreset, Shot } from '../../shared/model.js';
-import { BUBBLE_KINDS, STAGE } from '../../shared/model.js';
+import { BUBBLE_KINDS, STAGE, recommendedBubbleSeconds } from '../../shared/model.js';
 import { TextAnimationInspector } from './TextAnimationInspector.js';
 import { ExitInspector } from './ExitInspector.js';
 import { MotionInspector } from './MotionInspector.js';
@@ -65,7 +65,7 @@ function ExitTransitionFields({ doc, shot, updateShot }: Pick<Props, 'doc' | 'sh
     </div>
     {exit && (type === 'fade' || (type === 'crossfade' && hasNext)) &&
       <Field label={type === 'crossfade' ? 'Durée du fondu enchaîné' : 'Durée du fondu de sortie'}
-        hint={type === 'crossfade' ? 'Le plan suivant apparaît progressivement à la fin de ce plan.' : 'Le fondu commence après la durée minimale et toutes les répliques. Si le plan attend un clic, ce clic lance le fondu.'}>
+        hint={type === 'crossfade' ? 'Le plan suivant apparaît progressivement à la fin de ce plan.' : 'Le fondu commence automatiquement après la durée minimale et toutes les répliques.'}>
         <div className="unit-input">
           <NumberInput label={type === 'crossfade' ? 'Durée du fondu enchaîné' : 'Durée du fondu de sortie'}
             min={0.1} max={3} value={exit.duration}
@@ -79,6 +79,7 @@ function ExitTransitionFields({ doc, shot, updateShot }: Pick<Props, 'doc' | 'sh
 export function Inspector(p: Props) {
   const scrollArea = React.useRef<HTMLFieldSetElement>(null);
   const pendingAnimationScroll = React.useRef<number | null>(null);
+  const manualDurationIds = React.useRef<Set<string>>(new Set());
   const selectedId = p.selection.kind === 'shot' ? null : p.selection.id;
   const actor = (p.multiCount??0)<=1 && p.selection.kind === 'actor' ? p.shot.actors.find(a => a.id === selectedId) : undefined;
   const elementAnimation = actor?.animation?.elementPlayback ? actor.animation : undefined;
@@ -147,12 +148,8 @@ export function Inspector(p: Props) {
       {!actor && !bubble && (p.multiCount??0)<=1 && <>
         <Field label="Nom du plan"><input maxLength={180} value={p.shot.name} onChange={e => p.updateShot({ name: e.target.value }, 'shot-name')}/></Field>
         <div className="field-row"><Field label="Durée minimale"><div className="unit-input"><NumberInput label="Durée du plan" min={1} max={300} value={p.shot.duration} onCommit={n => p.updateShot({ duration: n, dialogueStart: Math.min(p.shot.dialogueStart, n), transition: { ...p.shot.transition, duration: Math.min(p.shot.transition.duration, n) } }, 'duration')}/><span>s</span></div></Field><Field label="Format"><div className="readonly-value">16 : 9</div></Field></div>
-        <div className="section-label"><Icon name="play" size={15}/> PASSAGE AU PLAN SUIVANT</div>
-        <div className="shot-end-choice" role="group" aria-label="Passage au plan suivant">
-          <button type="button" className={p.shot.endAdvance !== 'click' ? 'active' : ''} aria-pressed={p.shot.endAdvance !== 'click'} onClick={() => p.updateShot({ endAdvance: 'auto' }, 'end-advance')}><strong>Enchaîner automatiquement</strong><small>Après la durée minimale et toutes les répliques.</small></button>
-          <button type="button" className={p.shot.endAdvance === 'click' ? 'active' : ''} aria-pressed={p.shot.endAdvance === 'click'} onClick={() => p.updateShot({ endAdvance: 'click' }, 'end-advance')}><strong>Attendre un clic</strong><small>Le joueur confirme la fin de ce plan.</small></button>
-        </div>
-        <p className="field-hint">Chaque réplique possède aussi son propre choix de lecture automatique ou par clic.</p><Field label="Début des dialogues (s)"><NumberInput label="Début des dialogues" min={0} max={p.shot.duration} value={p.shot.dialogueStart} onCommit={dialogueStart => p.updateShot({ dialogueStart }, 'dialogue-start')}/></Field>
+        <p className="field-hint">Les plans s’enchaînent automatiquement après leur durée minimale et la fermeture de toutes les bulles.</p>
+        <Field label="Début des dialogues (s)"><NumberInput label="Début des dialogues" min={0} max={p.shot.duration} value={p.shot.dialogueStart} onCommit={dialogueStart => p.updateShot({ dialogueStart }, 'dialogue-start')}/></Field>
         <div className="section-label"><Icon name="camera" size={15}/> CAMÉRA</div>
         <Field label="Mouvement"><select value={p.shot.camera.preset} onChange={e => p.updateShot({ camera: { ...p.shot.camera, preset: e.target.value as Shot['camera']['preset'] } })}>{Object.entries(cameraLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         {p.shot.camera.preset !== 'fixed' && <Field label="Intensité"><input aria-label="Intensité caméra" type="range" min="0" max="1" step="0.05" value={p.shot.camera.intensity} onChange={e => p.updateShot({ camera: { ...p.shot.camera, intensity: +e.target.value } }, 'camera-intensity')}/><div className="range-labels"><span>Discret</span><span>Marqué</span></div></Field>}
@@ -320,7 +317,16 @@ export function Inspector(p: Props) {
             className={bubble.kind === kind ? 'active' : ''} onClick={() => changeBubbleKind(kind)}>{bubbleKindLabels[kind]}</button>)}
         </div>
         {bubble.kind !== 'narration' && <Field label={isThought ? 'Qui pense ?' : 'Qui parle ?'}><select aria-label="Personnage de la bulle" value={bubble.speakerId ?? ''} onChange={e => changeBubble({ speakerId: e.target.value || null, tail: { ...bubble.tail, mode: e.target.value ? 'auto' : 'manual' } })}><option value="">Bulle libre</option>{p.shot.actors.map(a => <option key={a.id} value={a.id}>{a.name}{a.role === 'enemy' ? ' (ennemi)' : ''}</option>)}</select></Field>}
-        <button className="button subtle full" onClick={() => changeBubble(centeredObject({ ...bubble, height: bubbleLayout(bubble).height / 900 }))}>Recentrer la bulle</button><button className="button subtle full" onClick={p.autoPlace}><Icon name="wand" size={15}/> Placer automatiquement</button><Field label="Texte"><textarea aria-label="Texte de la bulle" value={bubble.text} maxLength={1500} rows={5} onChange={e => changeBubble({ text: e.target.value }, 'bubble-text')}/><small className="counter">{bubble.text.length} caractères</small></Field>
+        <button className="button subtle full" onClick={() => changeBubble(centeredObject({ ...bubble, height: bubbleLayout(bubble).height / 900 }))}>Recentrer la bulle</button><button className="button subtle full" onClick={p.autoPlace}><Icon name="wand" size={15}/> Placer automatiquement</button><Field label="Texte"><textarea aria-label="Texte de la bulle" value={bubble.text} maxLength={1500} rows={5} onChange={e => {
+          const nextText = e.target.value;
+          const autoTrack = !manualDurationIds.current.has(bubble.id)
+            && Math.abs(bubble.advance.seconds - recommendedBubbleSeconds(bubble.text)) < 1e-6;
+          if (autoTrack) {
+            changeBubble({ text: nextText, advance: { mode: 'auto', seconds: recommendedBubbleSeconds(nextText) } }, 'bubble-text');
+          } else {
+            changeBubble({ text: nextText }, 'bubble-text');
+          }
+        }}/><small className="counter">{bubble.text.length} caractères</small></Field>
         <Field label="Apparence"><select aria-label="Style de la bulle" value={bubble.style} onChange={e => setStyle(e.target.value as Bubble['style'])}><option value="parchment">{isThought ? 'Lunaria · papier illustré' : 'Lunaria · parchemin'}</option><option value="plain">BD · fond clair</option><option value="simple" disabled={!textureExists('dialogue_panel_simple_v01.png')}>Ton cadre · organique</option><option value="ornate" disabled={!textureExists('tooltip_ornate_v01.png')}>Ton cadre · orné</option></select></Field>
         <label className="check-field"><input type="checkbox" checked={bubble.autoHeight} onChange={e => changeBubble({ autoHeight: e.target.checked, height: bubbleLayout(bubble).height / 900 })}/> Adapter la hauteur au texte</label>
         {bubbleLayout(bubble).overflow && <p className="inline-warning"><Icon name="warning" size={15}/> Le texte dépasse : agrandis la bulle.</p>}
@@ -331,8 +337,26 @@ export function Inspector(p: Props) {
         <p className="field-hint">Le cadre, la queue et le texte s’animent ensemble au début de chaque réplique. « Explosion de cri » ajoute des traits d’impact qui disparaissent avant la lecture.</p>
         <TextAnimationInspector bubble={bubble} change={changeBubble} preview={() => p.previewText(bubble.id)}/>
         <div className="section-label"><Icon name="play" size={14}/> LECTURE</div>
-        <label className="check-field"><input type="checkbox" checked={bubble.advance.mode === 'click'} onChange={e => changeBubble({ advance: { ...bubble.advance, mode: e.target.checked ? 'click' : 'auto' } })}/> Attendre le clic du joueur</label>
-        {bubble.advance.mode === 'auto' && <Field label={bubble.textAnimation ? "Temps de lecture après l’animation (s)" : "Afficher pendant (secondes)"}><NumberInput label="Temps de lecture" min={0.5} max={120} value={bubble.advance.seconds} onCommit={seconds => changeBubble({ advance: { ...bubble.advance, seconds } }, 'dialogue-duration')}/></Field>}
+        {(() => {
+          const recommended = recommendedBubbleSeconds(bubble.text);
+          const autoTracked = !manualDurationIds.current.has(bubble.id)
+            && Math.abs(bubble.advance.seconds - recommended) < 1e-6;
+          return <>
+            <Field label={bubble.textAnimation ? "Temps en autoplay après l’animation (s)" : "Durée en autoplay (secondes)"}
+              hint={autoTracked
+                ? "Recalculée automatiquement selon le texte tant que tu ne la modifies pas. En mode Manuel, le joueur clique sur la bulle pour la fermer."
+                : "Durée personnalisée pour le mode Autoplay. En mode Manuel, le joueur clique sur la bulle pour la fermer."}>
+              <NumberInput label="Temps de lecture" min={0.5} max={120} value={bubble.advance.seconds} onCommit={seconds => {
+                manualDurationIds.current.add(bubble.id);
+                changeBubble({ advance: { mode: 'auto', seconds } }, 'dialogue-duration');
+              }}/>
+            </Field>
+            {!autoTracked && <button type="button" className="link-button" onClick={() => {
+              manualDurationIds.current.delete(bubble.id);
+              changeBubble({ advance: { mode: 'auto', seconds: recommended } }, 'dialogue-duration');
+            }}>Recalculer selon le texte ({recommended.toFixed(1).replace('.', ',')} s)</button>}
+          </>;
+        })()}
         <details className="advanced"><summary>Réglages du texte</summary><Field label="Taille du texte"><input type="range" min="18" max="72" step="1" value={bubble.fontSize} onChange={e => changeBubble({ fontSize: +e.target.value }, 'font-size')}/><small>{bubble.fontSize} px dans la scène de référence</small></Field></details>
       </>}
       </React.Fragment>

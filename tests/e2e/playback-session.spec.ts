@@ -137,7 +137,6 @@ test('authors can configure a crossfade and preview both plans at once', async (
   const duration = page.getByLabel('Durée du plan', { exact: true });
   await duration.fill('1');
   await duration.press('Enter');
-  await page.getByRole('button', { name: /Attendre un clic/ }).click();
   await next.click();
   await expect(next).toHaveAttribute('aria-pressed', 'true');
   const fadeDuration = page.getByLabel('Durée du fondu enchaîné', { exact: true });
@@ -148,11 +147,8 @@ test('authors can configure a crossfade and preview both plans at once', async (
   await expect.poll(() => page.evaluate(() => (window as DeferredImages).pendingImages)).toBeGreaterThan(0);
   await page.evaluate(() => (window as DeferredImages).releaseImages());
 
-  const startFade = page.getByRole('button', { name: /Lancer le fondu enchaîné/ });
   const incoming = page.getByTestId('crossfade-layer');
-  await expect(startFade).toBeEnabled();
-  await expect(incoming).toHaveCount(0);
-  await startFade.click();
+  await expect(incoming).toBeVisible({ timeout: 5000 });
   await expect.poll(() => incoming.evaluate(node => Number(getComputedStyle(node).opacity))).toBeGreaterThan(0.2);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   const opacity = await incoming.evaluate(node => Number(getComputedStyle(node).opacity));
@@ -162,7 +158,7 @@ test('authors can configure a crossfade and preview both plans at once', async (
   await expect(incoming.locator('image').first()).toHaveAttribute('href', /slow\.png/);
   await page.getByTestId('phone-preview').screenshot({ path: info.outputPath('fondu-enchaine.png') });
   await page.getByRole('button', { name: 'Reprendre', exact: true }).click();
-  await expect(page.locator('.canvas-topline')).toContainText('Lecture · Plan 02 / 2');
+  await expect(page.locator('.canvas-topline')).toContainText('Lecture · Plan 02 / 2', { timeout: 6000 });
   await expect(incoming).toHaveCount(0);
   await expect(page.getByTestId('scene').locator('image').first()).toHaveAttribute('href', /slow\.png/);
   await page.getByRole('button', { name: 'Quitter l’aperçu', exact: true }).click();

@@ -1504,8 +1504,14 @@ function StudioApp() {
       remove();
     } else if (event.code === "Space") {
       event.preventDefault();
-      if (playback) advance();
-      else void startPlayback();
+      if (playback) {
+        if (preview.mode === "manual") advance();
+      } else {
+        void startPlayback();
+      }
+    } else if (event.key === "Enter" && playback && preview.mode === "manual") {
+      event.preventDefault();
+      advance();
     }
   };
   useEffect(() => {

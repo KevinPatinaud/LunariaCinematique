@@ -389,3 +389,52 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .walk-shortcut-box .field-hint {
   margin: 0;
 }
+
+.scene-svg.is-playing {
+  cursor: default;
+}
+
+.scene-svg .bubble-clickable {
+  cursor: pointer;
+}
+
+.playback-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid #3c493d;
+  background: #161e19;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.playback-mode-toggle button {
+  border: 0;
+  background: transparent;
+  color: #9fb09a;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 4px;
+  line-height: 1.2;
+}
+
+.playback-mode-toggle button:hover:not(:disabled) {
+  color: #e4edd9;
+}
+
+.playback-mode-toggle button.active {
+  background: #354b2d;
+  color: #e9f4d8;
+}
+
+.playback-auto-status {
+  font-size: 10px;
+  color: #a9bc9c;
+  white-space: nowrap;
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid #354336;
+  background: #1c261f;
+}

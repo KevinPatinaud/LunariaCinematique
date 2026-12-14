@@ -30,22 +30,22 @@ test('music survives a slide boundary and ends only after its inclusive final sl
   s=tickPlayback(d,s,2.5);engine.sync(d,s,[asset]);assert.equal(s.shotIndex,1);assert.equal(s.exitElapsed,.5);assert.equal(voices[0].volume,.4);
   s=tickPlayback(d,s,.5);engine.sync(d,s,[asset]);assert.equal(s.shotIndex,2);assert.equal(voices[0].removed,true);engine.stop();
 });
-test('click-controlled ending keeps music and its clock alive until the user advances',()=>{
-  const d=fixture();d.shots[1].endAdvance='click';let s=tickPlayback(d,beginPlayback(),9);
+test('manual bubble keeps music and its clock alive until the user closes it',()=>{
+  const d=fixture();d.shots[1].bubbles=[newBubble()];let s=tickPlayback(d,beginPlayback(0,'manual'),9);
   assert.equal(s.shotIndex,1);assert.equal(s.elapsed,7);assert.equal(s.clock,9);assert.equal(s.exitElapsed,undefined);
   s=advanceDialogue(d,s);assert.equal(s.exitElapsed,0);s=tickPlayback(d,s,1);assert.equal(s.shotIndex,2);
 });
-test('bubble events record real opening times, including slow frames and click delays',()=>{
+test('bubble events record real opening times, including slow frames and manual delays',()=>{
   const d=fixture(),shot=d.shots[0];shot.bubbles=[newBubble(),newBubble()];shot.dialogueStart=.5;
-  let s=tickPlayback(d,beginPlayback(),8);s=advanceDialogue(d,s);
+  let s=tickPlayback(d,beginPlayback(0,'manual'),8);s=advanceDialogue(d,s);
   assert.equal(s.bubbleOpenedAt?.[shot.bubbles[0].id],.5);assert.equal(s.bubbleOpenedAt?.[shot.bubbles[1].id],8);
   const c=cue({event:'bubble_open',targetId:shot.bubbles[1].id,delay:.25});assert.equal(soundTargetTime(shot,c,s.bubbleOpenedAt!),8.25);
-  shot.bubbles.forEach(b=>b.advance={mode:'auto',seconds:1});s=tickPlayback(d,beginPlayback(),1.75);
+  shot.bubbles.forEach(b=>b.advance={mode:'auto',seconds:1});s=tickPlayback(d,beginPlayback(0,'auto'),1.75);
   assert.equal(s.bubbleOpenedAt?.[shot.bubbles[1].id],1.5);
 });
 test('delayed bubble cue plays once even after the bubble was closed',()=>{
   const d=fixture(),shot=d.shots[0],b=newBubble();shot.bubbles=[b];shot.duration=20;shot.sounds=[cue({event:'bubble_open',targetId:b.id,delay:2})];
-  const {engine,voices}=player();let s=tickPlayback(d,beginPlayback(),.5);engine.sync(d,s,[asset]);s=advanceDialogue(d,s);s=tickPlayback(d,s,2);engine.sync(d,s,[asset]);engine.sync(d,s,[asset]);assert.equal(voices.length,2);assert.equal(voices[1].plays,1);assert.equal(voices[1].currentTime,.5);engine.stop();
+  const {engine,voices}=player();let s=tickPlayback(d,beginPlayback(0,'manual'),.5);engine.sync(d,s,[asset]);s=advanceDialogue(d,s);s=tickPlayback(d,s,2);engine.sync(d,s,[asset]);engine.sync(d,s,[asset]);assert.equal(voices.length,2);assert.equal(voices[1].plays,1);assert.equal(voices[1].currentTime,.5);engine.stop();
 });
 test('pause, loading, resume and stop preserve music instances and release resources',async()=>{
   const d=fixture(),{engine,voices}=player();const s=beginPlayback();engine.sync(d,s,[asset]);await Promise.resolve();await Promise.resolve();

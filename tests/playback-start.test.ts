@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newCinematic, newShot, newBubble } from '../src/shared/model.js';
-import { playbackStartIndex, beginPlayback, tickPlayback, advanceDialogue } from '../src/shared/playback.js';
+import { playbackStartIndex, beginPlayback, tickPlayback, advanceDialogue, setPlaybackMode } from '../src/shared/playback.js';
 
 function fixture() {
   const doc = newCinematic();
@@ -48,17 +48,17 @@ test('a single-plan cinematic starts normally', () => {
   const doc = newCinematic();
   assert.equal(playbackStartIndex(doc, doc.shots[0].id), 0);
 });
-test('selected preview starts at time zero and its first dialogue', () => {
+test('selected preview starts at time zero and its first dialogue in autoplay by default', () => {
   const doc = fixture();
   assert.deepEqual(beginPlayback(playbackStartIndex(doc, doc.shots[2].id)), {
-    shotIndex: 2, elapsed: 0, dialogueIndex: 0, dialogueElapsed: 0, paused: false, finished: false
+    mode: 'auto', shotIndex: 2, elapsed: 0, dialogueIndex: 0, dialogueElapsed: 0, paused: false, finished: false
   });
 });
-test('dialogues waiting for a click in earlier plans are skipped', () => {
+test('dialogues in earlier plans are skipped when starting from a later plan', () => {
   const doc = fixture();
   doc.shots[0].bubbles = [newBubble()];
   doc.shots[0].duration = 300;
-  const current = tickPlayback(doc, beginPlayback(playbackStartIndex(doc, doc.shots[2].id)), 2.5);
+  const current = tickPlayback(doc, beginPlayback(playbackStartIndex(doc, doc.shots[2].id), 'manual'), 2.5);
   assert.equal(current.shotIndex, 3);
   assert.equal(current.elapsed, .5);
 });
@@ -68,13 +68,39 @@ test('selected preview continues through later plans, then finishes without loop
   assert.equal(current.shotIndex, 3);
   assert.equal(current.finished, true);
 });
-test('the selected plan still waits for its own clickable dialogues', () => {
+test('autoplay ignores clicks and closes bubbles automatically after their duration', () => {
   const doc = fixture();
-  doc.shots[2].bubbles = [newBubble()];
-  let current = tickPlayback(doc, beginPlayback(2), 3);
+  const bubble = newBubble();
+  bubble.advance = { mode: 'click', seconds: 2 };
+  doc.shots[2].bubbles = [bubble];
+  let current = tickPlayback(doc, beginPlayback(2, 'auto'), 0.5);
+  assert.equal(advanceDialogue(doc, current), current);
   assert.equal(current.shotIndex, 2);
+  current = tickPlayback(doc, current, 1.5);
+  assert.equal(current.shotIndex, 3);
+});
+test('manual mode holds dialogues until clicked, then chains shots automatically', () => {
+  const doc = fixture();
+  const bubble = newBubble();
+  bubble.advance = { mode: 'auto', seconds: 0.5 };
+  doc.shots[2].bubbles = [bubble];
+  let current = tickPlayback(doc, beginPlayback(2, 'manual'), 3);
+  assert.equal(current.shotIndex, 2);
+  assert.equal(current.dialogueIndex, 0);
   current = advanceDialogue(doc, current);
   assert.equal(current.shotIndex, 3);
+  current = tickPlayback(doc, current, 2);
+  assert.equal(current.finished, true);
+});
+test('switching from manual to autoplay settles an already-elapsed bubble immediately', () => {
+  const doc = fixture();
+  const bubble = newBubble();
+  bubble.advance = { mode: 'auto', seconds: 1 };
+  doc.shots[0].bubbles = [bubble];
+  let current = tickPlayback(doc, beginPlayback(0, 'manual'), 3);
+  assert.equal(current.shotIndex, 0);
+  current = setPlaybackMode(doc, current, 'auto');
+  assert.equal(current.shotIndex, 1);
 });
 test('replaying a selected preview resets to its origin, not the last visited plan', () => {
   const doc = fixture(), origin = doc.shots[2].id;
@@ -94,13 +120,12 @@ test('exit fade holds the current plan until black before advancing', () => {
   assert.equal(current.elapsed, .25);
 });
 
-test('exit fade starts after a late dialogue and after a required plan click', () => {
+test('exit fade starts after a late manual dialogue closes', () => {
   const doc = fixture(), shot = doc.shots[0];
   shot.duration = 1;
-  shot.endAdvance = 'click';
   shot.exitTransition = { type: 'fade', duration: .4 };
   shot.bubbles = [newBubble()];
-  let current = tickPlayback(doc, beginPlayback(), 2);
+  let current = tickPlayback(doc, beginPlayback(0, 'manual'), 2);
   assert.equal(current.exitElapsed, undefined);
   current = advanceDialogue(doc, current);
   assert.equal(current.shotIndex, 0);
@@ -109,14 +134,11 @@ test('exit fade starts after a late dialogue and after a required plan click', (
   assert.equal(current.shotIndex, 1);
 });
 
-test('crossfade starts on confirmation and replaces the next entry fade only during continuous playback', () => {
+test('crossfade starts automatically after shot duration and replaces the next entry fade only during continuous playback', () => {
   const doc = fixture();
-  doc.shots[0].endAdvance = 'click';
   doc.shots[0].exitTransition = { type: 'crossfade', duration: .5 };
   doc.shots[1].transition = { type: 'fade', duration: .6 };
-  const waiting = tickPlayback(doc, beginPlayback(), 2);
-  assert.equal(waiting.exitElapsed, undefined);
-  const blending = tickPlayback(doc, advanceDialogue(doc, waiting), .25);
+  const blending = tickPlayback(doc, beginPlayback(0, 'auto'), 2.25);
   assert.equal(blending.shotIndex, 0);
   assert.equal(blending.exitElapsed, .25);
   const paused = { ...blending, paused: true };

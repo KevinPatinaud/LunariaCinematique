@@ -54,19 +54,22 @@ func run() -> void:
 	check(player._shot_index == 2 and player._film_audio.voices.is_empty(), "music stops at selected boundary")
 	check(player.seek_shot(1) and player._film_audio.voices.has("music"), "seek recreates active range")
 	player.stop()
-	doc.shots[1].endAdvance = "click"
+	doc.shots[1].bubbles = [{"id":"hold_bubble","kind":"narration","style":"plain","frameAsset":null,"speakerId":null,"text":"Pause","fontSize":28,"autoHeight":true,"x":0.1,"y":0.1,"width":0.5,"height":0.2,"tail":{"mode":"none","x":0.5,"y":0.5},"advance":{"mode":"auto","seconds":2.0}}]
+	player.set_advance_mode("manual")
 	check(player.play_data(doc), "manual slide starts")
 	player.set_process(false)
 	player.advance_time(9.0)
 	check(player._shot_index == 1 and player._elapsed == 7.0 and player._audio_clock == 9.0, "manual wait keeps audio clock running")
-	check(player._exit_elapsed < 0.0, "no fade before user click")
+	check(player._exit_elapsed < 0.0, "no fade before user closes bubble")
 	player.advance()
-	check(player._exit_elapsed == 0.0, "click starts final fade")
+	check(player._exit_elapsed == 0.0, "closing bubble starts final fade")
 	player.stop()
+	doc.shots[1].bubbles = []
 	var cue: Dictionary = {"id":"cue","asset":"library://tone.wav","volume":0.7,"loop":false,"fadeIn":0.0,"fadeOut":0.0,"event":"bubble_open","targetId":"bubble","delay":0.25,"duration":0.0}
 	doc.shots[0].duration = 20.0
-	doc.shots[0].bubbles = [{"id":"bubble","kind":"narration","style":"plain","frameAsset":null,"speakerId":null,"text":"Bonjour","fontSize":28,"autoHeight":true,"x":0.1,"y":0.1,"width":0.5,"height":0.2,"tail":{"mode":"none","x":0.5,"y":0.5},"advance":{"mode":"click","seconds":2.0}}]
+	doc.shots[0].bubbles = [{"id":"bubble","kind":"narration","style":"plain","frameAsset":null,"speakerId":null,"text":"Bonjour","fontSize":28,"autoHeight":true,"x":0.1,"y":0.1,"width":0.5,"height":0.2,"tail":{"mode":"none","x":0.5,"y":0.5},"advance":{"mode":"auto","seconds":2.0}}]
 	doc.shots[0].sounds = [cue]
+	player.set_advance_mode("manual")
 	check(player.play_data(doc), "bubble cue accepted")
 	player.set_process(false)
 	player.advance_time(0.1)
@@ -77,6 +80,7 @@ func run() -> void:
 	player.advance_time(0.1)
 	check(player._film_audio.voices.cue.player == sound, "cue fires once")
 	player.stop()
+	player.set_advance_mode("auto")
 	var schema: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://addons/lunaria_cinematics/cinematic.schema.json"))
 	doc.shots[0].sounds[0].targetId = "missing"
 	check(not Validator.validate(doc, schema).is_empty(), "reject missing sound target")

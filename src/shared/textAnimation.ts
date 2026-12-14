@@ -38,7 +38,7 @@ export function textIntroDuration(bubble: Bubble): number {
   if (!a || !units.some(u => /\S/u.test(u.text))) return 0;
   return a.delay + Math.max(revealLength(a, units), a.effect === 'none' ? 0 : a.duration);
 }
-/** A first click completes a reveal (or a one-shot expressive entrance), not a loop. */
+/** True while a text reveal or one-shot text effect is still in progress (never blocked by loops). */
 export function textNeedsCompletion(bubble: Bubble, elapsed: number, completedAt?: number): boolean {
   const a = bubble.textAnimation;
   if (!a || completedAt !== undefined || !bubble.text.trim()) return false;

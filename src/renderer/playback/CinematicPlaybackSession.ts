@@ -1,7 +1,7 @@
-import type { Asset, Cinematic } from '../../shared/model.js';
+import type { Asset, Cinematic, PlaybackMode } from '../../shared/model.js';
 import { referencedAssets } from '../../shared/model.js';
 import { validationIssues } from '../../shared/schema.js';
-import { advanceDialogue, beginPlayback, playbackStartIndex, tickPlayback, type Playback } from '../../shared/playback.js';
+import { advanceDialogue, beginPlayback, playbackStartIndex, setPlaybackMode, tickPlayback, type Playback } from '../../shared/playback.js';
 
 export interface PlaybackContext {
   key: string;
@@ -12,6 +12,7 @@ export interface PlaybackContext {
 }
 export interface PlaybackSnapshot {
   readonly playback: Readonly<Playback> | null;
+  readonly mode: PlaybackMode;
   readonly loading: boolean;
   readonly readyShot: number;
   readonly startShotId?: string;
@@ -35,7 +36,7 @@ export type PlaybackStart = 'started' | 'canceled' | 'invalid';
 /** Owns one transient preview. The project, its edits and history stay in ProjectSession. */
 export class CinematicPlaybackSession {
   private context?: PlaybackContext;
-  private snapshot: PlaybackSnapshot = { playback: null, loading: false, readyShot: -1 };
+  private snapshot: PlaybackSnapshot = { playback: null, mode: 'auto', loading: false, readyShot: -1 };
   private listeners = new Set<() => void>();
   private generation = 0;
   private cancelLoad?: () => void;
@@ -86,7 +87,23 @@ export class CinematicPlaybackSession {
     this.cancelLoad?.();
     this.cancelLoad = undefined;
     this.releaseEffects();
-    this.publish({ playback: null, loading: false, readyShot: -1 });
+    this.publish({ playback: null, mode: this.snapshot.mode, loading: false, readyShot: -1 });
+  };
+
+  setMode = (mode: PlaybackMode): void => {
+    if (this.snapshot.mode === mode) return;
+    const state = this.snapshot.playback;
+    if (!state || !this.context || this.snapshot.loading) {
+      this.publish({ ...this.snapshot, mode });
+      return;
+    }
+    this.snapshot = { ...this.snapshot, mode };
+    const updated = setPlaybackMode(this.context.document, state, mode);
+    if (updated === state) {
+      this.publish({ ...this.snapshot, mode });
+      return;
+    }
+    this.accept(updated);
   };
 
   private current(generation: number): boolean {
@@ -112,7 +129,8 @@ export class CinematicPlaybackSession {
     }
   }
 
-  start = async (fromShotId?: string): Promise<PlaybackStart> => {
+  start = async (fromShotId?: string, mode?: PlaybackMode): Promise<PlaybackStart> => {
+    const activeMode = mode ?? this.snapshot.mode;
     this.stop();
     const context = this.context;
     if (!context?.active) return 'canceled';
@@ -122,12 +140,12 @@ export class CinematicPlaybackSession {
     const required = referencedAssets({ ...document, shots: document.shots.slice(index) });
     if (required.some(ref => !available.has(ref)) || validationIssues(document).length) return 'invalid';
     const generation = this.generation;
-    this.publish({ playback: null, loading: true, readyShot: -1, startShotId: document.shots[index]?.id });
+    this.publish({ playback: null, mode: activeMode, loading: true, readyShot: -1, startShotId: document.shots[index]?.id });
     try {
       if (!(await this.load(index, generation))) return 'canceled';
       this.audio = this.effects.createAudio();
       this.unobserve = this.effects.observeVisibility(this.visibilityChanged);
-      this.publish({ ...this.snapshot, playback: { ...beginPlayback(index), paused: this.effects.hidden() }, loading: false, readyShot: index });
+      this.publish({ ...this.snapshot, playback: { ...beginPlayback(index, activeMode), paused: this.effects.hidden() }, loading: false, readyShot: index });
       this.lastTime = this.effects.now();
       this.scheduleFrame();
       return 'started';

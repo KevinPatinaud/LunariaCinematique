@@ -1,6 +1,7 @@
 import type { AssetRef } from './model.js';
 import type { ImageTaskContext, ImageTaskMetadata, ImageTaskStatus } from './imageTasks.js';
 import type { AiImageProvider } from './aiProviders.js';
+import type { StartupPeriodBound } from './game/startupScreen.js';
 
 export const BACKGROUND_FORMATS = {
   '20:9': 20 / 9, '19.5:9': 19.5 / 9, '18:9': 2, '16:9': 16 / 9,
@@ -47,7 +48,7 @@ export function isPanoramicBackground(ref: string, size: ImageSize): boolean {
   return ratio > 2 && (ref.includes('_wide_v01.') || Math.abs(ratio / (20 / 9) - 1) < .01);
 }
 export interface StartupImageTarget {
-  period?: { start: string; end: string };
+  period?: { start: StartupPeriodBound; end: StartupPeriodBound };
   week?: number;
   previous?: AssetRef;
 }

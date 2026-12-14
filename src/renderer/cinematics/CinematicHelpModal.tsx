@@ -127,13 +127,14 @@ export function CinematicHelpModal({
                   à droite (Maj+Espace hors saisie). La lecture démarre au début
                   de ce plan, puis poursuit les suivants. « Tout lire » repart
                   du premier plan. Échap revient au plan sélectionné. Les bulles
-                  se lisent dans l’ordre indiqué. Règle « Animation de la bulle
-                  » et « Animation du texte », puis utilise « Tester la réplique
-                  ». Un premier clic termine l’apparition du texte ; le suivant
-                  passe à la réplique suivante. Pour un personnage, ennemi ou
-                  objet, règle son entrée, ses Mouvements, sa destination B et
-                  sa Disparition. Les boutons de test donnent un aperçu avec
-                  curseur de temps.
+                  se lisent dans l’ordre indiqué. Choisis « Autoplay » (durée
+                  automatique, clics ignorés) ou « Manuel » (clic sur la bulle
+                  ou Espace/Entrée une fois l’animation du texte terminée) sous
+                  l’aperçu. Règle « Animation de la bulle » et « Animation du
+                  texte », puis utilise « Tester la réplique ». Pour un
+                  personnage, ennemi ou objet, règle son entrée, ses Mouvements,
+                  sa destination B et sa Disparition. Les boutons de test
+                  donnent un aperçu avec curseur de temps.
                 </p>
               </div>
             </div>

@@ -369,8 +369,48 @@
   padding: 0 16px 12px;
 }
 
+.gd-startup-period.is-previewed {
+  box-shadow: inset 3px 0 0 var(--startup-accent);
+  background: #212e24;
+}
+
+.gd-startup-calendar-actions,
+.gd-startup-period-title,
+.gd-startup-period-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gd-startup-period-title {
+  flex: 1 1 180px;
+}
+
+.gd-startup-period-rank {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #141c17;
+  border: 1px solid var(--startup-line);
+  color: var(--startup-accent);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .gd-shell .gd-startup-period-heading h3 {
   font-size: 14px;
+}
+
+.gd-shell .gd-startup .gd-startup-reorder {
+  padding: 4px 5px;
+  color: var(--startup-muted);
+}
+
+.gd-shell .gd-startup .gd-startup-reorder:hover:not(:disabled) {
+  color: var(--startup-accent);
 }
 
 .gd-startup-progress-row {
@@ -413,30 +453,176 @@
   color: var(--startup-accent);
 }
 
-.gd-startup-dates {
+.gd-startup-recurrence-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.gd-startup-recurrence-toggle {
+  display: inline-flex;
+  gap: 3px;
+  padding: 2px;
+  border: 1px solid var(--startup-line);
+  border-radius: 7px;
+  background: #141c17;
+}
+
+.gd-shell .gd-startup .gd-startup-recurrence-btn {
+  padding: 4px 9px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--startup-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.gd-shell .gd-startup .gd-startup-recurrence-btn:hover:not(.active) {
+  color: #e7edd8;
+  background: #1f2b22;
+}
+
+.gd-shell .gd-startup .gd-startup-recurrence-btn.active {
+  border-color: #576c55;
+  background: #27362b;
+  color: #f0f4e6;
+}
+
+.gd-startup-unique-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #23333d;
+  border: 1px solid #486a7d;
+  color: #bfe0f2;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.gd-startup-unique-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.gd-startup-unique-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.gd-startup-unique-field label {
+  color: var(--startup-muted);
+  font-size: 12px;
+}
+
+.gd-shell .gd-startup .gd-startup-unique-field input[type="date"] {
+  min-width: 0;
+  width: 100%;
+  padding: 6px 8px;
+}
+
+.gd-startup-dates {
+  display: grid;
+  gap: 8px;
 }
 
 .gd-startup-date {
   display: grid;
-  grid-template-columns: 58px minmax(100px, 1fr);
   gap: 5px;
-  flex: 1 1 163px;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
 
-.gd-startup-date legend {
+.gd-startup-date-legend {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
   margin-bottom: 4px;
   padding: 0;
 }
 
+.gd-startup-resolved-date {
+  color: var(--startup-accent);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.gd-startup-date-controls {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gd-startup-date-controls.is-exact {
+  grid-template-columns: minmax(108px, 1.05fr) 62px minmax(105px, 1.15fr);
+}
+
+.gd-startup-date-controls.is-season {
+  grid-template-columns: minmax(96px, .9fr) minmax(112px, 1.15fr) minmax(98px, 1fr);
+}
+
 .gd-shell .gd-startup-date select {
+  min-width: 0;
+  width: 100%;
   padding: 6px 7px;
+}
+
+.gd-startup-overlap-note {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.gd-startup-overlap-note.is-shadowed {
+  background: #3b2d1d;
+  border: 1px solid #8c6a38;
+  color: #f6ddb0;
+}
+
+.gd-startup-overlap-note.is-covered {
+  background: #242d22;
+  border: 1px solid #566346;
+  color: #d6dcb8;
+}
+
+.gd-startup-overlap-note.is-priority {
+  background: #1a2c22;
+  border: 1px solid #3c654d;
+  color: #b7dfc4;
+}
+
+.gd-startup-overlap-note.is-inactive {
+  background: #1a242b;
+  border: 1px solid #3b5566;
+  color: #b9d4e3;
+}
+
+.gd-shell .gd-startup .gd-startup-promote {
+  flex: none;
+  padding: 3px 8px;
+  border-color: currentColor;
+  border-radius: 6px;
+  color: inherit;
+  font-size: 11px;
+}
+
+.gd-shell .gd-startup .gd-startup-promote:hover:not(:disabled) {
+  background: #ffffff14;
 }
 
 .gd-startup-image-field {

@@ -5729,12 +5729,78 @@
             ],
             "properties": {
               "start": {
-                "type": "string",
-                "pattern": "^[0-9]{2}-[0-9]{2}$"
+                "type": [
+                  "string",
+                  "object"
+                ],
+                "pattern": "^(?:[0-9]{4}-)?[0-9]{2}-[0-9]{2}$",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "season",
+                  "bound"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "season"
+                    ]
+                  },
+                  "season": {
+                    "type": "string",
+                    "enum": [
+                      "spring",
+                      "summer",
+                      "autumn",
+                      "winter"
+                    ]
+                  },
+                  "bound": {
+                    "type": "string",
+                    "enum": [
+                      "start",
+                      "end"
+                    ]
+                  }
+                }
               },
               "end": {
-                "type": "string",
-                "pattern": "^[0-9]{2}-[0-9]{2}$"
+                "type": [
+                  "string",
+                  "object"
+                ],
+                "pattern": "^(?:[0-9]{4}-)?[0-9]{2}-[0-9]{2}$",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "season",
+                  "bound"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "season"
+                    ]
+                  },
+                  "season": {
+                    "type": "string",
+                    "enum": [
+                      "spring",
+                      "summer",
+                      "autumn",
+                      "winter"
+                    ]
+                  },
+                  "bound": {
+                    "type": "string",
+                    "enum": [
+                      "start",
+                      "end"
+                    ]
+                  }
+                }
               },
               "image": {
                 "type": "string",

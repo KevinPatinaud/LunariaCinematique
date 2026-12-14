@@ -22,8 +22,17 @@ signal shot_started(shot_id: String)
 @export var show_advance_hint: bool = false
 @export_range(0.5, 4.0) var playback_speed: float = 1.0
 @export_range(0.0, 1.0) var volume: float = 1.0
-var auto_advance: bool = false
-var manual_advance_only: bool = false
+var _manual_mode: bool = false
+var auto_advance: bool:
+	get:
+		return not _manual_mode
+	set(value):
+		_manual_mode = not value
+var manual_advance_only: bool:
+	get:
+		return _manual_mode
+	set(value):
+		_manual_mode = value
 var hide_bubbles: bool = false
 var last_error: String = ""
 const SharedPresentation = preload("CinematicPresentation.gd")
@@ -248,27 +257,21 @@ func step_back() -> bool:
 	return seek_shot(0)
 
 func set_advance_mode(mode: String) -> void:
-	match mode:
-		"auto":
-			auto_advance = true
-			manual_advance_only = false
-		"manual":
-			auto_advance = false
-			manual_advance_only = true
-		_:
-			auto_advance = false
-			manual_advance_only = false
+	_manual_mode = mode == "manual"
 	if _playing and not _paused and _exit_elapsed < 0.0:
+		var shot: Dictionary = _current_shot()
+		if not _manual_mode and _elapsed + EPS >= float(shot["dialogueStart"]) and _dialogue_index < shot["bubbles"].size():
+			var bubble: Dictionary = shot["bubbles"][_dialogue_index]
+			if _dialogue_elapsed + EPS >= TextAnimation.auto_duration(bubble, _text_completed_at):
+				_dialogue_index += 1
+				_dialogue_elapsed = 0.0
+				_text_completed_at = -1.0
 		_settle()
 		_sync_audio()
 	queue_redraw()
 
 func advance_mode() -> String:
-	if manual_advance_only:
-		return "manual"
-	if auto_advance:
-		return "auto"
-	return "authored"
+	return "manual" if _manual_mode else "auto"
 
 func set_playback_speed(value: float) -> void:
 	playback_speed = clampf(value, 0.5, 4.0)
@@ -282,17 +285,70 @@ func set_hide_bubbles(value: bool) -> void:
 	queue_redraw()
 
 func is_waiting_for_advance() -> bool:
-	if not _playing or _paused or _exit_elapsed >= 0.0 or _document.is_empty():
+	if not _playing or _paused or _exit_elapsed >= 0.0 or _document.is_empty() or not _manual_mode:
 		return false
 	var shot: Dictionary = _current_shot()
 	if _elapsed + EPS < float(shot["dialogueStart"]):
 		return false
-	if _dialogue_index < shot["bubbles"].size():
-		var bubble: Dictionary = shot["bubbles"][_dialogue_index]
-		if _automatic(bubble):
-			return false
-		return not TextAnimation.needs_completion(bubble, _dialogue_elapsed, _text_completed_at)
-	return (manual_advance_only or str(shot.get("endAdvance", "auto")) == "click") and _elapsed + EPS >= float(shot["duration"])
+	if _dialogue_index >= shot["bubbles"].size():
+		return false
+	var bubble: Dictionary = shot["bubbles"][_dialogue_index]
+	return not TextAnimation.needs_completion(bubble, _dialogue_elapsed, _text_completed_at)
+
+func active_bubble_screen_rect() -> Rect2:
+	if not _playing or _document.is_empty() or hide_bubbles or _exit_elapsed >= 0.0:
+		return Rect2()
+	var shot: Dictionary = _current_shot()
+	if _elapsed + EPS < float(shot["dialogueStart"]) or _dialogue_index >= shot["bubbles"].size():
+		return Rect2()
+	var factor: float = minf(size.x / LOGICAL.x, size.y / LOGICAL.y)
+	if factor <= 0.0:
+		return Rect2()
+	var origin: Vector2 = (size - LOGICAL * factor) / 2.0
+	var bubble: Dictionary = shot["bubbles"][_dialogue_index]
+	var rect := Rect2(Vector2(float(bubble["x"]), float(bubble["y"])) * LOGICAL, Vector2(float(bubble["width"]), float(bubble["height"])) * LOGICAL)
+	var entry: Dictionary = BubbleEntry.pose(bubble, _dialogue_elapsed, reduced_motion or _text_completed_at >= 0.0)
+	var entry_scale: float = float(entry["scale"])
+	var entry_offset := Vector2(float(entry["dx"]), float(entry["dy"]))
+	var center: Vector2 = rect.get_center()
+	var screen_center: Vector2 = origin + (center + entry_offset) * factor
+	var screen_size: Vector2 = rect.size * factor * entry_scale
+	return Rect2(screen_center - screen_size * 0.5, screen_size)
+
+func is_point_in_active_bubble(local_point: Vector2) -> bool:
+	if not _playing or _document.is_empty() or hide_bubbles or _exit_elapsed >= 0.0:
+		return false
+	var shot: Dictionary = _current_shot()
+	if _elapsed + EPS < float(shot["dialogueStart"]) or _dialogue_index >= shot["bubbles"].size():
+		return false
+	var factor: float = minf(size.x / LOGICAL.x, size.y / LOGICAL.y)
+	if factor <= 0.0:
+		return false
+	var origin: Vector2 = (size - LOGICAL * factor) / 2.0
+	var bubble: Dictionary = shot["bubbles"][_dialogue_index]
+	var rect := Rect2(Vector2(float(bubble["x"]), float(bubble["y"])) * LOGICAL, Vector2(float(bubble["width"]), float(bubble["height"])) * LOGICAL)
+	var entry: Dictionary = BubbleEntry.pose(bubble, _dialogue_elapsed, reduced_motion or _text_completed_at >= 0.0)
+	var entry_scale: float = float(entry["scale"])
+	var denom: float = factor * entry_scale
+	if denom <= EPS:
+		return false
+	var entry_rotation: float = deg_to_rad(float(entry["rotation"]))
+	var center: Vector2 = rect.get_center()
+	var entry_offset := Vector2(float(entry["dx"]), float(entry["dy"]))
+	var screen_center: Vector2 = origin + (center + entry_offset) * factor
+	var unrotated: Vector2 = ((local_point - screen_center) / denom).rotated(-entry_rotation)
+	return rect.has_point(center + unrotated)
+
+func advance_at_point(local_point: Vector2) -> bool:
+	if not _playing or _paused or _exit_elapsed >= 0.0 or not _manual_mode:
+		return false
+	if not is_point_in_active_bubble(local_point):
+		return false
+	var previous_shot: int = _shot_index
+	var previous_dialogue: int = _dialogue_index
+	var previous_exit: float = _exit_elapsed
+	advance()
+	return not _playing or _shot_index != previous_shot or _dialogue_index != previous_dialogue or _exit_elapsed != previous_exit
 
 func dialogue_history() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
@@ -423,8 +479,8 @@ func set_reduced_motion(value: bool) -> void:
 		_crossfade_frame.queue_redraw()
 	queue_redraw()
 
-func _automatic(bubble: Dictionary) -> bool:
-	return not manual_advance_only and (auto_advance or bubble["advance"]["mode"] == "auto")
+func _automatic(_bubble: Dictionary) -> bool:
+	return not _manual_mode
 
 func _motion_actor(actor: Dictionary, shot_id: String) -> Dictionary:
 	if not reduced_motion: return actor
@@ -461,31 +517,22 @@ func is_playing() -> bool:
 	return _playing
 
 func advance() -> void:
-	if not _playing or _paused:
-		return
-	if _exit_elapsed >= 0.0:
+	if not _playing or _paused or _exit_elapsed >= 0.0 or not _manual_mode:
 		return
 	var shot: Dictionary = _current_shot()
 	if _elapsed + EPS < float(shot["dialogueStart"]):
 		return
 	if _dialogue_index >= shot["bubbles"].size():
-		if (manual_advance_only or str(shot.get("endAdvance", "auto")) == "click") and _elapsed + EPS >= float(shot["duration"]):
-			_start_exit()
 		return
 	var bubble: Dictionary = shot["bubbles"][_dialogue_index]
 	if TextAnimation.needs_completion(bubble, _dialogue_elapsed, _text_completed_at):
-		_text_completed_at = _dialogue_elapsed
-		queue_redraw()
 		return
 	_sync_audio()
 	if not _playing: return
 	_dialogue_index += 1
 	_dialogue_elapsed = 0.0
 	_text_completed_at = -1.0
-	if (manual_advance_only or str(shot.get("endAdvance", "auto")) == "click") and _dialogue_index >= shot["bubbles"].size() and _elapsed + EPS >= float(shot["duration"]):
-		_start_exit()
-	else:
-		_settle()
+	_settle()
 	_sync_audio()
 	queue_redraw()
 
@@ -643,7 +690,7 @@ func advance_time(delta: float) -> void:
 			step = minf(step, float(shot["dialogueStart"]) - _elapsed)
 		elif not bubble.is_empty() and _automatic(bubble):
 			step = minf(step, maxf(0.0, TextAnimation.auto_duration(bubble, _text_completed_at) - _dialogue_elapsed))
-		if bubble.is_empty() and not ((manual_advance_only or str(shot.get("endAdvance", "auto")) == "click") and _elapsed >= float(shot.duration)):
+		if bubble.is_empty():
 			step = minf(step, maxf(0.0, float(shot["duration"]) - _elapsed))
 		var active_before: bool = _elapsed + EPS >= float(shot["dialogueStart"])
 		_elapsed += step
@@ -673,8 +720,6 @@ func advance_time(delta: float) -> void:
 func _settle() -> void:
 	var shot: Dictionary = _current_shot()
 	if _elapsed + EPS < float(shot["duration"]) or _dialogue_index < shot["bubbles"].size():
-		return
-	if manual_advance_only or str(shot.get("endAdvance", "auto")) == "click":
 		return
 	_start_exit()
 
@@ -716,14 +761,16 @@ func _gui_input(event: InputEvent) -> void:
 	if not _playing or not input_enabled:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		advance()
+		if _manual_mode and is_point_in_active_bubble(event.position):
+			advance()
 		accept_event()
 	elif event is InputEventScreenTouch and event.index == 0 and event.pressed and not event.canceled:
-		advance()
+		if _manual_mode and is_point_in_active_bubble(event.position):
+			advance()
 		accept_event()
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if input_enabled and _playing and event.is_action_pressed("ui_accept") and not event.is_echo():
+	if input_enabled and _playing and _manual_mode and event.is_action_pressed("ui_accept") and not event.is_echo():
 		advance()
 		get_viewport().set_input_as_handled()
 
@@ -947,17 +994,52 @@ func _draw_bubble(canvas: CanvasItem, bubble: Dictionary, shot: Dictionary, came
 	canvas.draw_set_transform(origin, 0.0, Vector2.ONE * factor)
 
 func _draw_advance_hint(rect: Rect2, padding: Vector2) -> void:
-	var bob: float = 0.0 if reduced_motion else sin(_dialogue_elapsed * 4.2) * 3.0
-	var inset_x: float = clampf(padding.x * 0.48, 22.0, 38.0)
-	var inset_y: float = clampf(padding.y * 0.44, 18.0, 30.0)
-	var badge_center: Vector2 = rect.end - Vector2(inset_x, inset_y) + Vector2(0.0, bob)
-	draw_circle(badge_center + Vector2(0.0, 1.5), 11.5, Color(0.09, 0.14, 0.10, 0.25), true, -1.0, true)
-	draw_circle(badge_center, 11.5, Color("e6b249"), true, -1.0, true)
-	draw_arc(badge_center, 11.5, 0.0, TAU, 24, Color("8c5d19"), 2.0, true)
+	var bob: float = 0.0 if reduced_motion else sin(_dialogue_elapsed * 3.4) * 2.6
+	var inset_x: float = clampf(padding.x * 0.28, 16.0, 26.0)
+	var inset_y: float = clampf(padding.y * 0.16, 10.0, 16.0)
+	var c: Vector2 = rect.end - Vector2(inset_x, inset_y) + Vector2(0.0, bob)
+	# Organic golden botanical leaf-bud anchored on the bottom-right crest of the bubble frame.
+	draw_circle(c, 15.5, Color("f5cc66", 0.22), true, -1.0, true)
+	var bud_pts := PackedVector2Array([
+		c + Vector2(0.0, -13.5),
+		c + Vector2(5.4, -8.8),
+		c + Vector2(9.2, -3.4),
+		c + Vector2(10.0, 2.2),
+		c + Vector2(8.0, 7.6),
+		c + Vector2(4.2, 11.4),
+		c + Vector2(0.0, 13.2),
+		c + Vector2(-4.2, 11.4),
+		c + Vector2(-8.0, 7.6),
+		c + Vector2(-10.0, 2.2),
+		c + Vector2(-9.2, -3.4),
+		c + Vector2(-5.4, -8.8),
+	])
+	var shadow_pts := PackedVector2Array()
+	for pt: Vector2 in bud_pts:
+		shadow_pts.append(pt + Vector2(0.0, 2.2))
+	draw_colored_polygon(shadow_pts, Color(0.06, 0.12, 0.08, 0.34))
+	draw_colored_polygon(bud_pts, Color("c98b24"))
+	var inner_pts := PackedVector2Array()
+	for pt: Vector2 in bud_pts:
+		inner_pts.append(c + (pt - c) * 0.84 + Vector2(-0.4, -0.8))
+	draw_colored_polygon(inner_pts, Color("f2c353"))
+	var gleam_pts := PackedVector2Array([
+		c + Vector2(0.0, -10.0),
+		c + Vector2(3.6, -5.8),
+		c + Vector2(4.4, -1.6),
+		c + Vector2(0.0, -3.2),
+		c + Vector2(-4.4, -1.6),
+		c + Vector2(-3.6, -5.8),
+	])
+	draw_colored_polygon(gleam_pts, Color("fff4c4", 0.68))
+	var outline := PackedVector2Array(bud_pts)
+	outline.append(bud_pts[0])
+	draw_polyline(outline, Color("5b3d11"), 2.0, true)
+	draw_line(c + Vector2(0.0, -7.8), c + Vector2(0.0, 3.8), Color("fff7da", 0.78), 1.4, true)
 	var chevron := PackedVector2Array([
-		badge_center + Vector2(-4.2, -2.0),
-		badge_center + Vector2(0.0, 3.0),
-		badge_center + Vector2(4.2, -2.0),
+		c + Vector2(-4.4, 0.2),
+		c + Vector2(0.0, 5.2),
+		c + Vector2(4.4, 0.2),
 	])
 	draw_polyline(chevron, Color("16362e"), 2.6, true)
 

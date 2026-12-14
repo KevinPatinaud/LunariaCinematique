@@ -89,11 +89,12 @@ test('adds, converts, saves and plays a thought bubble alongside dialogue', asyn
     const previewThought = page.getByTestId(`bubble-${thought.id}`);
     await expect(previewThought.getByTestId('thought-paper').locator('image')).toHaveCount(9);
     await expect(previewThought.getByTestId('thought-trail').locator('circle')).toHaveCount(3);
+    await page.getByRole('group', { name: 'Mode de lecture' }).getByRole('button', { name: 'Manuel', exact: true }).click();
     await page.getByRole('button', { name: 'Tout lire', exact: true }).click();
     const previewDialogue = page.getByTestId(`bubble-${dialogue.id}`);
     await expect(previewDialogue).toBeVisible();
     await expect(previewThought).toHaveCount(0);
-    await page.getByRole('button', { name: /^Cliquer pour continuer/ }).click();
+    await previewDialogue.locator('[data-bubble-box="true"]').click();
     await expect(previewThought.getByTestId('thought-trail').locator('circle')).toHaveCount(3);
     await page.screenshot({ path: info.outputPath('thought-preview.png') });
   } finally {

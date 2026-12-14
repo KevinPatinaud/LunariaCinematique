@@ -55,8 +55,9 @@ test('an event sound waits for its clicked bubble, plays once, pauses and resume
   doc.shots[0].sounds=[{id:'bubble-cue',asset:'library://audio/bulle.wav',volume:.6,loop:false,fadeIn:.2,fadeOut:0,event:'bubble_open',targetId:second.id,delay:0,duration:0}];
   const project=JSON.parse(await fs.readFile(file,'utf8'));project.cinematics=[doc];await fs.writeFile(file,JSON.stringify(project));await page.getByRole('button',{name:'Actions du fichier projet'}).click();await page.getByRole('button',{name:'Ouvrir un projet…',exact:true}).click();
   await page.evaluate(()=>{const Native=window.Audio;const w=window as unknown as {__audio:HTMLAudioElement[]};w.__audio=[];window.Audio=function(src?:string){const a=new Native(src);w.__audio.push(a);return a;} as typeof Audio;});
+  await page.getByRole('group',{name:'Mode de lecture'}).getByRole('button',{name:'Manuel',exact:true}).click();
   await page.getByTestId('play-all').click();await expect(page.locator('.continue-button')).toBeEnabled();expect(await page.evaluate(()=>(window as unknown as {__audio:HTMLAudioElement[]}).__audio.length)).toBe(0);
-  await page.locator('.continue-button').click();await expect.poll(()=>page.evaluate(()=>(window as unknown as {__audio:HTMLAudioElement[]}).__audio[0]?.currentTime??0)).toBeGreaterThan(.1);
+  await page.getByTestId('bubble-'+doc.shots[0].bubbles[0].id).locator('[data-bubble-box="true"]').click();await expect.poll(()=>page.evaluate(()=>(window as unknown as {__audio:HTMLAudioElement[]}).__audio[0]?.currentTime??0)).toBeGreaterThan(.1);
   await page.getByRole('button',{name:'Pause',exact:true}).click();await expect.poll(()=>page.evaluate(()=>(window as unknown as {__audio:HTMLAudioElement[]}).__audio[0].paused)).toBe(true);
   const time=await page.evaluate(()=>(window as unknown as {__audio:HTMLAudioElement[]}).__audio[0].currentTime);
   await page.getByRole('button',{name:'Reprendre',exact:true}).click();await expect.poll(()=>page.evaluate(()=>(window as unknown as {__audio:HTMLAudioElement[]}).__audio[0].currentTime)).toBeGreaterThan(time+.1);

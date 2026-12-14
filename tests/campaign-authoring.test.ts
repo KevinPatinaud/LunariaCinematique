@@ -18,8 +18,10 @@ import {
 } from '../src/shared/game/contentArchives.js';
 import { GAME_SCHEMA } from '../src/shared/game/schema.js';
 import {
-  DEFAULT_STARTUP_IMAGE, isoWeekCount, isoWeekDateRangeLabel, isoWeekInfo, isoWeekMonday, isoWeekNumber,
-  nearestYearWithIsoWeek, resolveStartupScreen, startupImageForDate, startupScreenIssues,
+  analyzeStartupPeriodOverlaps, DEFAULT_STARTUP_IMAGE, isoWeekCount, isoWeekDateRangeLabel, isoWeekInfo,
+  isoWeekMonday, isoWeekNumber, nearestYearWithIsoWeek, periodToAnnualBounds, periodToUniqueBounds,
+  resolveStartupScreen, seasonBoundDate, startupImageForDate, startupPeriodLabel, startupScreenIssues,
+  startupWeekPeriodCoverage, type StartupPeriod, type StartupPeriodBound,
 } from '../src/shared/game/startupScreen.js';
 import { ensureCampaign, campaignOf, compileCampaign, moveCampaignStep, safeMoviePath, advanceCampaign, playableCampaignSteps, travelBookUnlockCursor, isTravelBookUnlocked, herbariumUnlockCursor, isHerbariumUnlocked } from '../src/shared/game/campaign.js';
 import { gameIssues, parseGameProject } from '../src/shared/game/validation.js';
@@ -54,9 +56,257 @@ test('seasonal startup calendar handles inclusive boundaries, New Year and missi
   );
   assert.equal(startupImageForDate(p.startupScreen, '06-21', ref => ref === image), image);
   assert.equal(startupImageForDate(p.startupScreen, '06-21', () => false), DEFAULT_STARTUP_IMAGE);
-  p.startupScreen.periods.push({ start: '01-04', end: '02-01', image: winter });
+  // Overlapping periods are allowed and resolved by duration.
+  p.startupScreen.periods.push({ start: '01-04', end: '02-01', image: summer });
+  assert.deepEqual(errors(p), []);
+  assert.equal(startupImageForDate(p.startupScreen, '01-04', () => true), winter);
+  assert.equal(startupImageForDate(p.startupScreen, '01-05', () => true), summer);
   p.startupScreen.periods.push({ start: '04-31', end: '05-01', image: winter });
-  assert.match(errors(p).map(issue => issue.message).join('\n'), /se chevauchent[\s\S]*date invalide/);
+  assert.match(errors(p).map(issue => issue.message).join('\n'), /date invalide/);
+});
+
+test('astronomical seasonal startup bounds, local timezone and overlap priority', () => {
+  // Known UTC astronomical equinoxes/solstices and timezone day shifts.
+  assert.equal(seasonBoundDate(2026, 'spring', 'start', 0), '2026-03-20');
+  assert.equal(seasonBoundDate(2026, 'winter', 'end', 0), '2026-03-19');
+  assert.equal(seasonBoundDate(2026, 'summer', 'start', 0), '2026-06-21');
+  assert.equal(seasonBoundDate(2026, 'spring', 'end', 0), '2026-06-20');
+  assert.equal(seasonBoundDate(2026, 'autumn', 'start', 0), '2026-09-23');
+  assert.equal(seasonBoundDate(2026, 'summer', 'end', 0), '2026-09-22');
+  assert.equal(seasonBoundDate(2026, 'winter', 'start', 0), '2026-12-21');
+  assert.equal(seasonBoundDate(2026, 'autumn', 'end', 0), '2026-12-20');
+  assert.equal(seasonBoundDate(2027, 'winter', 'start', 0), '2027-12-22');
+  assert.equal(seasonBoundDate(2044, 'spring', 'start', 0), '2044-03-19');
+  assert.equal(seasonBoundDate(2044, 'winter', 'end', 0), '2044-03-18');
+
+  // Timezone sensitivity: 2026 autumn equinox is 2026-09-23T00:05Z; 2030 autumn is 2030-09-22T23:27Z;
+  // 2024 summer solstice is 2024-06-20T20:50Z.
+  assert.equal(seasonBoundDate(2026, 'autumn', 'start', 120), '2026-09-23');
+  assert.equal(seasonBoundDate(2026, 'autumn', 'start', -240), '2026-09-22');
+  assert.equal(seasonBoundDate(2026, 'summer', 'end', -240), '2026-09-21');
+  assert.equal(seasonBoundDate(2030, 'autumn', 'start', 0), '2030-09-22');
+  assert.equal(seasonBoundDate(2030, 'autumn', 'start', 120), '2030-09-23');
+  assert.equal(seasonBoundDate(2024, 'summer', 'start', 120), '2024-06-20');
+  assert.equal(seasonBoundDate(2024, 'summer', 'start', 540), '2024-06-21');
+
+  const springStart: StartupPeriodBound = { kind: 'season', season: 'spring', bound: 'start' };
+  const summerStart: StartupPeriodBound = { kind: 'season', season: 'summer', bound: 'start' };
+  const summerEnd: StartupPeriodBound = { kind: 'season', season: 'summer', bound: 'end' };
+  const winterStart: StartupPeriodBound = { kind: 'season', season: 'winter', bound: 'start' };
+  const winterEnd: StartupPeriodBound = { kind: 'season', season: 'winter', bound: 'end' };
+
+  assert.equal(startupPeriodLabel({ start: springStart, end: springStart }), 'Le premier jour du printemps');
+  assert.equal(startupPeriodLabel({ start: summerEnd, end: summerEnd }), 'Le dernier jour de l’été');
+  assert.equal(startupPeriodLabel({ start: '03-01', end: winterEnd }), 'Du 1er mars au dernier jour de l’hiver');
+  assert.equal(startupPeriodLabel({ start: summerStart, end: summerEnd }), 'Du premier jour de l’été au dernier jour de l’été');
+
+  const lastSummerDay = 'library://last-summer-day.png';
+  const summerImg = 'library://summer-season.png';
+  const lateWinterImg = 'library://late-winter.png';
+  const winterImg = 'library://winter-season.png';
+  const weekImg = 'library://week39.png';
+  const defaultImg = 'library://default.png';
+
+  const p = project();
+  p.startupScreen = {
+    image: defaultImg,
+    weeks: [{ week: 39, image: weekImg }],
+    periods: [
+      { start: summerEnd, end: summerEnd, image: lastSummerDay },
+      { start: summerStart, end: summerEnd, image: summerImg },
+      { start: '03-01', end: winterEnd, image: lateWinterImg },
+      { start: winterStart, end: winterEnd, image: winterImg },
+    ],
+  };
+  assert.deepEqual(errors(p), []);
+  assert.doesNotThrow(() => parseGameProject(p));
+
+  // Priority order: #1 (last day of summer) overrides #2 (full summer) on 2026-09-22 in Paris (+120).
+  assert.deepEqual(resolveStartupScreen(p.startupScreen, '2026-09-22', () => true, 120), {
+    image: lastSummerDay,
+    source: 'period',
+    week: 39,
+    period: { start: summerEnd, end: summerEnd },
+    periodIndex: 0,
+  });
+  // In New York (-240), summer ends on 2026-09-21 and 2026-09-22 is already autumn (falls through to week 39).
+  assert.equal(startupImageForDate(p.startupScreen, '2026-09-21', () => true, -240), lastSummerDay);
+  assert.equal(startupImageForDate(p.startupScreen, '2026-09-22', () => true, -240), weekImg);
+  // Missing higher-priority period media falls back to the next matching lower-priority period.
+  assert.deepEqual(resolveStartupScreen(p.startupScreen, '2026-09-22', ref => ref !== lastSummerDay, 120), {
+    image: summerImg,
+    source: 'period',
+    week: 39,
+    period: { start: summerStart, end: summerEnd },
+    periodIndex: 1,
+  });
+  // Mixed exact + seasonal bound (#3) overrides full winter (#4) from Mar 1 to last day of winter.
+  assert.equal(startupImageForDate(p.startupScreen, '2026-02-28', () => true, 60), winterImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2026-03-01', () => true, 60), lateWinterImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2026-03-19', () => true, 60), lateWinterImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2026-03-20', () => true, 60), defaultImg);
+  // Winter wraps cleanly across New Year (2026-12-21..2027-03-19).
+  assert.equal(startupImageForDate(p.startupScreen, '2026-12-20', () => true, 60), defaultImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2026-12-21', () => true, 60), winterImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2027-01-01', () => true, 60), winterImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2027-12-21', () => true, 60), defaultImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2027-12-22', () => true, 60), winterImg);
+
+  // Overlap analysis accurately identifies overriding and shadowed periods.
+  const overlaps = analyzeStartupPeriodOverlaps(p.startupScreen.periods, 2026, 120);
+  assert.equal(overlaps[0].visibleDays, 1);
+  assert.deepEqual(overlaps[0].overrides, [{ index: 1, days: 1 }]);
+  assert.deepEqual(overlaps[1].coveredBy, [{ index: 0, days: 1 }]);
+  assert.equal(overlaps[2].visibleDays, 19);
+  assert.deepEqual(overlaps[2].overrides, [{ index: 3, days: 19 }]);
+
+  // The single-day event wins even when it follows the full summer.
+  const reversed = analyzeStartupPeriodOverlaps([p.startupScreen.periods[1], p.startupScreen.periods[0]], 2026, 120);
+  assert.equal(reversed[1].totalDays, 1);
+  assert.equal(reversed[1].visibleDays, 1);
+  assert.deepEqual(reversed[0].coveredBy, [{ index: 1, days: 1 }]);
+
+  // Weekly coverage helper evaluates seasonal periods against the reference year.
+  const week39Coverage = startupWeekPeriodCoverage([p.startupScreen.periods[1]], 2026, 39, 120);
+  assert.equal(week39Coverage.coveredDays, 2); // Mon Sep 21 & Tue Sep 22 in 2026
+
+  // Schema rejects malformed seasonal bounds.
+  bad(doc => {
+    doc.startupScreen = {
+      periods: [{ start: { kind: 'season', season: 'monsoon', bound: 'start' }, end: '06-21', image: summerImg }],
+    };
+  });
+  bad(doc => {
+    doc.startupScreen = {
+      periods: [{ start: { kind: 'season', season: 'spring', bound: 'middle' }, end: '06-21', image: summerImg }],
+    };
+  });
+  bad(doc => {
+    doc.startupScreen = {
+      periods: [{ start: { kind: 'season', season: 'spring', bound: 'start', extra: true }, end: '06-21', image: summerImg }],
+    };
+  });
+});
+
+test('startup period priority uses the full inclusive duration, with list order for ties', () => {
+  const winter = 'library://winter.png';
+  const beforeChristmas = 'library://before-christmas.png';
+  const christmas = 'library://christmas.png';
+  const newYear = 'library://new-year.png';
+  const january = 'library://january.png';
+  const periods: StartupPeriod[] = [
+    { start: { kind: 'season', season: 'winter', bound: 'start' },
+      end: { kind: 'season', season: 'winter', bound: 'end' }, image: winter },
+    { start: '12-16', end: '12-23', image: beforeChristmas },
+    { start: '12-24', end: '12-28', image: christmas },
+    { start: '2026-12-29', end: '2027-01-03', image: newYear },
+    { start: '01-01', end: '01-05', image: january },
+  ];
+  const current = (date: string) => startupImageForDate({ periods }, date, () => true, 60);
+  assert.deepEqual(
+    ['2026-12-16', '2026-12-21', '2026-12-23', '2026-12-24', '2026-12-28',
+      '2026-12-29', '2027-01-01', '2027-01-03', '2027-01-06'].map(current),
+    [beforeChristmas, beforeChristmas, beforeChristmas, christmas, christmas, newYear, january, january, winter],
+  );
+  const december = analyzeStartupPeriodOverlaps(periods, 2026, 60);
+  assert.equal(december[1].visibleDays, 8);
+  assert.equal(december[2].visibleDays, 5);
+  assert.deepEqual(december[2].coveredBy, []);
+  assert.deepEqual(december[0].coveredBy, [{ index: 4, days: 5 }, { index: 1, days: 3 },
+    { index: 2, days: 5 }, { index: 3, days: 3 }]);
+  assert.deepEqual(analyzeStartupPeriodOverlaps(periods, 2027, 60)[3].coveredBy, [{ index: 4, days: 3 }]);
+  const unavailable = analyzeStartupPeriodOverlaps(periods, 2026, 60, image => image !== christmas);
+  assert.equal(unavailable[2].totalDays, 5);
+  assert.equal(unavailable[2].visibleDays, 0);
+  assert.deepEqual(unavailable[2].coveredBy, []);
+  assert.equal(startupImageForDate({ periods }, '2026-12-24', image => image !== christmas, 60), winter);
+
+  const tie: StartupPeriod[] = [
+    { start: '12-31', end: '03-01', image: winter },
+    { start: '03-01', end: '04-30', image: january },
+  ];
+  assert.equal(startupImageForDate({ periods: tie }, '2027-03-01', () => true), winter);
+  assert.equal(startupImageForDate({ periods: [...tie].reverse() }, '2027-03-01', () => true), january);
+  assert.equal(startupImageForDate({ periods: tie }, '2028-03-01', () => true), january);
+});
+
+test('unique dated startup events apply only in their configured year(s)', () => {
+  const eventImg = 'library://festival-2027.png';
+  const crossYearImg = 'library://newyear-2027.png';
+  const juneImg = 'library://june-annual.png';
+  const defaultImg = 'library://default.png';
+
+  assert.equal(startupPeriodLabel({ start: '2027-06-01', end: '2027-06-01' }), 'Le 1er juin 2027');
+  assert.equal(startupPeriodLabel({ start: '2027-06-01', end: '2027-06-12' }), 'Du 1er juin 2027 au 12 juin 2027');
+  assert.equal(startupPeriodLabel({ start: '2027-12-28', end: '2028-01-03' }), 'Du 28 décembre 2027 au 3 janvier 2028');
+  assert.deepEqual(periodToUniqueBounds({ start: '12-20', end: '01-05' }, 2027), {
+    start: '2027-12-20', end: '2028-01-05',
+  });
+  assert.deepEqual(periodToUniqueBounds({ start: '02-29', end: '02-29' }, 2027), {
+    start: '2027-02-28', end: '2027-02-28',
+  });
+  assert.deepEqual(periodToAnnualBounds({ start: '2027-06-01', end: '2027-06-12' }), {
+    start: '06-01', end: '06-12',
+  });
+
+  const p = project();
+  p.startupScreen = {
+    image: defaultImg,
+    periods: [
+      { start: '2027-06-01', end: '2027-06-12', image: eventImg },
+      { start: '2027-12-28', end: '2028-01-03', image: crossYearImg },
+      { start: '06-01', end: '06-30', image: juneImg },
+    ],
+  };
+  assert.deepEqual(errors(p), []);
+  assert.doesNotThrow(() => parseGameProject(p));
+
+  // Unique event fires in 2027 and overrides the annual June period, never in 2026 or 2028.
+  assert.equal(startupImageForDate(p.startupScreen, '2026-06-05', () => true), juneImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2027-05-31', () => true), defaultImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2027-06-01', () => true), eventImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2027-06-12', () => true), eventImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2027-06-13', () => true), juneImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2028-06-05', () => true), juneImg);
+  // Yearless dates never match a unique event.
+  assert.equal(startupImageForDate(p.startupScreen, '06-05', () => true), juneImg);
+
+  // Cross-year unique event spans Dec 28 2027 .. Jan 3 2028 only.
+  assert.equal(startupImageForDate(p.startupScreen, '2026-12-30', () => true), defaultImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2027-12-27', () => true), defaultImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2027-12-28', () => true), crossYearImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2028-01-03', () => true), crossYearImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2028-01-04', () => true), defaultImg);
+  assert.equal(startupImageForDate(p.startupScreen, '2028-12-30', () => true), defaultImg);
+
+  // Overlap analysis is year-aware: overlaps in 2027, inactive in 2028.
+  const overlaps2027 = analyzeStartupPeriodOverlaps(p.startupScreen.periods, 2027);
+  assert.equal(overlaps2027[0].totalDays, 12);
+  assert.deepEqual(overlaps2027[0].overrides, [{ index: 2, days: 12 }]);
+  assert.equal(overlaps2027[1].totalDays, 4); // Dec 28..31 2027
+  assert.deepEqual(overlaps2027[2].coveredBy, [{ index: 0, days: 12 }]);
+
+  const overlaps2028 = analyzeStartupPeriodOverlaps(p.startupScreen.periods, 2028);
+  assert.equal(overlaps2028[0].totalDays, 0);
+  assert.equal(overlaps2028[1].totalDays, 3); // Jan 1..3 2028
+  assert.deepEqual(overlaps2028[2].coveredBy, []);
+
+  // Weekly coverage is year-aware too.
+  assert.equal(startupWeekPeriodCoverage([p.startupScreen.periods[0]], 2027, 22).coveredDays, 6); // Tue Jun 1..Sun Jun 6 2027
+  assert.equal(startupWeekPeriodCoverage([p.startupScreen.periods[0]], 2028, 22).coveredDays, 0);
+
+  // Leap day 2028-02-29 is valid, 2027-02-29 is rejected, mixed/inverted bounds are rejected.
+  const leapDoc = project();
+  leapDoc.startupScreen = { periods: [{ start: '2028-02-29', end: '2028-02-29', image: eventImg }] };
+  assert.deepEqual(errors(leapDoc), []);
+  bad(doc => { doc.startupScreen = { periods: [{ start: '2027-02-29', end: '2027-03-01', image: eventImg }] }; });
+  bad(doc => { doc.startupScreen = { periods: [{ start: '2027-06-12', end: '2027-06-01', image: eventImg }] }; });
+  bad(doc => { doc.startupScreen = { periods: [{ start: '2027-06-01', end: '06-12', image: eventImg }] }; });
+  bad(doc => {
+    doc.startupScreen = {
+      periods: [{ start: '2027-06-01', end: { kind: 'season', season: 'summer', bound: 'start' }, image: eventImg }],
+    };
+  });
 });
 
 test('weekly ISO 8601 startup tier sits between annual periods and default image', () => {
@@ -118,6 +368,7 @@ test('weekly ISO 8601 startup tier sits between annual periods and default image
     source: 'period',
     week: 53,
     period: { start: '12-25', end: '12-30' },
+    periodIndex: 0,
   });
   // Missing period media falls back to Priority 2 (week 53).
   const periodFallbackToWeek = resolveStartupScreen(

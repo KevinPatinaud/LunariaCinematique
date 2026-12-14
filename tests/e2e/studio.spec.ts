@@ -331,19 +331,46 @@ function playbackFixture(): Cinematic {
   const last = newShot(doc.shots[0].background.asset); last.name = 'Plan suivant'; last.duration = 20;
   doc.shots.push(next, last); return doc;
 }
-test('choix clair du passage au plan suivant, sauvegarde et aperçu par clic',async()=>{
-  const doc=fixture();doc.shots[0].duration=1;doc.shots[0].bubbles=[];
+test('modes de lecture Autoplay / Manuel, clic sur la bulle et recalcul auto de la durée',async()=>{
+  const doc=fixture();doc.shots[0].duration=1;doc.shots[0].dialogueStart=0;doc.shots[0].transition={type:'cut',duration:0};
   const next=newShot(doc.shots[0].background.asset);next.name='Plan cible';next.duration=20;doc.shots.push(next);
   await openFixture(doc);
-  const choices=page.getByRole('group',{name:'Passage au plan suivant'});
-  await expect(choices.getByRole('button',{name:/Enchaîner automatiquement/})).toHaveAttribute('aria-pressed','true');
-  await choices.getByRole('button',{name:/Attendre un clic/}).click();
-  const saved=await saveCurrent();expect(saved.shots[0].endAdvance).toBe('click');
+  await expect(page.getByRole('group',{name:'Passage au plan suivant'})).toHaveCount(0);
+  // New bubble auto-recalculates duration while typing until manually overridden.
+  await page.locator('.scene-actions').getByRole('button',{name:'Bulle',exact:true}).click();
+  const durationInput=page.getByLabel('Temps de lecture',{exact:true});
+  await expect(durationInput).toHaveValue('2.5');
+  await page.getByLabel('Texte de la bulle',{exact:true}).fill('Un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze');
+  await expect(durationInput).toHaveValue('5');
+  await durationInput.fill('7.5');
+  await durationInput.press('Enter');
+  await page.getByLabel('Texte de la bulle',{exact:true}).fill('Rose ?');
+  await expect(durationInput).toHaveValue('7.5');
+  await page.getByRole('button',{name:/Recalculer selon le texte/}).click();
+  await expect(durationInput).toHaveValue('2');
+  const saved=await saveCurrent();
+  expect(saved.shots[0].bubbles.at(-1)?.advance).toEqual({mode:'auto',seconds:2});
+
+  // Preview starts in Autoplay by default: clicking the bubble does not close it.
+  const modeGroup=page.getByRole('group',{name:'Mode de lecture'});
+  await expect(modeGroup.getByRole('button',{name:'Autoplay',exact:true})).toHaveAttribute('aria-pressed','true');
   await page.getByRole('button',{name:'Tout lire',exact:true}).click();
-  await expect(page.getByRole('button',{name:/Passer au plan suivant/})).toBeEnabled();
-  await expect(page.locator('.scene-path')).toContainText('Plan de test');
-  await page.getByRole('button',{name:/Passer au plan suivant/}).click();
-  await expect(page.locator('.scene-path')).toContainText('Plan cible');
+  await expect(page.getByTestId('playback-auto-status')).toBeVisible();
+  const firstBubble=page.getByTestId('bubble-'+saved.shots[0].bubbles[0].id);
+  const firstBubbleBox=firstBubble.locator('[data-bubble-box="true"]');
+  await expect(firstBubble).toBeVisible();
+  await firstBubbleBox.click();
+  await expect(firstBubble).toBeVisible();
+
+  // Switch to Manual: clicking outside the bubble does not close it, clicking ON the bubble closes it.
+  await modeGroup.getByRole('button',{name:'Manuel',exact:true}).click();
+  await page.getByTestId('scene').click({position:{x:10,y:10}});
+  await expect(firstBubble).toBeVisible();
+  await firstBubbleBox.click();
+  const secondBubble=page.getByTestId('bubble-'+saved.shots[0].bubbles[1].id);
+  await expect(secondBubble).toBeVisible();
+  await secondBubble.locator('[data-bubble-box="true"]').click();
+  await expect(page.locator('.scene-path')).toContainText('Plan cible',{timeout:4000});
 });
 test('lecture depuis le plan choisi et retour au même plan, sans modification du JSON', async () => {
   const doc = playbackFixture(); await openFixture(doc);
@@ -510,17 +537,25 @@ test('récents : le pont natif refuse un projet absent de la liste', async () =>
 });
 
 
-test('texte progressif : premier clic complète, second clic avance via le vrai lecteur',async()=>{
+test('texte progressif : clics ignorés pendant l’animation, clic sur la bulle ensuite en mode Manuel',async()=>{
   const d=fixture(),s=d.shots[0];s.dialogueStart=0;s.transition={type:'cut',duration:0};
-  s.bubbles[0].textAnimation={...newTextAnimation(),speed:2};
-  const second=newBubble(s.actors[0].id);second.text='Deuxième réplique';second.textAnimation={...newTextAnimation(),speed:2};s.bubbles.push(second);
-  await openFixture(prepareCinematic(d));await page.getByRole('button',{name:'Lire depuis ce plan',exact:true}).first().click();
-  await page.getByRole('button',{name:/Afficher tout le texte/}).click();
-  await expect(page.getByTestId('bubble-'+s.bubbles[0].id)).toBeVisible();
-  await expect(page.locator('[data-text-unit][data-visible="true"]')).not.toHaveCount(0);
-  await page.getByRole('button',{name:/Cliquer pour continuer/}).click();
+  s.bubbles[0].text='Bonjour !';
+  s.bubbles[0].textAnimation={...newTextAnimation(),speed:6};
+  const second=newBubble(s.actors[0].id);second.text='Deuxième réplique';second.textAnimation={...newTextAnimation(),speed:15};s.bubbles.push(second);
+  await openFixture(prepareCinematic(d));
+  await page.getByRole('group',{name:'Mode de lecture'}).getByRole('button',{name:'Manuel',exact:true}).click();
+  await page.getByRole('button',{name:'Lire depuis ce plan',exact:true}).first().click();
+  const firstBubble=page.getByTestId('bubble-'+s.bubbles[0].id);
+  const firstBubbleBox=firstBubble.locator('[data-bubble-box="true"]');
+  await expect(firstBubble).toBeVisible();
+  // During reveal, button is disabled and clicking the bubble does not close it.
+  await expect(page.getByRole('button',{name:/Animation du texte/})).toBeDisabled();
+  await firstBubbleBox.click();
+  await expect(firstBubble).toBeVisible();
+  // Once reveal finishes, clicking the bubble closes it and opens the second bubble.
+  await expect(page.getByRole('button',{name:/Cliquer sur la bulle/})).toBeEnabled({timeout:3000});
+  await firstBubbleBox.click();
   await expect(page.getByTestId('bubble-'+second.id)).toBeVisible();
-  await expect(page.getByRole('button',{name:/Afficher tout le texte/})).toBeVisible();
 });
 test('retours vides périphériques : taille et centrage identiques au dialogue visible',async({},testInfo)=>{
   const document=fixture(),shot=document.shots[0];
@@ -531,7 +566,7 @@ test('retours vides périphériques : taille et centrage identiques au dialogue 
     Object.assign(b,{text:padded?'\n \t\n'+text+' \r\n\n':text,fontSize,style:'simple',
       frameAsset:'library://06_ui/dialogues/dialogue_panel_simple_v01.png',autoHeight:false,
       x:.02+column*.5,y:.08+row*.3,width:.46015670112984397,height:.20132755012325945,
-      textAnimation:newTextAnimation('typewriter')});
+      textAnimation:{...newTextAnimation('typewriter'),speed:120}});
     return b;
   }));
   await openProjectFilm(prepareCinematic(document));
@@ -546,15 +581,16 @@ test('retours vides périphériques : taille et centrage identiques au dialogue 
   const saved=await saveProjectFilm();
   expect(saved.shots[0].bubbles.map(b=>b.text)).toEqual(shot.bubbles.map(b=>b.text));
   expect(saved.shots[0].bubbles.map(b=>b.fontSize)).toEqual([28,28,48,48]);
+  await page.getByRole('group',{name:'Mode de lecture'}).getByRole('button',{name:'Manuel',exact:true}).click();
   await page.getByRole('button',{name:'Lire depuis ce plan',exact:true}).first().click();
   const first=page.getByTestId('bubble-'+shot.bubbles[0].id).getByTestId('animated-text');
   await expect(first.locator('text').first()).toHaveAttribute('font-size',String(rendered[0].size));
-  await page.getByRole('button',{name:/Afficher tout le texte/}).click();
+  await expect(page.getByRole('button',{name:/Cliquer sur la bulle/})).toBeEnabled({timeout:4000});
   const coordinates=await first.locator('text').evaluateAll(elements=>elements.map(el=>({text:el.textContent,x:el.getAttribute('x'),y:el.getAttribute('y')})));
-  await page.getByRole('button',{name:/Cliquer pour continuer/}).click();
+  await page.getByTestId('bubble-'+shot.bubbles[0].id).locator('[data-bubble-box="true"]').click();
   const second=page.getByTestId('bubble-'+shot.bubbles[1].id).getByTestId('animated-text');
   await expect(second.locator('text').first()).toHaveAttribute('font-size',String(rendered[1].size));
-  await page.getByRole('button',{name:/Afficher tout le texte/}).click();
+  await expect(page.getByRole('button',{name:/Cliquer sur la bulle/})).toBeEnabled({timeout:4000});
   expect(await second.locator('text').evaluateAll(elements=>elements.map(el=>({text:el.textContent,x:el.getAttribute('x'),y:el.getAttribute('y')})))).toEqual(coordinates);
 });
 
@@ -563,7 +599,7 @@ test('texte des bulles : taille maximale, marges verticales équilibrées et app
   shot.dialogueStart=0;shot.transition={type:'cut',duration:0};
   Object.assign(normal,{text:'La serre s’éveille.',fontSize:32,autoHeight:false,x:.04,y:.08,width:.43,height:.16});
   Object.assign(long,{text:'Chaque plante retrouve sa place dans le jardin de Lunaria. '.repeat(8),
-    fontSize:48,autoHeight:false,x:.52,y:.08,width:.43,height:.2,textAnimation:{...newTextAnimation(),speed:2}});
+    fontSize:48,autoHeight:false,x:.52,y:.08,width:.43,height:.2,textAnimation:{...newTextAnimation(),speed:120}});
   // Georgia's real Q is wider than the deterministic fallback: exercise font measurement.
   Object.assign(wide,{text:'QQQQQQQQQQQQ',fontSize:48,autoHeight:false,x:.04,y:.33,width:447.68/1600,height:.13});
   shot.bubbles=[normal,long,wide];
@@ -616,11 +652,12 @@ test('texte des bulles : taille maximale, marges verticales équilibrées et app
   const saved=await saveProjectFilm();
   expect(saved.shots[0].bubbles.map(b=>b.fontSize)).toEqual([32,48,48]);
   expect(saved.shots[0].bubbles.map(b=>b.text)).toEqual(shot.bubbles.map(b=>b.text));
+  await page.getByRole('group',{name:'Mode de lecture'}).getByRole('button',{name:'Manuel',exact:true}).click();
   await page.getByRole('button',{name:'Lire depuis ce plan',exact:true}).first().click();
-  await page.getByRole('button',{name:/Cliquer pour continuer/}).click();
+  await page.getByTestId('bubble-'+normal.id).locator('[data-bubble-box="true"]').click();
   const letters=page.getByTestId('bubble-'+long.id).getByTestId('animated-text').locator('text');
   await expect(letters.first()).toHaveAttribute('font-size',String(reducedSize));
-  await page.getByRole('button',{name:/Afficher tout le texte/}).click();
+  await expect(page.getByRole('button',{name:/Cliquer sur la bulle/})).toBeEnabled({timeout:6000});
   expect(await letters.evaluateAll(elements=>Array.from(new Set(elements.map(element=>element.getAttribute('font-size')))))).toEqual([String(reducedSize)]);
   expect(await letters.evaluateAll(elements=>elements.map(element=>Number(element.parentElement!.getAttribute('data-text-unit')))))
     .toEqual(bubbleTextUnits(long).filter(unit=>/\S/u.test(unit.text)).map(unit=>unit.index));

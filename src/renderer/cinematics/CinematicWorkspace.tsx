@@ -266,7 +266,7 @@ export function CinematicWorkspace({
   onOpenLevelFromContinuity,
   onOpenCampaignStepFromContinuity,
 }: CinematicWorkspaceProps) {
-  const { playback, readyShot, advance } = preview;
+  const { playback, mode: playbackMode, readyShot, advance, setMode } = preview;
   const crossfadeDuration = playback ? shotCrossfadeDuration(doc, playback.shotIndex) : 0;
   const crossfadeShot = playback && playback.exitElapsed !== undefined && crossfadeDuration > 0
     ? doc.shots[playback.shotIndex + 1]
@@ -275,13 +275,14 @@ export function CinematicWorkspace({
     playback && !playback.finished && playback.elapsed >= shot.dialogueStart
       ? shot.bubbles[playback.dialogueIndex]
       : null;
-  const awaitingShotClick =
+  const activeDialogueAnimating =
+    !!activeDialogue &&
     !!playback &&
-    !playback.finished &&
-    shot.endAdvance === "click" &&
-    playback.elapsed >= shot.duration &&
-    playback.dialogueIndex >= shot.bubbles.length &&
-    playback.exitElapsed === undefined;
+    textNeedsCompletion(
+      activeDialogue,
+      playback.dialogueElapsed,
+      playback.textCompletedAt,
+    );
 
   return (
     <div
@@ -600,6 +601,7 @@ export function CinematicWorkspace({
                   onSelect={onSetSelection}
                   onUpdate={onUpdateObject}
                   playing={!!playback}
+                  playbackMode={playbackMode}
                   elapsed={playback?.elapsed ?? 0}
                   exitElapsed={playback?.exitElapsed}
                   suppressEntryFade={playback?.suppressEntryFade}
@@ -787,42 +789,59 @@ export function CinematicWorkspace({
                       }}
                     />
                   </div>
-                  <button
-                    className="continue-button"
-                    disabled={
-                      (!activeDialogue && !awaitingShotClick) ||
-                      playback.paused ||
-                      readyShot !== playback.shotIndex
-                    }
-                    onClick={advance}
+                  <div
+                    className="playback-mode-toggle"
+                    role="group"
+                    aria-label="Mode de lecture"
                   >
-                    {activeDialogue &&
-                    textNeedsCompletion(
-                      activeDialogue,
-                      playback.dialogueElapsed,
-                      playback.textCompletedAt,
-                    )
-                      ? "Afficher tout le texte"
-                      : activeDialogue?.advance.mode === "click"
-                        ? "Cliquer pour continuer"
+                    <button
+                      type="button"
+                      className={playbackMode === "auto" ? "active" : ""}
+                      aria-pressed={playbackMode === "auto"}
+                      onClick={() => setMode("auto")}
+                    >
+                      Autoplay
+                    </button>
+                    <button
+                      type="button"
+                      className={playbackMode === "manual" ? "active" : ""}
+                      aria-pressed={playbackMode === "manual"}
+                      onClick={() => setMode("manual")}
+                    >
+                      Manuel
+                    </button>
+                  </div>
+                  {playbackMode === "manual" ? (
+                    <button
+                      className="continue-button"
+                      disabled={
+                        !activeDialogue ||
+                        activeDialogueAnimating ||
+                        playback.paused ||
+                        readyShot !== playback.shotIndex
+                      }
+                      onClick={advance}
+                    >
+                      {activeDialogueAnimating
+                        ? "Animation du texte…"
                         : activeDialogue
-                          ? "Réplique suivante"
-                          : awaitingShotClick &&
-                              shot.exitTransition?.type === "fade"
-                            ? "Lancer le fondu vers le noir"
-                            : awaitingShotClick && crossfadeDuration > 0
-                              ? "Lancer le fondu enchaîné"
-                              : awaitingShotClick
-                                ? playback.shotIndex + 1 < doc.shots.length
-                                  ? "Passer au plan suivant"
-                                  : "Terminer la cinématique"
-                                : playback.finished
-                                ? "Lecture terminée"
-                                : playback.exitElapsed !== undefined
-                                  ? "Fondu de sortie"
-                                  : "Plan en cours"}{" "}
-                    <kbd>ESPACE</kbd>
-                  </button>
+                          ? "Cliquer sur la bulle"
+                          : playback.finished
+                            ? "Lecture terminée"
+                            : playback.exitElapsed !== undefined
+                              ? "Fondu de sortie"
+                              : "Plan en cours"}{" "}
+                      <kbd>ESPACE</kbd>
+                    </button>
+                  ) : (
+                    <span className="playback-auto-status" data-testid="playback-auto-status">
+                      {playback.finished
+                        ? "Lecture terminée"
+                        : playback.exitElapsed !== undefined
+                          ? "Fondu de sortie"
+                          : "Autoplay actif"}
+                    </span>
+                  )}
                 </>
               ) : (
                 <>
@@ -830,6 +849,28 @@ export function CinematicWorkspace({
                     <Icon name="camera" size={14} />{" "}
                     {cameraLabels[shot.camera.preset]}
                   </span>
+                  <div
+                    className="playback-mode-toggle"
+                    role="group"
+                    aria-label="Mode de lecture"
+                  >
+                    <button
+                      type="button"
+                      className={playbackMode === "auto" ? "active" : ""}
+                      aria-pressed={playbackMode === "auto"}
+                      onClick={() => setMode("auto")}
+                    >
+                      Autoplay
+                    </button>
+                    <button
+                      type="button"
+                      className={playbackMode === "manual" ? "active" : ""}
+                      aria-pressed={playbackMode === "manual"}
+                      onClick={() => setMode("manual")}
+                    >
+                      Manuel
+                    </button>
+                  </div>
                   <span className="canvas-hint">
                     Maj + clic : sélection multiple · Alt : sans aimant
                   </span>

@@ -1,10 +1,14 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Asset, AssetRef } from '../../shared/model.js';
 import {
-  annualDate, DEFAULT_STARTUP_IMAGE, isoWeekCount, isoWeekDateRangeLabel, isoWeekInfo, isoWeekMonday,
-  MAX_STARTUP_PERIODS, MAX_STARTUP_WEEKS, nearestYearWithIsoWeek, resolveStartupScreen, STARTUP_MONTH_LENGTHS,
-  STARTUP_MONTH_NAMES, startupPeriodLabel, startupScreenIssues, startupWeekLabel, startupWeekPeriodCoverage,
-  type StartupScreen, type StartupScreenDraft, type StartupWeek,
+  analyzeStartupPeriodOverlaps, annualDate, clonePeriodBound, comparePeriodsByStartDate, DEFAULT_STARTUP_IMAGE,
+  formatPeriodBoundResolvedDate, isFullDate, isSeasonBound, isoWeekCount, isoWeekDateRangeLabel, isoWeekInfo,
+  isoWeekMonday, isUniqueStartupPeriod, MAX_STARTUP_PERIODS, MAX_STARTUP_WEEKS, nearestYearWithIsoWeek,
+  periodBoundsEqual, periodToAnnualBounds, periodToUniqueBounds, resolvePeriodBoundMonthDay, resolveStartupScreen,
+  seasonForDate, STARTUP_MONTH_LENGTHS, STARTUP_MONTH_NAMES, STARTUP_SEASON_EDGE_LABELS, STARTUP_SEASON_EDGES,
+  STARTUP_SEASON_LABELS, STARTUP_SEASONS, startupPeriodLabel, startupScreenIssues, startupWeekLabel,
+  startupWeekPeriodCoverage, uniquePeriodYearsLabel, type StartupPeriodBound, type StartupScreen,
+  type StartupScreenDraft, type StartupSeason, type StartupSeasonBoundEdge, type StartupWeek,
 } from '../../shared/game/startupScreen.js';
 import { ImagePicker, type ImagePickerHandle } from '../presentation/ImagePicker.js';
 import { isStartupPanorama, type ImageSize, type StartupImageTarget } from '../../shared/backgroundCorrection.js';
@@ -29,26 +33,73 @@ const QUARTER_BOUNDS: Record<Exclude<WeekQuarter, 'all'>, [number, number]> = {
   4: [40, 53],
 };
 
-function DateFields({ label, value, change, dayRef }: {
+function BoundFields({ label, value, defaultEdge, referenceYear, change, primaryRef }: {
   label: string;
-  value: string;
-  change: (date: string, field: HTMLSelectElement) => void;
-  dayRef?: React.Ref<HTMLSelectElement>;
+  value: StartupPeriodBound;
+  defaultEdge: StartupSeasonBoundEdge;
+  referenceYear: number;
+  change: (bound: StartupPeriodBound) => void;
+  primaryRef?: React.Ref<HTMLSelectElement>;
 }) {
-  const [month, day] = value.split('-').map(Number);
+  const seasonal = isSeasonBound(value);
+  const resolvedHint = seasonal ? formatPeriodBoundResolvedDate(value, referenceYear) : undefined;
+  const [month, day] = seasonal ? [1, 1] : value.split('-').map(Number);
+
+  const switchType = (nextType: 'date' | 'season') => {
+    if (nextType === 'season' && !seasonal) {
+      const safeMonthDay = value === '02-29' ? '02-28' : value;
+      const fullDate = `${String(referenceYear).padStart(4, '0')}-${safeMonthDay}`;
+      change({ kind: 'season', season: seasonForDate(fullDate), bound: defaultEdge });
+    } else if (nextType === 'date' && seasonal) {
+      change(resolvePeriodBoundMonthDay(value, referenceYear) ?? '01-01');
+    }
+  };
+
   return <fieldset className="gd-startup-date">
-    <legend>{label}</legend>
-    <select ref={dayRef} aria-label={`Jour · ${label}`} value={day}
-      onChange={event => change(annualDate(month, Number(event.currentTarget.value)), event.currentTarget)}>
-      {Array.from({ length: STARTUP_MONTH_LENGTHS[month - 1] }, (_, index) =>
-        <option key={index + 1} value={index + 1}>{index + 1}</option>)}
-    </select>
-    <select aria-label={`Mois · ${label}`} value={month} onChange={event => {
-      const nextMonth = Number(event.currentTarget.value);
-      change(annualDate(nextMonth, Math.min(day, STARTUP_MONTH_LENGTHS[nextMonth - 1])), event.currentTarget);
-    }}>
-      {STARTUP_MONTH_NAMES.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
-    </select>
+    <legend className="gd-startup-date-legend">
+      <span>{label}</span>
+      {resolvedHint && <span className="gd-startup-resolved-date"
+        title="Date calculée selon le fuseau horaire local de l’appareil">→ {resolvedHint}</span>}
+    </legend>
+    <div className={`gd-startup-date-controls ${seasonal ? 'is-season' : 'is-exact'}`}>
+      <select aria-label={`Type · ${label}`} value={seasonal ? 'season' : 'date'}
+        onChange={event => switchType(event.currentTarget.value as 'date' | 'season')}>
+        <option value="date">Date exacte</option>
+        <option value="season">Saison</option>
+      </select>
+      {seasonal ? <>
+        <select ref={primaryRef} aria-label={`Repère · ${label}`} value={value.bound}
+          onChange={event => change({
+            kind: 'season',
+            season: value.season,
+            bound: event.currentTarget.value as StartupSeasonBoundEdge,
+          })}>
+          {STARTUP_SEASON_EDGES.map(edge =>
+            <option key={edge} value={edge}>{STARTUP_SEASON_EDGE_LABELS[edge]}</option>)}
+        </select>
+        <select aria-label={`Saison · ${label}`} value={value.season}
+          onChange={event => change({
+            kind: 'season',
+            season: event.currentTarget.value as StartupSeason,
+            bound: value.bound,
+          })}>
+          {STARTUP_SEASONS.map(season =>
+            <option key={season} value={season}>{STARTUP_SEASON_LABELS[season]}</option>)}
+        </select>
+      </> : <>
+        <select ref={primaryRef} aria-label={`Jour · ${label}`} value={day}
+          onChange={event => change(annualDate(month, Number(event.currentTarget.value)))}>
+          {Array.from({ length: STARTUP_MONTH_LENGTHS[month - 1] }, (_, index) =>
+            <option key={index + 1} value={index + 1}>{index + 1}</option>)}
+        </select>
+        <select aria-label={`Mois · ${label}`} value={month} onChange={event => {
+          const nextMonth = Number(event.currentTarget.value);
+          change(annualDate(nextMonth, Math.min(day, STARTUP_MONTH_LENGTHS[nextMonth - 1])));
+        }}>
+          {STARTUP_MONTH_NAMES.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
+        </select>
+      </>}
+    </div>
   </fieldset>;
 }
 
@@ -92,7 +143,9 @@ function periodTargetIndex(draft: StartupScreenDraft, target: StartupImageTarget
   const expectedIndex = slot?.startsWith('period:') ? Number(slot.slice('period:'.length)) : undefined;
   const matches = draft.periods.flatMap((item, index) => (
     (expectedIndex === undefined || index === expectedIndex)
-    && item.start === target.period!.start && item.end === target.period!.end && item.image === target.previous
+    && periodBoundsEqual(item.start, target.period!.start)
+    && periodBoundsEqual(item.end, target.period!.end)
+    && item.image === target.previous
       ? [index] : []
   ));
   return matches.length === 1 ? matches[0] : undefined;
@@ -194,7 +247,6 @@ const StartupScreenDraftEditor = forwardRef<StartupScreenEditorHandle, StartupSc
   const pickerHandles = useRef(new Map<string, ImagePickerHandle>());
   const lastPeriodStart = useRef<HTMLSelectElement>(null);
   const focusNewPeriod = useRef(false);
-  const editedStartField = useRef<HTMLSelectElement>(null);
   const addPeriodButton = useRef<HTMLButtonElement>(null);
   const imageCheck = useRef(0);
   const { session, project, path, epoch } = useProjectSession();
@@ -207,11 +259,6 @@ const StartupScreenDraftEditor = forwardRef<StartupScreenEditorHandle, StartupSc
     focusNewPeriod.current = false;
     lastPeriodStart.current?.focus();
   }, [draft.periods.length]);
-  useLayoutEffect(() => {
-    const field = editedStartField.current;
-    editedStartField.current = null;
-    if (field?.isConnected && document.activeElement !== field) field.focus();
-  }, [draft.periods]);
 
   const setPicker = (slot: string) => (handle: ImagePickerHandle | null) => {
     if (handle) pickerHandles.current.set(slot, handle);
@@ -283,8 +330,6 @@ const StartupScreenDraftEditor = forwardRef<StartupScreenEditorHandle, StartupSc
   }
 
   const issues = startupScreenIssues(draft);
-  const periodsByStart = draft.periods.map((period, index) => ({ period, index }))
-    .sort((a, b) => a.period.start.localeCompare(b.period.start));
   const weeksByNumber = useMemo(() => {
     const map = new Map<number, { index: number; image?: AssetRef }>();
     for (const [index, entry] of (draft.weeks ?? []).entries()) {
@@ -307,9 +352,14 @@ const StartupScreenDraftEditor = forwardRef<StartupScreenEditorHandle, StartupSc
   const showingAppliedScreen = issues.length > 0;
   const previewScreen = showingAppliedScreen ? baseline : draft;
   const effectivePreviewDate = previewDate || localDate();
+  const previewYear = yearFromIsoDate(effectivePreviewDate);
+  const periodOverlaps = useMemo(
+    () => analyzeStartupPeriodOverlaps(draft.periods, previewYear, undefined, ref => assetsByRef.has(ref)),
+    [assetsByRef, draft.periods, previewYear],
+  );
   const previewIso = isoWeekInfo(effectivePreviewDate);
   const previewWeek = previewIso?.week;
-  const previewIsoYear = previewIso?.year ?? yearFromIsoDate(effectivePreviewDate);
+  const previewIsoYear = previewIso?.year ?? previewYear;
   const resolution = resolveStartupScreen(
     previewScreen,
     effectivePreviewDate,
@@ -329,6 +379,25 @@ const StartupScreenDraftEditor = forwardRef<StartupScreenEditorHandle, StartupSc
     }));
   };
 
+  const movePeriod = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= draft.periods.length) return;
+    setDraft(previous => {
+      const next = [...previous.periods];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      return { ...previous, periods: next };
+    });
+    if (imageError?.slot.startsWith('period:')) setImageError(undefined);
+  };
+
+  const sortPeriodsByDate = () => {
+    setDraft(previous => ({
+      ...previous,
+      periods: [...previous.periods].sort((a, b) => comparePeriodsByStartDate(a, b, previewYear)),
+    }));
+    if (imageError?.slot.startsWith('period:')) setImageError(undefined);
+  };
+
   const clearWeek = (week: number) => {
     setDraft(previous => setWeekImage(previous, week, undefined));
     if (imageError?.slot === weekSlot(week)) setImageError(undefined);
@@ -343,7 +412,11 @@ const StartupScreenDraftEditor = forwardRef<StartupScreenEditorHandle, StartupSc
 
   const save = () => {
     if (issues.length || checking) return;
-    const periods = periodsByStart.flatMap(({ period }) => period.image ? [{ ...period, image: period.image }] : []);
+    const periods = draft.periods.flatMap(period => period.image ? [{
+      start: clonePeriodBound(period.start),
+      end: clonePeriodBound(period.end),
+      image: period.image,
+    }] : []);
     const weeks = (draft.weeks ?? [])
       .filter((entry): entry is StartupWeek => Boolean(entry.image))
       .sort((a, b) => a.week - b.week);
@@ -412,7 +485,7 @@ const StartupScreenDraftEditor = forwardRef<StartupScreenEditorHandle, StartupSc
     ? {
       tier: '1',
       badge: 'Priorité 1',
-      label: `Période annuelle · ${startupPeriodLabel(resolution.period!)}`,
+      label: `Période #${(resolution.periodIndex ?? 0) + 1} · ${startupPeriodLabel(resolution.period!)}`,
     }
     : resolution.source === 'week'
       ? {
@@ -450,7 +523,7 @@ const StartupScreenDraftEditor = forwardRef<StartupScreenEditorHandle, StartupSc
       <header className="gd-startup-header">
         <div>
           <h1 id="startup-screen-heading">Écran de démarrage</h1>
-          <p>Ordre de priorité au lancement : périodes annuelles, puis semaines de l’année, puis image par défaut.</p>
+          <p>Ordre de priorité au lancement : périodes et événements, puis semaines de l’année, puis image par défaut.</p>
         </div>
         <div className="gd-startup-actions">
           <button type="button" className="gd-startup-quiet" disabled={!dirty || checking}
@@ -478,7 +551,7 @@ const StartupScreenDraftEditor = forwardRef<StartupScreenEditorHandle, StartupSc
           </button>
         </div>
         <ol className="gd-startup-ladder" aria-label="Hiérarchie de sélection">
-          <li><span className="gd-startup-priority gd-startup-priority-1">1</span> Périodes annuelles</li>
+          <li><span className="gd-startup-priority gd-startup-priority-1">1</span> Périodes et événements</li>
           <li aria-hidden="true" className="gd-startup-ladder-sep">→</li>
           <li><span className="gd-startup-priority gd-startup-priority-2">2</span> Semaines (S1–S53)</li>
           <li aria-hidden="true" className="gd-startup-ladder-sep">→</li>
@@ -538,41 +611,150 @@ const StartupScreenDraftEditor = forwardRef<StartupScreenEditorHandle, StartupSc
               <div className="gd-startup-section-heading">
                 <div className="gd-startup-heading-row">
                   <span className="gd-startup-priority gd-startup-priority-1">Priorité 1</span>
-                  <h2 id="startup-calendar-heading">Périodes annuelles</h2>
+                  <h2 id="startup-calendar-heading">Périodes et événements</h2>
                 </div>
-                <p>Prioritaires sur les semaines. Les dates sont incluses et se répètent chaque année.</p>
+                <p>Les périodes et événements passent avant les semaines. En cas de chevauchement, la période la plus courte l’emporte. À durée égale, la première dans la liste est prioritaire.</p>
               </div>
-              <button ref={addPeriodButton} type="button" className="gd-startup-add"
-                disabled={draft.periods.length >= MAX_STARTUP_PERIODS} onClick={() => {
-                  const date = effectivePreviewDate.slice(-5);
-                  focusNewPeriod.current = true;
-                  setDraft(previous => ({ ...previous, periods: [...previous.periods, { start: date, end: date }] }));
-                }}><Icon name="plus" size={16} /> Ajouter une période</button>
+              <div className="gd-startup-calendar-actions">
+                {draft.periods.length > 1 && <button type="button" className="gd-startup-quiet"
+                  title={`Trier par date de début (${previewYear})`}
+                  onClick={sortPeriodsByDate}>
+                  <Icon name="list" size={14} /> Trier par date
+                </button>}
+                <button ref={addPeriodButton} type="button" className="gd-startup-add"
+                  disabled={draft.periods.length >= MAX_STARTUP_PERIODS} onClick={() => {
+                    const date = effectivePreviewDate.slice(-5);
+                    focusNewPeriod.current = true;
+                    setDraft(previous => ({ ...previous, periods: [...previous.periods, { start: date, end: date }] }));
+                  }}><Icon name="plus" size={16} /> Ajouter une période</button>
+              </div>
             </div>
             {draft.periods.length === 0 && <p className="gd-startup-empty">Aucune période saisonnière.</p>}
             {issuesAt('startupScreen.periods').map(message => <p key={message} className="gd-startup-error gd-startup-section-error">{message}</p>)}
-            {periodsByStart.map(({ period, index }) => {
+            {draft.periods.map((period, index) => {
               const label = startupPeriodLabel(period);
               const slot = periodSlot(index);
-              return <section key={index} className="gd-startup-period" aria-labelledby={`startup-period-${index}`}>
+              const isUnique = isUniqueStartupPeriod(period);
+              const uniqueYears = isUnique ? uniquePeriodYearsLabel(period) : undefined;
+              const overlap = periodOverlaps[index];
+              const isInactiveUnique = isUnique && overlap.totalDays === 0;
+              const isShadowed = overlap.coveredBy.length > 0 && overlap.visibleDays === 0;
+              const isCovered = overlap.coveredBy.length > 0 && overlap.visibleDays > 0;
+              const hasOverrides = overlap.overrides.length > 0;
+              const formatPeriodRef = (otherIndex: number) =>
+                `#${otherIndex + 1} « ${startupPeriodLabel(draft.periods[otherIndex])} »`;
+              const isPreviewedPeriod = !showingAppliedScreen && resolution.source === 'period' && resolution.periodIndex === index;
+              const startDateString = isUnique ? period.start as string : '';
+              const endDateString = isUnique ? period.end as string : '';
+              return <section key={index} className={`gd-startup-period${isPreviewedPeriod ? ' is-previewed' : ''}`}
+                aria-labelledby={`startup-period-${index}`}>
                 <div className="gd-startup-period-heading">
-                  <h3 id={`startup-period-${index}`}>{label}</h3>
-                  <button type="button" className="gd-startup-quiet gd-startup-delete"
-                    aria-label={`Supprimer la période « ${label} »`} onClick={() => {
-                      setDraft(previous => ({
-                        ...previous, periods: previous.periods.filter((_, position) => position !== index),
-                      }));
-                      if (imageError?.slot.startsWith('period:')) setImageError(undefined);
-                      addPeriodButton.current?.focus();
-                    }}><Icon name="trash" size={15} /> Supprimer</button>
+                  <div className="gd-startup-period-title">
+                    <span className="gd-startup-period-rank" title={`Position ${index + 1} dans la liste`}>
+                      #{index + 1}
+                    </span>
+                    <h3 id={`startup-period-${index}`}>{label}</h3>
+                  </div>
+                  <div className="gd-startup-period-actions">
+                    {draft.periods.length > 1 && <>
+                      <button type="button" className="gd-startup-quiet gd-startup-reorder"
+                        disabled={index === 0}
+                        aria-label={`Monter la période « ${label} » dans la liste`}
+                        title="Monter dans la liste"
+                        onClick={() => movePeriod(index, index - 1)}>
+                        <Icon name="up" size={14} />
+                      </button>
+                      <button type="button" className="gd-startup-quiet gd-startup-reorder"
+                        disabled={index === draft.periods.length - 1}
+                        aria-label={`Descendre la période « ${label} » dans la liste`}
+                        title="Descendre dans la liste"
+                        onClick={() => movePeriod(index, index + 1)}>
+                        <Icon name="down" size={14} />
+                      </button>
+                    </>}
+                    <button type="button" className="gd-startup-quiet gd-startup-delete"
+                      aria-label={`Supprimer la période « ${label} »`} onClick={() => {
+                        setDraft(previous => ({
+                          ...previous, periods: previous.periods.filter((_, position) => position !== index),
+                        }));
+                        if (imageError?.slot.startsWith('period:')) setImageError(undefined);
+                        addPeriodButton.current?.focus();
+                      }}><Icon name="trash" size={15} /> Supprimer</button>
+                  </div>
                 </div>
-                <div className="gd-startup-dates">
-                  <DateFields label="Début" value={period.start} change={(start, field) => {
-                    if (document.activeElement === field) editedStartField.current = field;
-                    updatePeriod(index, { start });
-                  }} dayRef={index === draft.periods.length - 1 ? lastPeriodStart : undefined} />
-                  <DateFields label="Fin" value={period.end} change={end => updatePeriod(index, { end })} />
+                <div className="gd-startup-recurrence-row">
+                  <div className="gd-startup-recurrence-toggle" role="group" aria-label="Fréquence de la période">
+                    <button type="button"
+                      className={!isUnique ? 'gd-startup-recurrence-btn active' : 'gd-startup-recurrence-btn'}
+                      aria-pressed={!isUnique}
+                      onClick={() => {
+                        if (isUnique) updatePeriod(index, periodToAnnualBounds(period));
+                      }}>Chaque année</button>
+                    <button type="button"
+                      className={isUnique ? 'gd-startup-recurrence-btn active' : 'gd-startup-recurrence-btn'}
+                      aria-pressed={isUnique}
+                      onClick={() => {
+                        if (!isUnique) updatePeriod(index, periodToUniqueBounds(period, previewYear));
+                      }}>Événement unique</button>
+                  </div>
+                  {uniqueYears && <span className="gd-startup-unique-badge"
+                    title="Ne se répète pas les autres années">Unique · {uniqueYears}</span>}
                 </div>
+                {isUnique ? <div className="gd-startup-unique-dates">
+                  <div className="gd-startup-unique-field">
+                    <label htmlFor={`startup-period-start-${index}`}>Début</label>
+                    <input id={`startup-period-start-${index}`} type="date" aria-label="Date de début"
+                      value={startDateString}
+                      onChange={event => {
+                        const nextStart = event.currentTarget.value;
+                        if (!isFullDate(nextStart)) return;
+                        updatePeriod(index, nextStart > endDateString
+                          ? { start: nextStart, end: nextStart }
+                          : { start: nextStart });
+                      }} />
+                  </div>
+                  <div className="gd-startup-unique-field">
+                    <label htmlFor={`startup-period-end-${index}`}>Fin</label>
+                    <input id={`startup-period-end-${index}`} type="date" aria-label="Date de fin"
+                      min={startDateString} value={endDateString}
+                      onChange={event => {
+                        const nextEnd = event.currentTarget.value;
+                        if (!isFullDate(nextEnd)) return;
+                        updatePeriod(index, { end: nextEnd });
+                      }} />
+                  </div>
+                </div> : <div className="gd-startup-dates">
+                  <BoundFields label="Début" value={period.start} defaultEdge="start" referenceYear={previewYear}
+                    change={start => updatePeriod(index, { start })}
+                    primaryRef={index === draft.periods.length - 1 ? lastPeriodStart : undefined} />
+                  <BoundFields label="Fin" value={period.end} defaultEdge="end" referenceYear={previewYear}
+                    change={end => updatePeriod(index, { end })} />
+                </div>}
+                {isInactiveUnique && uniqueYears && <div className="gd-startup-overlap-note is-inactive">
+                  <span>Inactive en {previewYear} (active uniquement en {uniqueYears}).</span>
+                  <button type="button" className="gd-startup-quiet gd-startup-promote"
+                    onClick={() => {
+                      setPreviewDate(startDateString);
+                      setReferenceYear(yearFromIsoDate(startDateString));
+                    }}>
+                    <Icon name="eye" size={13} /> Aperçu
+                  </button>
+                </div>}
+                {isShadowed && <div className="gd-startup-overlap-note is-shadowed" role="status">
+                  <span>
+                    Entièrement masquée en {previewYear} par {overlap.coveredBy.map(item => formatPeriodRef(item.index)).join(', ')}.
+                  </span>
+                </div>}
+                {isCovered && <div className="gd-startup-overlap-note is-covered">
+                  <span>
+                    Recouverte {overlap.totalDays - overlap.visibleDays} j en {previewYear} par {overlap.coveredBy.map(item => formatPeriodRef(item.index)).join(', ')}.
+                  </span>
+                </div>}
+                {hasOverrides && <div className="gd-startup-overlap-note is-priority">
+                  <span>
+                    Prioritaire en {previewYear} sur {overlap.overrides.map(item => `${formatPeriodRef(item.index)} (${item.days} j)`).join(', ')}.
+                  </span>
+                </div>}
                 {pickerField(slot, period.image, `Image de la période « ${label} »`, 'Choisir l’image de la période',
                   'Aucune image choisie', { period: { start: period.start, end: period.end }, previous: period.image })}
                 {fieldMessages(slot, `startupScreen.periods[${index}]`)}

@@ -31,6 +31,7 @@ import type { ImageGenerator } from "./codexImageCorrection.js";
 import { ImageJobStore, type ImageTaskQueue } from "./imageJobs.js";
 import { imageTaskContext, type ImageTask } from "../shared/imageTasks.js";
 import { normalizeAiProvider } from "../shared/aiProviders.js";
+import { clonePeriodBound, isValidStartupPeriodBounds } from "../shared/game/startupScreen.js";
 import { isSafeAssetRef } from "../shared/schema.js";
 
 type Size = { width: number; height: number };
@@ -40,17 +41,18 @@ function readStartupTarget(input: unknown): StartupImageTarget | undefined {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("Emplacement d’illustration invalide.");
   const { period, week, previous } = input as StartupImageTarget;
-  const monthDay = /^\d{2}-\d{2}$/;
   if (
     (period !== undefined && week !== undefined) ||
     (previous !== undefined && (!isSafeAssetRef(previous) || !isImage(previous))) ||
     (week !== undefined && (typeof week !== "number" || !Number.isInteger(week) || week < 1 || week > 53)) ||
-    (period !== undefined && (!period || typeof period.start !== "string" ||
-      typeof period.end !== "string" || !monthDay.test(period.start) || !monthDay.test(period.end)))
+    (period !== undefined && (!period || typeof period !== "object" || Array.isArray(period) ||
+      !isValidStartupPeriodBounds(period.start, period.end)))
   )
     throw new Error("Emplacement d’illustration invalide.");
   const target: StartupImageTarget = {};
-  if (period !== undefined) target.period = { start: period.start, end: period.end };
+  if (period !== undefined) {
+    target.period = { start: clonePeriodBound(period.start), end: clonePeriodBound(period.end) };
+  }
   if (week !== undefined) target.week = week;
   if (previous !== undefined) target.previous = previous;
   return target;

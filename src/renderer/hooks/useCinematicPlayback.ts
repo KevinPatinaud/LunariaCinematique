@@ -60,5 +60,5 @@ export function useCinematicPlayback({ document: cinematic, project, library, co
   useEffect(() => () => session.stop(), [session]);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   return { ...state, start: session.start, restart: session.restart, stop: session.stop,
-    togglePause: session.togglePause, advance: session.advance, isActive: session.isActive };
+    togglePause: session.togglePause, advance: session.advance, setMode: session.setMode, isActive: session.isActive };
 }

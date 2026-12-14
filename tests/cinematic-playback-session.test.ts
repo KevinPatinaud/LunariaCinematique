@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newCinematic, newShot, type Asset, type Cinematic } from '../src/shared/model.js';
+import { newBubble, newCinematic, newShot, type Asset, type Cinematic } from '../src/shared/model.js';
 import { CinematicPlaybackSession, type PlaybackContext } from '../src/renderer/playback/CinematicPlaybackSession.js';
 
 function deferred() {
@@ -165,4 +165,26 @@ test('missing media is refused before decoding, audio or clock starts', async ()
   f.doc.shots[0].background.asset = 'library://missing.png';
   assert.equal(await f.session.start(), 'invalid');
   assert.equal(loads, 0); assert.equal(f.voices.length, 0); assert.equal(f.frames.size, 0);
+});
+
+test('playback session defaults to autoplay, ignores clicks in autoplay, and supports manual mode switching', async () => {
+  const f = fixture();
+  const bubble = newBubble();
+  bubble.advance = { mode: 'click', seconds: 2 };
+  f.doc.shots[0].dialogueStart = 0;
+  f.doc.shots[0].bubbles = [bubble];
+  assert.equal(f.session.getSnapshot().mode, 'auto');
+  assert.equal(await f.session.start(), 'started');
+  f.frame(500);
+  f.session.advance();
+  assert.equal(f.session.getSnapshot().playback?.dialogueIndex, 0);
+  f.session.setMode('manual');
+  assert.equal(f.session.getSnapshot().mode, 'manual');
+  f.frame(5000);
+  assert.equal(f.session.getSnapshot().playback?.shotIndex, 0);
+  assert.equal(f.session.getSnapshot().playback?.dialogueIndex, 0);
+  f.session.advance();
+  await settle();
+  assert.equal(f.session.getSnapshot().playback?.shotIndex, 1);
+  f.session.stop();
 });

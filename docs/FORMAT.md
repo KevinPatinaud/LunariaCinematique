@@ -34,13 +34,13 @@ Un plan contient `id`, `name`, `duration`, `background`, `camera`, `transition`,
 
 `duration` est la durée **minimale**, en secondes. La caméra atteint son état final à cet instant. Le plan ne s'achève que lorsque cette durée est atteinte **et** que toutes ses bulles ont été terminées. Sans bulle, il se termine à la durée indiquée.
 
-`dialogueStart` indique le début de la première bulle. Il ne peut dépasser la durée du plan. Les bulles suivantes commencent quand la précédente est avancée. Clic/Espace passe à la suivante, sauf avant le début des dialogues ou pendant une pause. Le mode automatique utilise `advance.seconds`. Un clic peut également avancer une bulle automatique.
+`dialogueStart` indique le début de la première bulle. Il ne peut dépasser la durée du plan. Les bulles suivantes commencent quand la précédente se ferme. La lecture obéit exclusivement au mode actif du lecteur : en **Autoplay** (`auto`, défaut), chaque bulle se ferme automatiquement après son animation et `advance.seconds`, sans que les clics ne puissent la fermer, et les plans s'enchaînent automatiquement ; en **Manuel** (`manual`), chaque bulle attend un clic sur la bulle elle-même (ou `Espace`/`Entrée` sur desktop) une fois son animation de texte terminée, puis les plans s'enchaînent automatiquement une fois les bulles fermées et la durée minimale atteinte.
 
 Le décor peut être absent dans un brouillon (`asset: null`). `cover` remplit la scène en recadrant, `contain` montre l'image entière sur un fond sombre. Une scène enregistrée sans décor reste valide mais déclenche un avertissement.
 
 Caméra : `fixed`, `zoom_in`, `zoom_out`, `pan_left`, `pan_right`, `pan_up`, `pan_down`. `intensity` va de 0 à 1. Les zooms/panoramiques interpolent avec smoothstep. Les bulles restent en coordonnées écran ; les pointes attachées suivent le personnage transformé par la caméra.
 
-`transition` : `cut` ou `fade`. `fade` est un fondu **depuis le noir au début du plan**. `exitTransition` accepte `cut`, `fade` et `crossfade` : `fade` noircit le plan à sa sortie, après la durée minimale et toutes les répliques. Sa durée (au plus 3 s) s'ajoute au temps du plan. Si le passage au plan suivant attend un clic, ce clic déclenche le fondu. Un document sans `exitTransition` conserve une sortie par coupe. Avec `crossfade`, la première image du plan suivant remplace progressivement le plan courant. L’horloge du plan suivant démarre à la fin du passage, et son fondu depuis le noir est omis pour ce passage. Sur le dernier plan, `crossfade` équivaut à une coupe.
+`transition` : `cut` ou `fade`. `fade` est un fondu **depuis le noir au début du plan**. `exitTransition` accepte `cut`, `fade` et `crossfade` : `fade` noircit le plan à sa sortie, après la durée minimale et toutes les répliques. Sa durée (au plus 3 s) s'ajoute au temps du plan. Un document sans `exitTransition` conserve une sortie par coupe. Avec `crossfade`, la première image du plan suivant remplace progressivement le plan courant. L’horloge du plan suivant démarre à la fin du passage, et son fondu depuis le noir est omis pour ce passage. Sur le dernier plan, `crossfade` équivaut à une coupe.
 
 Audio : `null` ou `{asset, volume, loop}`. La piste commence à l'entrée du plan, s'arrête à sa sortie et se met en pause avec le lecteur. Le même fichier affecté au plan suivant redémarre, sans continuité garantie.
 
@@ -182,7 +182,7 @@ Les copies du schéma et du lecteur doivent inclure ces nouvelles valeurs ; une 
 
 `bubbles[].bubbleEntry` contient un `preset` parmi none/pop/left/right/burst/shake/bounce et une `duration`, distincts de `textAnimation`. Sa présence relève de l’extension v3. Sans réglage, les anciennes bulles gardent l’entrée douce par défaut du lecteur.
 
-`shot.endAdvance` vaut auto ou click ; absent, le passage reste automatique lorsque durée minimale et dialogues sont terminés. La sortie visuelle `exitTransition` et les fondus sonores sont pris en compte avant de changer de plan.
+`shot.endAdvance` est conservé dans le schéma pour compatibilité de lecture ; les plans s'enchaînent désormais toujours automatiquement lorsque la durée minimale et les dialogues sont terminés. La sortie visuelle `exitTransition` et les fondus sonores sont pris en compte avant de changer de plan.
 
 Le champ historique `shot.audio` redémarre sa piste par plan. Pour une continuité entre plans, utiliser `cinematic.musicTracks[]` avec `startShotId` et `endShotId`. Les événements `shot.sounds[]` utilisent `event`, `targetId`, `delay` et `duration`. Les deux portent les réglages de fichier, volume, boucle et fondus ; voir le [contrat audio complet](SON_CINEMATIQUES.md). Ces champs optionnels ne forcent pas à eux seuls le schéma 4.
 

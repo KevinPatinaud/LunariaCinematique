@@ -40,6 +40,13 @@ export interface TextAnimation {
 }
 export type BubbleEntryPreset = 'none' | 'pop' | 'left' | 'right' | 'burst' | 'shake' | 'bounce';
 export interface BubbleEntry { preset: BubbleEntryPreset; duration: number }
+export type PlaybackMode = 'auto' | 'manual';
+/** Estimate a comfortable autoplay reading duration (seconds) from readable word count. */
+export function recommendedBubbleSeconds(text: string): number {
+  const words = text.trim().split(/\s+/).filter(token => /[\p{L}\p{N}]/u.test(token)).length;
+  const rounded = Math.round((1.5 + words * 0.25) * 2) / 2;
+  return Math.max(2, Math.min(30, rounded));
+}
 export interface Bubble extends Box {
   textAnimation?: TextAnimation;
   /** Optional: older films use the same gentle pop as newly created bubbles. */
@@ -191,11 +198,12 @@ export function newActor(asset: Asset, ratio: number, x = 0.35, y = 0.42,
     flipX: false, opacity: 1, entry: { preset: 'none', duration: 0.8, delay: 0 } };
 }
 export function newBubble(speakerId: string | null = null, kind: Bubble['kind'] = 'speech'): Bubble {
+  const text = kind === 'thought' ? 'Écris la pensée ici.' : kind === 'narration' ? 'Écris la narration ici.' : 'Écris ta réplique ici.';
   return { id: uid(), kind, style: 'parchment', frameAsset: null, speakerId,
-    text: kind === 'thought' ? 'Écris la pensée ici.' : kind === 'narration' ? 'Écris la narration ici.' : 'Écris ta réplique ici.',
+    text,
     x: 0.30, y: 0.12, width: kind === 'thought' ? 0.31 : 0.38, height: 0.16, fontSize: 28, autoHeight: true,
     tail: { mode: kind === 'narration' ? 'none' : speakerId ? 'auto' : 'manual', x: 0.55, y: 0.52 },
-    advance: { mode: 'click', seconds: 3.5 } };
+    advance: { mode: 'auto', seconds: recommendedBubbleSeconds(text) } };
 }
 export function duplicateShot(source: Shot): Shot {
   const shot = copy(source); const ids = new Map<string, string>();

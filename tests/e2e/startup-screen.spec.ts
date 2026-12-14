@@ -133,7 +133,8 @@ test('configure, preview and save an annual startup illustration', async ({}, in
 
       await addPeriod.click();
       const secondPeriod = page.getByRole('region', { name: 'Le 14 juillet' });
-      await expect(secondPeriod).toContainText('Les périodes « Du 21 juin au 21 septembre » et « Le 14 juillet » se chevauchent.');
+      await expect(secondPeriod).toContainText('Aucune image choisie');
+      await expect(secondPeriod).not.toContainText('Entièrement masquée');
       await expect(previewAsset).toHaveAttribute('title', croppedSummer);
       await page.getByRole('button', { name: 'Annuler les modifications' }).click();
       await expect(secondPeriod).not.toBeVisible();
@@ -213,8 +214,8 @@ test('configure, preview and save an annual startup illustration', async ({}, in
       await expect.poll(async () => JSON.parse(await fs.readFile(projectFile, 'utf8')).startupScreen.image).toBe('library://' + defaultRef);
     });
 
-    await test.step('Trier les périodes par date de début et garder leur illustration après déplacement', async () => {
-      const calendar = page.getByRole('region', { name: 'Périodes annuelles' });
+    await test.step('Donner la priorité aux périodes courtes et gérer les saisons et événements uniques', async () => {
+      const calendar = page.getByRole('region', { name: 'Périodes et événements' });
       const headings = calendar.getByRole('heading', { level: 3 });
       await date.fill('2029-12-20');
       await addPeriod.click();
@@ -224,23 +225,70 @@ test('configure, preview and save an annual startup illustration', async ({}, in
       await winter.getByRole('button', { name: 'Choisir l’image de la période' }).click();
       await picker.locator(`[data-asset-ref="library://${compatible}"]`).dblclick();
 
-      await date.fill('2029-01-15');
+      // The seasonal event overlaps the longer summer period above it.
+      await date.fill('2029-09-21');
       await addPeriod.click();
-      const early = calendar.getByRole('region', { name: 'Le 15 janvier' });
-      await expect(early.getByLabel('Jour · Début')).toBeFocused();
-      await expect(headings).toHaveText(['Le 15 janvier', 'Du 21 juin au 21 septembre', 'Du 20 décembre au 5 janvier']);
-      await early.getByRole('button', { name: 'Choisir l’image de la période' }).click();
+      const eventCard = calendar.locator('.gd-startup-period').nth(2);
+      await expect(eventCard.getByRole('heading', { level: 3 })).toHaveText('Le 21 septembre');
+      await expect(eventCard.getByLabel('Jour · Début')).toBeFocused();
+      await eventCard.getByLabel('Type · Début').selectOption('season');
+      await expect(eventCard.getByRole('heading', { level: 3 })).toHaveText('Du premier jour de l’été au 21 septembre');
+      await eventCard.getByLabel('Repère · Début').selectOption('end');
+      await eventCard.getByLabel('Saison · Début').selectOption('summer');
+      await eventCard.getByLabel('Type · Fin').selectOption('season');
+      await eventCard.getByLabel('Repère · Fin').selectOption('end');
+      await eventCard.getByLabel('Saison · Fin').selectOption('summer');
+      const lastSummerDay = calendar.getByRole('region', { name: 'Le dernier jour de l’été' });
+      await expect(lastSummerDay).toContainText('→ 21 septembre 2029');
+      await expect(previewAsset).toHaveAttribute('title', /^studio_generated\/startup\/startup-/);
+      await lastSummerDay.getByRole('button', { name: 'Choisir l’image de la période' }).click();
       await picker.locator(`[data-asset-ref="library://${compatible}"]`).dblclick();
-      const month = early.getByLabel('Mois · Début');
-      await month.focus();
-      await month.selectOption('10');
-      const moved = calendar.getByRole('region', { name: 'Du 15 octobre au 15 janvier' });
-      await expect(moved.getByLabel('Mois · Début')).toBeFocused();
-      await expect(moved.getByTitle(compatible)).toBeVisible();
-      await expect(headings).toHaveText(['Du 21 juin au 21 septembre', 'Du 15 octobre au 15 janvier', 'Du 20 décembre au 5 janvier']);
-      await moved.getByLabel('Mois · Fin').selectOption('10');
-      await expect(headings).toHaveText(['Du 21 juin au 21 septembre', 'Le 15 octobre', 'Du 20 décembre au 5 janvier']);
+
+      await expect(headings).toHaveText([
+        'Du 21 juin au 21 septembre',
+        'Du 20 décembre au 5 janvier',
+        'Le dernier jour de l’été',
+      ]);
+      await expect(lastSummerDay).toContainText('Prioritaire en 2029 sur #1 « Du 21 juin au 21 septembre » (1 j).');
+      await expect(lastSummerDay).not.toContainText('Entièrement masquée');
+      await expect(period).toContainText('Recouverte 1 j en 2029 par #3 « Le dernier jour de l’été ».');
+      await expect(period.getByRole('button', { name: 'Passer devant' })).toHaveCount(0);
+      await expect(previewAsset).toHaveAttribute('title', compatible);
+      await page.screenshot({ path: info.outputPath('periodes-saisons-priorite.png') });
+
+      // Sorting by start date is explicit and preserves every period's image.
+      await calendar.getByRole('button', { name: 'Trier par date' }).click();
+      await expect(headings).toHaveText([
+        'Du 21 juin au 21 septembre',
+        'Le dernier jour de l’été',
+        'Du 20 décembre au 5 janvier',
+      ]);
+      await expect(previewAsset).toHaveAttribute('title', compatible);
+      await lastSummerDay.getByRole('button', { name: 'Monter la période « Le dernier jour de l’été » dans la liste' }).click();
+      await expect(headings).toHaveText([
+        'Le dernier jour de l’été',
+        'Du 21 juin au 21 septembre',
+        'Du 20 décembre au 5 janvier',
+      ]);
       await expect(winter.getByTitle(compatible)).toBeVisible();
+
+      // Add a unique one-off event (June 1..12, 2027) that only occurs in 2027.
+      await addPeriod.click();
+      const uniqueCard = calendar.locator('.gd-startup-period').nth(3);
+      await uniqueCard.getByRole('button', { name: 'Événement unique' }).click();
+      await uniqueCard.getByLabel('Date de début').fill('2027-06-01');
+      await uniqueCard.getByLabel('Date de fin').fill('2027-06-12');
+      const festival2027 = calendar.getByRole('region', { name: 'Du 1er juin 2027 au 12 juin 2027' });
+      await expect(festival2027).toContainText('Unique · 2027');
+      await expect(festival2027).toContainText('Inactive en 2029 (active uniquement en 2027).');
+      await festival2027.getByRole('button', { name: 'Choisir l’image de la période' }).click();
+      await picker.locator(`[data-asset-ref="library://${compatible}"]`).dblclick();
+      await festival2027.getByRole('button', { name: 'Aperçu' }).click();
+      await expect(date).toHaveValue('2027-06-01');
+      await expect(previewAsset).toHaveAttribute('title', compatible);
+      await page.screenshot({ path: info.outputPath('evenement-unique-2027.png') });
+      await date.fill('2028-06-05');
+      await expect(previewAsset).not.toHaveAttribute('title', compatible);
 
       for (const section of [page.getByRole('region', { name: 'Image par défaut' }), period, winter]) {
         const thumbnail = section.locator('.gd-startup-thumbnail');
@@ -250,8 +298,11 @@ test('configure, preview and save an annual startup illustration', async ({}, in
       await apply.click();
       await page.getByRole('button', { name: 'Enregistrer le projet', exact: true }).click();
       await expect.poll(async () => JSON.parse(await fs.readFile(projectFile, 'utf8')).startupScreen.periods
-        .map(({ start, end }: { start: string; end: string }) => [start, end])).toEqual([
-        ['06-21', '09-21'], ['10-15', '10-15'], ['12-20', '01-05'],
+        .map(({ start, end }: { start: unknown; end: unknown }) => [start, end])).toEqual([
+        [{ kind: 'season', season: 'summer', bound: 'end' }, { kind: 'season', season: 'summer', bound: 'end' }],
+        ['06-21', '09-21'],
+        ['12-20', '01-05'],
+        ['2027-06-01', '2027-06-12'],
       ]);
       await date.fill('2030-01-04');
       await expect(previewAsset).toHaveAttribute('title', compatible);
