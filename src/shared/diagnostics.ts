@@ -1,6 +1,6 @@
 import { STAGE, type Asset, type AssetRef, type Cinematic } from './model.js';
 import { bubbleLayout } from './geometry.js';
-import { actorVisualBox, entryEnd } from './motion.js';
+import { actorVisualBox, entryEnd, isArrivalMovement, movementStart } from './motion.js';
 import { textIntroDuration } from './textAnimation.js';
 import { validationIssues } from './schema.js';
 import { soundTargetTime } from './cinematicAudio.js';
@@ -38,10 +38,13 @@ export function diagnose(doc: Cinematic, assets: readonly Asset[], libraryConnec
       if (visual.x+visual.width<=0 || visual.y+visual.height<=0 || visual.x>=1 || visual.y>=1) add({...meta,severity:'warning',message:`${actor.name} est hors champ.`,fix:'center'});
       const movement = actor.movement;
       if (movement?.enabled) {
-        if (entryEnd(actor)+movement.delay+movement.duration>shot.duration) add({...meta,severity:'warning',message:`Le trajet de ${actor.name} dépasse la durée minimale.`,detail:'Il peut être interrompu à la fin du plan. Une réplique en attente du joueur peut prolonger cette durée.'});
-        const end = {x:visual.x+movement.dx, y:visual.y+movement.dy};
-        if (end.x+visual.width<=0 || end.y+visual.height<=0 || end.x>=1 || end.y>=1) add({...meta,severity:'info',message:`La destination de ${actor.name} est hors champ.`,detail:'Autorisé pour une sortie volontaire. Vérifie le mouvement avec le bouton Lire.'});
-        if (movement.dx===0 && movement.dy===0) add({...meta,severity:'info',message:`Le trajet de ${actor.name} reste sur place.`,detail:'Déplace la poignée B ou désactive le trajet.'});
+        const arrive = isArrivalMovement(movement);
+        if (movementStart(actor)+movement.duration>shot.duration) add({...meta,severity:'warning',message:`Le trajet de ${actor.name} dépasse la durée minimale.`,detail:'Il peut être interrompu à la fin du plan. Une réplique en attente du joueur peut prolonger cette durée.'});
+        const endpoint = {x:visual.x+movement.dx, y:visual.y+movement.dy};
+        if (endpoint.x+visual.width<=0 || endpoint.y+visual.height<=0 || endpoint.x>=1 || endpoint.y>=1) add({...meta,severity:'info',
+          message: arrive ? `Le point de départ de ${actor.name} est hors champ.` : `La destination de ${actor.name} est hors champ.`,
+          detail: arrive ? 'Autorisé pour une arrivée depuis l’extérieur. Vérifie le mouvement avec le bouton Lire.' : 'Autorisé pour une sortie volontaire. Vérifie le mouvement avec le bouton Lire.'});
+        if (movement.dx===0 && movement.dy===0) add({...meta,severity:'info',message:`Le trajet de ${actor.name} reste sur place.`,detail: arrive ? 'Déplace la poignée A ou désactive le trajet.' : 'Déplace la poignée B ou désactive le trajet.'});
       }
       if (actor.motion && actor.motion.preset!=='none' && entryEnd(actor)+actor.motion.delay>=shot.duration) add({...meta,severity:'warning',message:`L’effet de ${actor.name} commence après la durée minimale.`,detail:'Réduis son délai ou allonge le plan. Il ne sera visible que si les répliques prolongent la lecture.'});
       if (actor.exit && actor.exit.preset !== 'none') {

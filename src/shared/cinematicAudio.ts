@@ -1,5 +1,5 @@
 import type { Actor, AudioSettings, Cinematic, MusicStartTrigger, MusicTrack, Shot, SoundCue, SoundEvent } from './model.js';
-import { entryEnd } from './motion.js';
+import { entryEnd, movementStart } from './motion.js';
 
 export const DEFAULT_HANDOFF_FADE_SECONDS = 0.35;
 export const soundEventLabels: Record<SoundEvent, string> = {
@@ -59,7 +59,7 @@ export function soundTargetTime(shot: Shot, cue: SoundCue, opened: Record<string
   if (!actor) return undefined;
   let time: number | undefined;
   if (cue.event === 'actor_entry' && actor.entry.preset !== 'none') time = actor.entry.delay;
-  if (cue.event === 'actor_movement' && actor.movement?.enabled) time = entryEnd(actor) + actor.movement.delay;
+  if (cue.event === 'actor_movement' && actor.movement?.enabled) time = movementStart(actor);
   if (cue.event === 'actor_motion' && actor.motion && actor.motion.preset !== 'none') time = entryEnd(actor) + actor.motion.delay;
   if (cue.event === 'actor_exit' && actor.exit && actor.exit.preset !== 'none') time = actor.exit.start;
   if (cue.event === 'actor_animation' && actor.animation) time = actor.entry.delay;

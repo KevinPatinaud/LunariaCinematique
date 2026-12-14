@@ -260,6 +260,80 @@ test('le sac avance pendant le fondu et disparaît en B', async () => {
   expect(await readX()).toBeCloseTo(startX + 320, 3);
 });
 
+test('le personnage arrive depuis A vers sa position actuelle en fondu', async () => {
+  const doc = fixture();
+  const shot = doc.shots[0];
+  shot.duration = 4;
+  const actor = shot.actors[0];
+  shot.actors = [actor];
+  shot.bubbles = [];
+  actor.x = 0.48;
+  actor.y = 0.46;
+  actor.entry = { preset: 'fade', delay: 0.4, duration: 1 };
+  await openProjectFilm(prepareCinematic(doc));
+
+  const actorView = page.getByTestId(`actor-${actor.id}`);
+  const readX = () => actorView.evaluate(node => (node as SVGGElement).transform.baseVal.getItem(0).matrix.e);
+  const restX = await readX();
+  await actorView.click();
+
+  await page.getByLabel('Activer le déplacement A vers B', { exact: true }).check();
+  await page.getByLabel('Sens du déplacement', { exact: true }).selectOption('arrive');
+  await expect(page.getByTestId('movement-origin')).toBeVisible();
+  await expect(page.getByTestId('movement-destination')).toHaveCount(0);
+
+  // Set a deterministic straight arrival from left to rest pose via precision inputs and duration/easing.
+  await page.getByLabel('Durée du déplacement', { exact: true }).fill('1');
+  await page.getByLabel('Durée du déplacement', { exact: true }).press('Enter');
+  await page.getByLabel('Progression du déplacement', { exact: true }).selectOption('linear');
+  await page.getByText('Ajuster la trajectoire', { exact: true }).click();
+  await page.getByLabel('Décalage horizontal', { exact: true }).fill('-20');
+  await page.getByLabel('Décalage horizontal', { exact: true }).press('Enter');
+  await page.getByLabel('Décalage vertical', { exact: true }).fill('0');
+  await page.getByLabel('Décalage vertical', { exact: true }).press('Enter');
+
+  // Dragging handle A updates the origin offset and supports undo.
+  const beforeDrag = await saveProjectFilm();
+  expect(beforeDrag.shots[0].actors[0].movement).toMatchObject({ enabled: true, mode: 'arrive', dx: -0.2, dy: 0 });
+  const originHandle = (await page.getByTestId('movement-origin').boundingBox())!;
+  await page.mouse.move(originHandle.x + originHandle.width / 2, originHandle.y + originHandle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(originHandle.x + originHandle.width / 2 - 40, originHandle.y + originHandle.height / 2, { steps: 6 });
+  await page.mouse.up();
+  const afterDrag = await saveProjectFilm();
+  expect(afterDrag.shots[0].actors[0].movement!.dx).toBeLessThan(-0.2);
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+  const restored = await saveProjectFilm();
+  expect(restored.shots[0].actors[0].movement!.dx).toBeCloseTo(-0.2, 5);
+
+  // Preview combines fade-in with arrival trajectory A -> B (restX).
+  await page.getByRole('button', { name: 'Aperçu des mouvements', exact: true }).click();
+  const clock = page.getByRole('slider', { name: 'Temps de l’aperçu des mouvements', exact: true });
+  await clock.fill('0.2');
+  await expect(actorView).toHaveAttribute('opacity', '0');
+  expect(await readX()).toBeCloseTo(restX - 320, 2);
+
+  await clock.fill('0.9');
+  await expect(actorView).toHaveAttribute('opacity', String(actor.opacity / 2));
+  expect(await readX()).toBeCloseTo(restX - 160, 2);
+
+  await clock.fill('1.4');
+  await expect(actorView).toHaveAttribute('opacity', String(actor.opacity));
+  expect(await readX()).toBeCloseTo(restX, 2);
+
+  await page.getByRole('button', { name: 'Retour au placement', exact: true }).click();
+  expect(await readX()).toBeCloseTo(restX, 2);
+
+  // Reopening preserves mode: 'arrive', and continuing lands at rest pose B.
+  const saved = await saveProjectFilm();
+  await openProjectFilm(saved);
+  expect((await saveProjectFilm()).shots[0].actors[0].movement).toMatchObject({ enabled: true, mode: 'arrive', dx: -0.2, dy: 0 });
+  await page.getByRole('button', { name: 'Continuer ce plan', exact: true }).click();
+  const continued = await saveProjectFilm();
+  expect(continued.shots[1].actors[0].x).toBeCloseTo(actor.x, 5);
+  expect(continued.shots[1].actors[0].movement?.enabled).toBe(false);
+});
+
 test('Reopening V2 preserves the movement destination',async()=>{
   const doc=fixture();doc.schemaVersion=2;
   const actor=doc.shots[0].actors[0];actor.role='prop';actor.motion={preset:'float',intensity:.4,period:3,delay:0,loop:true,reverse:false};

@@ -16,6 +16,14 @@ import {
   validatePlayStoreVersionCode,
   validatePlayStoreVersionName,
 } from '../src/main/playStoreRelease.js';
+import {
+  DEFAULT_PLAY_STORE_RELEASE_NOTE_TONE,
+  PLAY_STORE_RELEASE_NOTES_MAX_LENGTH,
+  PLAY_STORE_RELEASE_NOTE_TONES,
+  defaultPlayStoreReleaseNotes,
+  detectPlayStoreReleaseNoteTone,
+  formatPlayStoreReleaseNotes,
+} from '../src/shared/game/playStoreReleaseNotes.js';
 import { ensureCampaign } from '../src/shared/game/campaign.js';
 import { seedProject } from './fixtures/seed40.js';
 import { fixturePresentation, PIXEL_PNG } from './presentation-fixture.js';
@@ -69,6 +77,35 @@ async function setupRepo(root: string) {
   ensureCampaign(project);
   return { repo, game, library, project };
 }
+
+test('play store release note tones format stylized Lunaria notes within Play Console limit', () => {
+  const full = { levels: 10, films: 11 };
+  const minimal = { levels: 1, films: 0 };
+  const single = { levels: 1, films: 1 };
+
+  for (const tone of PLAY_STORE_RELEASE_NOTE_TONES) {
+    const rich = formatPlayStoreReleaseNotes(tone.id, full);
+    assert.ok(rich.length > 0 && rich.length <= PLAY_STORE_RELEASE_NOTES_MAX_LENGTH, `${tone.id} exceeds 500 chars`);
+    assert.match(rich, /10 niveaux et 11 cinématiques/);
+    assert.equal(detectPlayStoreReleaseNoteTone(rich, full), tone.id);
+    assert.equal(detectPlayStoreReleaseNoteTone(rich.replace(/\n/g, '\r\n') + '\n', full), tone.id);
+
+    const noFilms = formatPlayStoreReleaseNotes(tone.id, minimal);
+    assert.ok(noFilms.length > 0 && noFilms.length <= PLAY_STORE_RELEASE_NOTES_MAX_LENGTH);
+    assert.match(noFilms, /1 niveau\b/);
+    assert.doesNotMatch(noFilms, /0 cinématique/);
+
+    const oneEach = formatPlayStoreReleaseNotes(tone.id, single);
+    assert.match(oneEach, /1 niveau et 1 cinématique\b/);
+  }
+
+  const defaultNotes = defaultPlayStoreReleaseNotes(full);
+  assert.equal(defaultNotes, formatPlayStoreReleaseNotes(DEFAULT_PLAY_STORE_RELEASE_NOTE_TONE, full));
+  assert.match(defaultNotes, /🌿/);
+  assert.match(defaultNotes, /🎬/);
+  assert.match(defaultNotes, /✨/);
+  assert.equal(detectPlayStoreReleaseNoteTone('Note personnalisée pour cette version', full), null);
+});
 
 test('version validators and semver patch suggestion enforce Play Store bounds', () => {
   assert.equal(validatePlayStoreVersionCode(18), 18);
@@ -142,6 +179,11 @@ test('preparePlayStoreReleaseState scans existing bundles, suggests next code, s
     assert.equal(preparation.suggestedVersionName, '7.2.1');
     assert.deepEqual(preparation.usedVersionCodes, [17]);
     assert.equal(preparation.preflightPassed, true);
+    assert.equal(
+      preparation.defaultReleaseNotes,
+      defaultPlayStoreReleaseNotes({ levels: preparation.campaignLevels, films: preparation.campaignFilms }),
+    );
+    assert.match(preparation.defaultReleaseNotes, /🌿 La serre de Lunaria continue de fleurir !/);
 
     const result = await simulatePlayStoreBuild({
       gameRoot: game,

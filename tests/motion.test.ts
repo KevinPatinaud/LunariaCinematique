@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newActor, newCinematic, newBubble, copy, removeActor, upgradeCinematicFormat, type Actor, type Asset, type MotionPreset } from '../src/shared/model.js';
-import { newMotion, newMovement, restPose, actorPose, actorAnchor, actorTransform, travelOffset, actorVisualBox, entryEnd, setMovementDestination, setMovementBend } from '../src/shared/motion.js';
+import { newMotion, newMovement, restPose, actorPose, actorAnchor, actorTransform, travelOffset, actorVisualBox, entryEnd, movementStart, setMovementDestination, setMovementBend } from '../src/shared/motion.js';
 import { bubbleTarget, cameraTransform, prepareCinematic } from '../src/shared/geometry.js';
 import { parseCinematic, validationIssues } from '../src/shared/schema.js';
 import { classifyAsset } from '../src/shared/assets.js';
@@ -111,3 +111,102 @@ test('diagnostics catches stationary trajectories',()=>{const d=newCinematic(),a
 test('deactivated motion has no movement diagnostic',()=>{const d=newCinematic(),a=actor();a.movement={...newMovement(a),enabled:false,duration:200};a.motion=newMotion('none');d.shots[0].actors=[a];upgradeCinematicFormat(d);assert.ok(!diagnose(d,[asset],true).some(i=>i.message.includes('trajet')||i.message.includes('effet')));});
 
 test('centering oversized rotated props never creates out-of-schema coordinates',()=>{const a=actor();a.width=2;a.height=2;a.pivot='bottom';a.rotation=180;const centered=centeredObject(a);assert.ok(centered.x>=-1&&centered.x<=2&&centered.y>=-1&&centered.y<=2);});
+
+test('arrival movement travels from parameterized origin A to exact resting pose B while fading in', () => {
+  const a = actor();
+  a.x = 0.45; a.y = 0.5;
+  a.entry = { preset: 'fade', delay: 0.4, duration: 0.8 };
+  a.movement = { enabled: true, mode: 'arrive', dx: -0.2, dy: 0.1, duration: 1.6, delay: 0, easing: 'linear', repeat: 'once' };
+  const rest = restPose(a);
+  assert.equal(movementStart(a), 0.4);
+
+  // Hidden at origin A before entry delay.
+  const before = actorPose(a, 0.2);
+  near(before.opacity, 0);
+  near(before.x, (a.x - 0.2) * 1600);
+  near(before.y, (a.y + 0.1) * 900);
+
+  // Mid-fade: already moving along A -> B with partial opacity and forward walk direction.
+  const midFade = actorPose(a, 0.8);
+  near(midFade.opacity, a.opacity * 0.5);
+  near(midFade.x, (a.x - 0.15) * 1600);
+  near(midFade.y, (a.y + 0.075) * 900);
+  const timingMid = movementTimingAt(a, 0.8);
+  assert.equal(timingMid.traveling, true);
+  assert.equal(timingMid.directionX, 1);
+
+  // Fade finishes before travel finishes: fully opaque, still walking toward B.
+  const opaqueMid = actorPose(a, 1.2);
+  near(opaqueMid.opacity, a.opacity);
+  near(opaqueMid.x, (a.x - 0.1) * 1600);
+  near(opaqueMid.y, (a.y + 0.05) * 900);
+
+  // Arrives at exact resting pose B and holds it.
+  samePose(actorPose(a, 2.0), rest);
+  samePose(actorPose(a, 30), rest);
+  assert.equal(movementTimingAt(a, 2.0).traveling, false);
+});
+
+test('departure movement with fade entry keeps waiting until entry finishes (regression)', () => {
+  const a = actor();
+  a.entry = { preset: 'fade', delay: 0.4, duration: 0.8 };
+  a.movement = { enabled: true, dx: 0.2, dy: 0, duration: 1, delay: 0.2, easing: 'linear', repeat: 'once' };
+  near(movementStart(a), 1.4);
+  near(travelOffset(a, 1.0).x, 0);
+  near(travelOffset(a, 1.9).x, 160);
+});
+
+test('arrival movement with curved path, non-fade entry, pingpong, continue template, schema, and diagnostics', () => {
+  const a = actor();
+  a.x = 0.5; a.y = 0.5;
+  const base = { enabled: true, mode: 'arrive' as const, dx: -0.25, dy: 0, duration: 2, delay: 0, easing: 'linear' as const, repeat: 'pingpong' as const };
+  a.movement = setMovementBend(base, 0, -90);
+  near(a.movement.bend!, -0.1);
+  // Start at A = (0.25, 0.5), bow UP by 90px at midpoint, reach B = (0.5, 0.5), return along same arc.
+  near(actorPose(a, 0).x, 0.25 * 1600); near(actorPose(a, 0).y, 0.5 * 900);
+  near(actorPose(a, 1).x, 0.375 * 1600); near(actorPose(a, 1).y, 0.5 * 900 - 90);
+  near(actorPose(a, 2).x, 0.5 * 1600); near(actorPose(a, 2).y, 0.5 * 900);
+  near(actorPose(a, 3).x, 0.375 * 1600); near(actorPose(a, 3).y, 0.5 * 900 - 90);
+  assert.equal(movementTimingAt(a, 0.5).directionX, 1);
+  assert.equal(movementTimingAt(a, 2.5).directionX, -1);
+
+  // Non-fade entry (left) enters to A first, then travels A -> B after entryEnd.
+  const b = actor();
+  b.x = 0.5; b.y = 0.5;
+  b.entry = { preset: 'left', delay: 0, duration: 1 };
+  b.movement = { enabled: true, mode: 'arrive', dx: -0.2, dy: 0, duration: 1, delay: 0, easing: 'linear', repeat: 'once' };
+  near(movementStart(b), 1);
+  near(actorPose(b, 0).x, -b.width * 1600);
+  near(actorPose(b, 1).x, 0.3 * 1600);
+  near(actorPose(b, 2).x, 0.5 * 1600);
+
+  // Continue template lands at resting pose B after a completed arrival, or intermediate point if cut short.
+  const d = newCinematic();
+  d.shots[0].duration = 3;
+  const c = actor();
+  c.x = 0.5; c.y = 0.5;
+  c.entry = { preset: 'fade', delay: 0.5, duration: 1 };
+  c.movement = { enabled: true, mode: 'arrive', dx: -0.2, dy: 0, duration: 1.5, delay: 0, easing: 'linear', repeat: 'once' };
+  d.shots[0].actors = [c];
+  upgradeCinematicFormat(d);
+  assert.deepEqual(validationIssues(d), []);
+  assert.deepEqual(parseCinematic(JSON.parse(JSON.stringify(d))).shots[0].actors[0].movement, c.movement);
+  const continued = createTemplate(d.shots[0], 'continue');
+  near(continued.actors[0].x, 0.5);
+  assert.equal(continued.actors[0].movement?.enabled, false);
+
+  // Diagnostics: off-screen origin A and stationary arrival.
+  const off = actor();
+  off.x = 0.2; off.y = 0.4;
+  off.movement = { enabled: true, mode: 'arrive', dx: -0.8, dy: 0, duration: 1, delay: 0, easing: 'smooth', repeat: 'once' };
+  const docDiag = newCinematic();
+  docDiag.shots[0].actors = [off];
+  upgradeCinematicFormat(docDiag);
+  assert.ok(diagnose(docDiag, [asset], true).some(i => i.message.includes('point de départ') && i.severity === 'info'));
+  off.movement.dx = 0;
+  assert.ok(diagnose(docDiag, [asset], true).some(i => i.detail?.includes('poignée A')));
+
+  // Schema rejects unknown movement.mode.
+  (off.movement as unknown as Record<string, unknown>).mode = 'teleport';
+  assert.ok(validationIssues(docDiag).some(issue => issue.includes('movement.mode')));
+});

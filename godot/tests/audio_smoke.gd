@@ -128,6 +128,13 @@ func run() -> void:
 	check(is_equal_approx(Audio.music_start_time(sync_shot_1, actor_track), 4.2), "actor_entry resolves specific actor delay")
 	enemy_a.entry.preset = "none"
 	check(is_equal_approx(Audio.music_start_time(sync_shot_1, actor_track), 0.0), "actor_entry supports already-present actor at 0s")
+	var arrival_actor: Dictionary = {"id":"arrival_actor","name":"Arrival","asset":"library://enemy.png","x":0.5,"y":0.5,"width":0.2,"height":0.2,"flipX":false,"opacity":1.0,"entry":{"preset":"fade","duration":1.0,"delay":0.5},"movement":{"enabled":true,"mode":"arrive","dx":-0.2,"dy":0.0,"duration":1.2,"delay":0.25,"easing":"smooth","repeat":"once"}}
+	var arrival_shot: Dictionary = shot("arrival")
+	arrival_shot.actors = [arrival_actor]
+	var move_cue: Dictionary = {"id":"move_cue","asset":"library://tone.wav","volume":0.7,"loop":false,"fadeIn":0.0,"fadeOut":0.0,"event":"actor_movement","targetId":"arrival_actor","delay":0.1,"duration":0.0}
+	check(is_equal_approx(Audio.target_time(arrival_shot, move_cue, {}), 0.85), "actor_movement cue starts in parallel with fade in arrive mode")
+	arrival_actor.movement.mode = "depart"
+	check(is_equal_approx(Audio.target_time(arrival_shot, move_cue, {}), 1.85), "actor_movement cue waits for fade end in depart mode")
 	player.queue_free()
 	await process_frame
 	await create_timer(1.5).timeout # Let the audio mixing thread release stopped streams.

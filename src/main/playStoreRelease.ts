@@ -11,6 +11,7 @@ import type {
   PlayStoreReleaseProgress,
   PlayStoreReleaseResult,
 } from '../shared/game/types.js';
+import { defaultPlayStoreReleaseNotes } from '../shared/game/playStoreReleaseNotes.js';
 import { planCampaign, type CampaignPlan } from './campaignPublisher.js';
 import { isWithin, replaceWithRetry } from './files.js';
 import { godotForBuild } from './gameBuild.js';
@@ -401,7 +402,10 @@ export async function preparePlayStoreReleaseState(
       }
     : await inspectPlayStorePrerequisites(root, godotExecutable, options.env);
 
-  const defaultReleaseNotes = `Mise à jour de Lunaria – Founder Edition (${plan.check.levels} niveaux et ${plan.check.films} cinématiques).`;
+  const defaultReleaseNotes = defaultPlayStoreReleaseNotes({
+    levels: plan.check.levels,
+    films: plan.check.films,
+  });
 
   return {
     plan,

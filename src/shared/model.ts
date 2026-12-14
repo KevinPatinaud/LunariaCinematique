@@ -17,11 +17,14 @@ export type ActorRole = 'character' | 'enemy' | 'prop';
 export interface MotionEffect {
   preset: MotionPreset; intensity: number; period: number; delay: number; loop: boolean; reverse: boolean;
 }
+export type MovementMode = 'depart' | 'arrive';
 export interface ObjectMovement {
   enabled: boolean; dx: number; dy: number; duration: number; delay: number;
   easing: 'smooth' | 'linear'; repeat: 'once' | 'pingpong';
   /** Signed perpendicular offset of the path midpoint, in stage heights. */
   bend?: number;
+  /** 'depart' (default): authored pose is A, moves to A + (dx, dy). 'arrive': authored pose is B, arrives from B + (dx, dy). */
+  mode?: MovementMode;
 }
 export interface Actor extends Box {
   animation?:ActorAnimation;

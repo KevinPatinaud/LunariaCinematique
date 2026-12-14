@@ -127,7 +127,10 @@ static func target_time(shot: Dictionary, cue: Dictionary, bubbles: Dictionary) 
 			"actor_entry":
 				if actor.entry.preset != "none": time = float(actor.entry.delay)
 			"actor_movement":
-				if actor.get("movement", {}).get("enabled", false): time = entrance + float(actor.movement.delay)
+				if actor.get("movement", {}).get("enabled", false):
+					var arrive_fade: bool = str(actor.movement.get("mode", "depart")) == "arrive" and str(actor.entry.preset) == "fade"
+					var base: float = float(actor.entry.delay) if arrive_fade else entrance
+					time = base + float(actor.movement.delay)
 			"actor_motion":
 				if actor.get("motion", {}).get("preset", "none") != "none": time = entrance + float(actor.motion.delay)
 			"actor_exit":

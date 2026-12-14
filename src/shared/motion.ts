@@ -33,6 +33,21 @@ export function newMovement(actor: Pick<Actor, 'x' | 'width'>): ObjectMovement {
 export function entryEnd(actor: Actor): number {
   return actor.entry.preset === 'none' ? 0 : actor.entry.delay + actor.entry.duration;
 }
+export function isArrivalMovement(movement?: ObjectMovement): boolean {
+  return movement?.mode === 'arrive';
+}
+export function movementOriginOffset(actor: Actor): { x: number; y: number } {
+  const m = actor.movement;
+  if (!m?.enabled || !isArrivalMovement(m)) return { x: 0, y: 0 };
+  return { x: m.dx * STAGE.width, y: m.dy * STAGE.height };
+}
+/** Travel normally waits for the entrance to complete; an arrival path runs in parallel with a fade entrance. */
+export function movementStart(actor: Actor): number {
+  const m = actor.movement;
+  if (!m?.enabled) return entryEnd(actor);
+  const base = isArrivalMovement(m) && actor.entry.preset === 'fade' ? actor.entry.delay : entryEnd(actor);
+  return base + m.delay;
+}
 export interface ActorPose { x: number; y: number; opacity: number; rotation: number; scale: number; pivotX: number; pivotY: number }
 export function restPose(actor: Actor): ActorPose {
   return { x: actor.x * STAGE.width, y: actor.y * STAGE.height, opacity: actor.opacity,
@@ -40,10 +55,11 @@ export function restPose(actor: Actor): ActorPose {
     pivotY: actor.height * STAGE.height * (actor.pivot === 'top' ? 0 : actor.pivot === 'bottom' ? 1 : 0.5) };
 }
 
-/** Geometry in stage pixels, relative to A. The handle lies on the curve. */
+/** Geometry in stage pixels along A→B, relative to A. The handle lies on the curve. */
 export function movementCurve(m: ObjectMovement) {
-  const dx = m.dx * STAGE.width;
-  const dy = m.dy * STAGE.height;
+  const sign = isArrivalMovement(m) ? -1 : 1;
+  const dx = m.dx * sign * STAGE.width;
+  const dy = m.dy * sign * STAGE.height;
   const chord = Math.hypot(dx, dy);
   const normalX = chord < 1e-3 ? 0 : -dy / chord;
   const normalY = chord < 1e-3 ? 0 : dx / chord;
@@ -87,17 +103,23 @@ export function setMovementBend(m: ObjectMovement, dx: number, dy: number): Obje
   return { ...m, bend };
 }
 
-/** Travel starts after the entrance finishes. A one-way trip holds its destination. */
-export function travelOffset(actor: Actor, elapsed: number): { x: number; y: number } {
+/** Displacement from start point A along the A→B path. A one-way trip holds its destination. */
+export function travelDelta(actor: Actor, elapsed: number): { x: number; y: number } {
   const m = actor.movement;
   if (!m?.enabled) return { x: 0, y: 0 };
-  const time = elapsed - entryEnd(actor) - m.delay;
+  const time = elapsed - movementStart(actor);
   if (time <= 0) return { x: 0, y: 0 };
   const cycles = time / Math.max(0.1, m.duration);
   const linear = m.repeat === 'pingpong' ? 1 - Math.abs((cycles % 2) - 1) : clamp01(cycles);
   const t = m.easing === 'linear' ? linear : smooth(linear);
   const { x, y } = sampleMovementPath(m, t);
   return { x, y };
+}
+/** Total travel offset relative to the authored resting pose. */
+export function travelOffset(actor: Actor, elapsed: number): { x: number; y: number } {
+  const origin = movementOriginOffset(actor);
+  const delta = travelDelta(actor, elapsed);
+  return { x: origin.x + delta.x, y: origin.y + delta.y };
 }
 /** A fade lets the A→B path run until the actor is invisible. Other exits take over at their start. */
 export function travelSampleTime(actor: Actor, time: number): number {
@@ -130,6 +152,8 @@ export function actorPose(actor: Actor, elapsed: number): ActorPose {
 }
 function activePose(actor: Actor, time: number, travelTime: number): ActorPose {
   const pose = restPose(actor);
+  const origin = movementOriginOffset(actor);
+  pose.x += origin.x; pose.y += origin.y;
   const raw = clamp01((time - actor.entry.delay) / Math.max(0.01, actor.entry.duration));
   const p = smooth(raw);
   if (actor.entry.preset !== 'none' && time < actor.entry.delay) pose.opacity = 0;
@@ -151,7 +175,7 @@ function activePose(actor: Actor, time: number, travelTime: number): ActorPose {
     case 'spiral': pose.rotation -= 360 * (1 - p); pose.scale = 0.15 + 0.85 * p; pose.opacity *= p; break;
     case 'rise': pose.y += 100 * (1 - p); pose.scale = 0.25 + 0.75 * p; pose.opacity *= p; break;
   }
-  const travel = travelOffset(actor, travelTime);
+  const travel = travelDelta(actor, travelTime);
   pose.x += travel.x; pose.y += travel.y;
   const m = actor.motion;
   if (!m || m.preset === 'none') return pose;

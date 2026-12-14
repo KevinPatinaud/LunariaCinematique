@@ -116,6 +116,46 @@ test('minimized pose drafts stay at the bottom and reopen with their own setting
   await expect(page.locator('.pose-window-bar')).toHaveCount(0);
 });
 
+test('clicking outside the pose dialog minimizes it instead of closing it', async () => {
+  test.skip(live);
+  const restore = () => page.getByRole('button', { name: 'Rouvrir la fenêtre de pose de Radis', exact: true });
+  const instructions = dialog().getByLabel('Décris la pose souhaitée');
+  const planContext = dialog().getByRole('checkbox', { name: 'Tenir compte du plan actuel' });
+  await openPose();
+  await instructions.fill('Radis regarde vers la droite, surpris.');
+  await planContext.check();
+  await expect(dialog().getByAltText('Aperçu du plan actuel')).toBeVisible();
+
+  const dialogBox = await dialog().boundingBox();
+  const fieldBox = await instructions.boundingBox();
+  expect(dialogBox).toBeTruthy();
+  expect(fieldBox).toBeTruthy();
+  const outsideX = Math.max(4, Math.floor(dialogBox!.x / 2));
+  const outsideY = Math.floor(dialogBox!.y + dialogBox!.height / 2);
+
+  // Dragging text selection from inside the dialog to the backdrop must keep it open.
+  await page.mouse.move(fieldBox!.x + fieldBox!.width / 2, fieldBox!.y + fieldBox!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(outsideX, outsideY);
+  await page.mouse.up();
+  await expect(dialog()).toBeVisible();
+
+  // Clicking outside the modal minimizes it and keeps the draft intact.
+  await page.mouse.click(outsideX, outsideY);
+  await expect(dialog()).toBeHidden();
+  await expect(restore()).toBeVisible();
+  await expect(restore()).toBeFocused();
+
+  await restore().click();
+  await expect(dialog()).toBeVisible();
+  await expect(instructions).toHaveValue('Radis regarde vers la droite, surpris.');
+  await expect(planContext).toBeChecked();
+
+  // Explicit close still discards the pose window.
+  await dialog().getByRole('button', { name: 'Fermer', exact: true }).click();
+  await expect(restore()).toHaveCount(0);
+});
+
 test('generate, reduce, change selection, apply to the origin, undo/redo and reopen', async () => {
   test.skip(live); const id = await begin();
   const request = JSON.parse(await fs.readFile(path.join(profile,'pose-generations',id,'fixture-request.json'),'utf8'));

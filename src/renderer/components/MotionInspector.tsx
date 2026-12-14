@@ -1,6 +1,6 @@
 import React from 'react';
-import type { Actor, MotionPreset, ObjectMovement, Pivot } from '../../shared/model.js';
-import { motionLabels, newMotion, newMovement, entryEnd } from '../../shared/motion.js';
+import type { Actor, MotionPreset, MovementMode, ObjectMovement, Pivot } from '../../shared/model.js';
+import { motionLabels, newMotion, newMovement, entryEnd, isArrivalMovement } from '../../shared/motion.js';
 import { NumberInput } from './NumberInput.js';
 import { Icon } from './Icon.js';
 const motionDescriptions: Partial<Record<MotionPreset, string>> = {
@@ -27,8 +27,19 @@ export function MotionInspector({actor, change, preview, walkControl}: {
   };
 }) {
   const movement = actor.movement ?? newMovement(actor), effect = actor.motion ?? newMotion('none');
+  const arrive = isArrivalMovement(movement);
+  const mode: MovementMode = arrive ? 'arrive' : 'depart';
+  const arriveWithFade = arrive && actor.entry.preset === 'fade';
   const walkBinding = walkControl?.value ? actor.animation : undefined;
-  const travel = (patch: Partial<ObjectMovement>, key = '') => change({movement: {...movement, ...patch}}, key);
+  const travel = (patch: Partial<ObjectMovement>, key = '') => {
+    const next: ObjectMovement = { ...movement, ...patch };
+    if (next.mode === 'depart') delete next.mode;
+    change({ movement: next }, key);
+  };
+  const switchMode = (nextMode: MovementMode) => {
+    if (nextMode === mode) return;
+    travel({ mode: nextMode, ...(movement.bend ? { bend: -movement.bend } : {}) });
+  };
   const usesPivot = pivotMotions.includes(effect.preset)
     || ['pop', 'zoom', 'spiral', 'rise'].includes(actor.entry.preset)
     || ['shrink', 'spiral'].includes(actor.exit?.preset ?? 'none') || !!actor.rotation;
@@ -37,11 +48,19 @@ export function MotionInspector({actor, change, preview, walkControl}: {
     <label className="check-field"><input type="checkbox" aria-label="Activer le déplacement A vers B" checked={!!actor.movement?.enabled}
       onChange={e => travel({enabled: e.target.checked})}/> Déplacement A → B</label>
     {actor.movement?.enabled && <div className="motion-group">
-      <p className="field-hint">Glisse <b>B</b> pour placer l’arrivée ou le losange pour incurver le trajet.</p>
+      <Field label="Sens"><select aria-label="Sens du déplacement" value={mode} onChange={e => switchMode(e.target.value as MovementMode)}>
+        <option value="depart">Depuis la position actuelle → B</option>
+        <option value="arrive">Depuis A → vers la position actuelle</option>
+      </select></Field>
+      <p className="field-hint">{arrive
+        ? <>Glisse <b>A</b> pour placer le point de départ ou le losange pour incurver le trajet. La position visible reste le point d’arrivée <b>B</b>.</>
+        : <>Glisse <b>B</b> pour placer l’arrivée ou le losange pour incurver le trajet.</>}</p>
+      {arriveWithFade && <p className="field-hint">Avec l’entrée <b>Fondu</b>, le trajet démarre en même temps que le fondu (délai d’apparition + délai du trajet).</p>}
+      {arrive && actor.entry.preset === 'none' && <p className="field-hint">Astuce : choisis <b>Fondu</b> dans <b>Apparition</b> pour combiner un fondu d’entrée avec cette trajectoire.</p>}
       <div className="field-row"><Field label="Durée du trajet (s)"><NumberInput label="Durée du déplacement" min={0.1} max={300} value={movement.duration} onCommit={duration => travel({duration}, 'movement-duration')}/></Field>
         <Field label="Délai (s)"><NumberInput label="Délai du déplacement" min={0} max={300} value={movement.delay} onCommit={delay => travel({delay}, 'movement-delay')}/></Field></div>
       <Field label="Parcours"><select aria-label="Répétition du déplacement" value={movement.repeat} onChange={e => travel({repeat: e.target.value as ObjectMovement['repeat']})}>
-        <option value="once">Aller simple · reste à l’arrivée</option><option value="pingpong">Aller-retour en boucle</option></select></Field>
+        <option value="once">{arrive ? 'Aller simple · arrive et reste ici' : 'Aller simple · reste à l’arrivée'}</option><option value="pingpong">Aller-retour en boucle</option></select></Field>
       <Field label="Vitesse"><select aria-label="Progression du déplacement" value={movement.easing} onChange={e => travel({easing: e.target.value as ObjectMovement['easing']})}>
         <option value="smooth">Départ et arrêt en douceur</option><option value="linear">Vitesse constante</option></select></Field>
       {walkControl && (
@@ -88,12 +107,12 @@ export function MotionInspector({actor, change, preview, walkControl}: {
         </div>
       )}
       <details className="motion-precision"><summary>Ajuster la trajectoire</summary><div className="field-row">
-        <Field label="Décalage X (%)"><NumberInput label="Décalage horizontal" min={-300} max={300} value={Math.round(movement.dx * 10000) / 100} onCommit={n => travel({dx: n / 100}, 'movement-x')}/></Field>
-        <Field label="Décalage Y (%)"><NumberInput label="Décalage vertical" min={-300} max={300} value={Math.round(movement.dy * 10000) / 100} onCommit={n => travel({dy: n / 100}, 'movement-y')}/></Field></div>
+        <Field label={arrive ? 'Décalage départ X (%)' : 'Décalage X (%)'}><NumberInput label="Décalage horizontal" min={-300} max={300} value={Math.round(movement.dx * 10000) / 100} onCommit={n => travel({dx: n / 100}, 'movement-x')}/></Field>
+        <Field label={arrive ? 'Décalage départ Y (%)' : 'Décalage Y (%)'}><NumberInput label="Décalage vertical" min={-300} max={300} value={Math.round(movement.dy * 10000) / 100} onCommit={n => travel({dy: n / 100}, 'movement-y')}/></Field></div>
         <Field label="Courbure (% de la hauteur du plan)"><NumberInput label="Courbure de la trajectoire" min={-100} max={100}
           value={Math.round((movement.bend ?? 0) * 10000) / 100} onCommit={n => travel({bend: n / 100}, 'movement-bend')}/></Field>
         {!!movement.bend && <button type="button" className="link-button" onClick={() => travel({bend: 0})}>Rétablir la ligne droite</button>}
-        <button className="link-button" onClick={() => travel({dx: 0, dy: 0})}>Ramener B au point de départ</button></details>
+        <button className="link-button" onClick={() => travel({dx: 0, dy: 0})}>{arrive ? 'Ramener A à la position actuelle' : 'Ramener B au point de départ'}</button></details>
     </div>}
     <Field label="Effet d’animation"><select aria-label="Effet de mouvement" value={effect.preset} onChange={e => {
       const preset = e.target.value as MotionPreset;
@@ -111,7 +130,9 @@ export function MotionInspector({actor, change, preview, walkControl}: {
     {usesPivot && <Field label="Point d’appui"><select aria-label="Point d’appui" value={actor.pivot ?? 'center'} onChange={e => change({pivot: e.target.value as Pivot})}>
       <option value="center">Centre</option><option value="top">Haut · suspendu</option><option value="bottom">Bas · posé au sol</option></select></Field>}
     {(actor.movement?.enabled || effect.preset !== 'none') && <>
-      <p className="field-hint">{entryEnd(actor) > 0 ? `Démarre après l’entrée (${entryEnd(actor).toFixed(1)} s), puis le délai choisi.` : 'Les délais sont comptés depuis le début du plan.'} Le trajet et l’effet se combinent.</p>
+      <p className="field-hint">{actor.movement?.enabled && arriveWithFade
+        ? `Le trajet démarre avec le fondu d’apparition (${actor.entry.delay.toFixed(1)} s), puis son délai.${effect.preset !== 'none' ? ` L’effet démarre après l’entrée (${entryEnd(actor).toFixed(1)} s).` : ''}`
+        : entryEnd(actor) > 0 ? `Démarre après l’entrée (${entryEnd(actor).toFixed(1)} s), puis le délai choisi.` : 'Les délais sont comptés depuis le début du plan.'} Le trajet et l’effet se combinent.</p>
       <button className="button primary full" onClick={preview}><Icon name="play" size={14}/> Tester les mouvements</button>
     </>}
   </section>;

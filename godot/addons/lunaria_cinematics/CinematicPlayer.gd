@@ -881,8 +881,9 @@ func _bubble_target(bubble: Dictionary, shot: Dictionary, camera: Dictionary, el
 	if bubble["tail"]["mode"] == "auto":
 		for actor: Dictionary in shot["actors"]:
 			if actor["id"] == bubble["speakerId"]:
-				var head: Vector2 = Motion.anchor(_motion_actor(actor, shot.id), elapsed)
-				if actor.has("animation") and _shared.enabled: head = Motion.transform(_motion_actor(actor, shot.id), elapsed) * _shared.point(actor, elapsed, "head", reduced_motion)
+				var visual_actor: Dictionary = _motion_actor(actor, shot.id)
+				var head: Vector2 = Motion.anchor(visual_actor, elapsed)
+				if actor.has("animation") and _shared.enabled: head = Motion.transform(visual_actor, elapsed) * _shared.point(visual_actor, elapsed, "head", reduced_motion)
 				return head * float(camera["zoom"]) + camera["offset"]
 	return Vector2(float(bubble["tail"]["x"]), float(bubble["tail"]["y"])) * LOGICAL
 
@@ -1176,7 +1177,7 @@ func _draw_shot(canvas: CanvasItem, shot: Dictionary, incoming: bool = false) ->
 		var camera_transform: Transform2D = Transform2D(Vector2(camera_scale, 0.0), Vector2(0.0, camera_scale), origin + Vector2(camera["offset"]) * factor)
 		var root: Transform2D = camera_transform * Motion.transform(visual_actor, elapsed)
 		if actor.has("animation"):
-			_shared.draw_actor(canvas, actor, elapsed, root, float(pose.opacity), reduced_motion)
+			_shared.draw_actor(canvas, visual_actor, elapsed, root, float(pose.opacity), reduced_motion)
 		else:
 			canvas.draw_set_transform_matrix(root)
 			canvas.draw_texture_rect(_textures[actor["asset"]], Rect2(Vector2.ZERO, dimensions), false, Color(1.0, 1.0, 1.0, float(pose["opacity"])))

@@ -12,7 +12,7 @@ import { MotionInspector } from './MotionInspector.js';
 import { NumberInput } from './NumberInput.js';
 import { centeredObject, proportionalSize } from '../../shared/editing.js';
 import { bubbleLayout, clamp } from '../../shared/geometry.js';
-import { actorAnchor } from '../../shared/motion.js';
+import { actorAnchor, isArrivalMovement } from '../../shared/motion.js';
 import { bubbleEntryLabels, effectiveBubbleEntry } from '../../shared/bubbleEntry.js';
 import type { Selection } from './Scene.js';
 import { Icon } from './Icon.js';
@@ -94,13 +94,13 @@ export function Inspector(p: Props) {
       scrollArea.current.scrollTop = pendingAnimationScroll.current;
       pendingAnimationScroll.current = null;
     }
-  }, [actor?.entry.preset, actor?.motion?.preset, actor?.exit?.preset, actor?.movement?.enabled]);
+  }, [actor?.entry.preset, actor?.motion?.preset, actor?.exit?.preset, actor?.movement?.enabled, actor?.movement?.mode]);
   const changeActor = (patch: Partial<Actor>, key = '') => {
     if (!actor) return;
     if ((patch.entry && patch.entry.preset !== actor.entry.preset)
       || (patch.motion && patch.motion.preset !== actor.motion?.preset)
       || (patch.exit && patch.exit.preset !== actor.exit?.preset)
-      || (patch.movement && patch.movement.enabled !== actor.movement?.enabled)) {
+      || (patch.movement && (patch.movement.enabled !== actor.movement?.enabled || patch.movement.mode !== actor.movement?.mode))) {
       pendingAnimationScroll.current = scrollArea.current?.scrollTop ?? null;
     }
     p.updateObject('actor', actor.id, patch, key);
@@ -284,6 +284,7 @@ export function Inspector(p: Props) {
         {entryDescriptions[actor.entry.preset] && <p className="field-hint">{entryDescriptions[actor.entry.preset]}</p>}
         {actor.entry.preset !== 'none' && <div className="field-row"><Field label="Durée (s)"><NumberInput label="Durée de l’apparition" min={0.1} max={10} value={actor.entry.duration} onCommit={duration => changeActor({ entry: { ...actor.entry, duration } }, 'entry-duration')}/></Field><Field label="Délai d’apparition (s)"><NumberInput label="Délai d’apparition" min={0} max={300} value={actor.entry.delay} onCommit={delay => changeActor({ entry: { ...actor.entry, delay } }, 'entry-delay')}/></Field></div>}
         <p className="field-hint">{actor.entry.preset === 'none' ? '« Déjà présent » affiche cet élément dès le début du plan. Choisis une autre entrée pour régler un délai.' : 'Le délai commence au début du plan. La composition garde l’élément visible pour le placer ; teste les animations ou lis le plan pour voir son apparition réelle.'}</p>
+        {actor.entry.preset === 'fade' && actor.movement?.enabled && isArrivalMovement(actor.movement) && <p className="field-hint">Le trajet d’arrivée A → B démarre en même temps que ce fondu. Fais coïncider leurs durées pour que l’élément devienne complètement visible à son arrivée.</p>}
         {(() => {
           const linkedTracks = (p.doc.musicTracks ?? []).filter(t =>
             t.startShotId === p.shot.id && (

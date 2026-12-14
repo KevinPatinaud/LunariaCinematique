@@ -14,7 +14,7 @@ import { textNeedsCompletion } from '../../shared/textAnimation.js';
 import { ASSET_MIME, ASSET_KIND_MIME, isGif } from '../../shared/assets.js';
 import { applyObjectChanges, moveObjects, selectionBounds, snapMove, objectBox, intersectionArea, type ObjectChange } from '../../shared/studio.js';
 import { copy } from '../../shared/model.js';
-import { restPose, actorTransform, actorAnchor, movementCurve, setMovementBend, setMovementDestination } from '../../shared/motion.js';
+import { restPose, actorTransform, actorAnchor, isArrivalMovement, movementCurve, setMovementBend, setMovementDestination } from '../../shared/motion.js';
 import { resizeBox, resizeActor } from '../../shared/editing.js';
 import type { LibraryTab } from '../../shared/libraryBrowser.js';
 import { STAGE } from '../../shared/model.js';
@@ -110,7 +110,7 @@ export function Scene(props: Props) {
       d.box=box;setMarquee(box);return;
     }
     if(d.mode==='tail') d.changes=[{kind:'bubble',id:d.id,patch:{tail:{mode:'manual',x:clamp(p.x/STAGE.width,0,1),y:clamp(p.y/STAGE.height,0,1)}}}];
-    else if(d.mode==='destination') {
+    else if(d.mode==='destination' || d.mode==='origin') {
       const a = shot.actors.find(a => a.id === d.id);
       if (a?.movement) d.changes = [{kind:'actor', id:a.id, patch:{movement:setMovementDestination(a, a.x+a.movement.dx+dx, a.y+a.movement.dy+dy)}}];
     }
@@ -143,7 +143,7 @@ export function Scene(props: Props) {
           props.onGroupSelect?.(ids,d.additive);
         } else if(!d.additive)onSelect({kind:'shot'});
       } else if(d.moved&&d.changes.length) {
-        if(props.onBatchUpdate)props.onBatchUpdate(d.changes,d.ids.length>1?'Déplacer la sélection':d.mode==='destination'?'Définir la destination':d.mode==='bend'?'Incurver la trajectoire':d.mode==='tail'?'Orienter la queue':d.mode==='move'?'Déplacer un élément':'Redimensionner un élément');
+        if(props.onBatchUpdate)props.onBatchUpdate(d.changes,d.ids.length>1?'Déplacer la sélection':d.mode==='origin'?'Définir le point de départ':d.mode==='destination'?'Définir la destination':d.mode==='bend'?'Incurver la trajectoire':d.mode==='tail'?'Orienter la queue':d.mode==='move'?'Déplacer un élément':'Redimensionner un élément');
         else for(const c of d.changes)onUpdate(c.kind,c.id,c.patch);
       }
     }
@@ -292,15 +292,26 @@ export function Scene(props: Props) {
       {!animated && selected && selection.kind === 'actor' && chosen.length === 1 && !hidden.has(selected.id) && !locked.has(selected.id) && (() => {
         const actor = selected as Actor, m = actor.movement;
         if (!m?.enabled) return null;
-        const start = actorAnchor(actor,0,false,0.5,0.5);
+        const arrive = isArrivalMovement(m);
+        const restCenter = actorAnchor(actor,0,false,0.5,0.5);
+        const offsetPx = { x: m.dx * STAGE.width, y: m.dy * STAGE.height };
+        const start = arrive ? { x: restCenter.x + offsetPx.x, y: restCenter.y + offsetPx.y } : restCenter;
+        const end = arrive ? restCenter : { x: restCenter.x + offsetPx.x, y: restCenter.y + offsetPx.y };
         const { dx, dy, chord, bowX, bowY } = movementCurve(m);
-        const end = { x: start.x + dx, y: start.y + dy };
         const mid = { x: start.x + dx * 0.5, y: start.y + dy * 0.5 };
         const control = { x: mid.x + 2 * bowX, y: mid.y + 2 * bowY };
         const handleX = clamp(mid.x + bowX, 18, STAGE.width - 18);
         const handleY = clamp(mid.y + bowY, 18, STAGE.height - 18);
-        const ghost = restPose(actor); ghost.x += dx; ghost.y += dy;
+        const ghost = restPose(actor); ghost.x += offsetPx.x; ghost.y += offsetPx.y;
         const source = asset(actor.asset), w=actor.width*1600, h=actor.height*900;
+        const fixedPoint = arrive ? end : start;
+        const fixedLabel = arrive ? 'B' : 'A';
+        const draggablePoint = arrive ? start : end;
+        const draggableLabel = arrive ? 'A' : 'B';
+        const draggableTestId = arrive ? 'movement-origin' : 'movement-destination';
+        const draggableMode = arrive ? 'origin' : 'destination';
+        const draggableX = clamp(draggablePoint.x, 18, STAGE.width - 18);
+        const draggableY = clamp(draggablePoint.y, 18, STAGE.height - 18);
         return <g data-testid="movement-path">
           <g pointerEvents="none" opacity="0.28" transform={actorTransform(ghost)}>
             <rect width={w} height={h} fill="none" stroke="#e5c989" strokeWidth="3" strokeDasharray="10 6"/>
@@ -308,7 +319,7 @@ export function Scene(props: Props) {
           </g>
           <path data-testid="movement-curve-line" d={`M${start.x} ${start.y} Q${control.x} ${control.y} ${end.x} ${end.y}`}
             fill="none" stroke="#e5c989" strokeWidth="3" strokeDasharray="10 7" pointerEvents="none"/>
-          <g pointerEvents="none"><circle cx={start.x} cy={start.y} r="14" fill="#c4dbaa"/><text className="motion-path-label" x={start.x} y={start.y+6} textAnchor="middle">A</text></g>
+          <g pointerEvents="none"><circle cx={fixedPoint.x} cy={fixedPoint.y} r="14" fill="#c4dbaa"/><text className="motion-path-label" x={fixedPoint.x} y={fixedPoint.y+6} textAnchor="middle">{fixedLabel}</text></g>
           {chord >= 1e-3 && <g className="destination-handle" data-testid="movement-bend"
             aria-label="Poignée de courbure" transform={`translate(${handleX},${handleY})`}
             onPointerDown={event => begin(event, 'actor', actor.id, 'bend')}>
@@ -316,9 +327,10 @@ export function Scene(props: Props) {
             <circle r="19" fill="transparent"/>
             <rect x="-10" y="-10" width="20" height="20" rx="3" fill="#c4dbaa" stroke="#283723" strokeWidth="3" transform="rotate(45)"/>
           </g>}
-          <g className="destination-handle" data-testid="movement-destination" onPointerDown={e => begin(e,'actor',actor.id,'destination')}>
-            <circle cx={clamp(end.x,18,1582)} cy={clamp(end.y,18,882)} r="19" fill="#e5c989" stroke="#283723" strokeWidth="3"/>
-            <text className="motion-path-label" x={clamp(end.x,18,1582)} y={clamp(end.y,18,882)+6} textAnchor="middle">B</text>
+          <g className="destination-handle" data-testid={draggableTestId} onPointerDown={e => begin(e,'actor',actor.id,draggableMode)}>
+            <title>{arrive ? 'Glisser pour placer le point de départ A' : 'Glisser pour placer la destination B'}</title>
+            <circle cx={draggableX} cy={draggableY} r="19" fill="#e5c989" stroke="#283723" strokeWidth="3"/>
+            <text className="motion-path-label" x={draggableX} y={draggableY+6} textAnchor="middle">{draggableLabel}</text>
           </g>
         </g>;
       })()}

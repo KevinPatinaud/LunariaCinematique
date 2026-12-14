@@ -95,6 +95,107 @@
   min-height: 66px;
 }
 
+.gd-ps-notes-field {
+  gap: 8px;
+}
+
+.gd-ps-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.gd-ps-notes-head label {
+  font-size: 12px;
+  color: #d6e4cd;
+  cursor: pointer;
+}
+
+.gd-ps-tone-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.gd-ps-tone-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid #445a46;
+  background: #142019;
+  color: #b5c7b2;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.gd-ps-tone-pill:hover:not(:disabled) {
+  border-color: #77946d;
+  background: #203125;
+  color: #ebf3e4;
+}
+
+.gd-ps-tone-pill.active {
+  border-color: #b7cc94;
+  background: linear-gradient(180deg, #2d432e 0%, #243726 100%);
+  color: #f3f7e8;
+  box-shadow: 0 0 0 1px rgba(183, 204, 148, 0.25);
+}
+
+.gd-ps-field textarea.gd-ps-notes-textarea {
+  min-height: 146px;
+  padding: 11px 13px;
+  line-height: 1.55;
+  border-color: #506952;
+  background: linear-gradient(180deg, #101a14 0%, #131f18 100%);
+  color: #f0f6ea;
+}
+
+.gd-ps-field textarea.gd-ps-notes-textarea:focus {
+  border-color: #b5c99f;
+}
+
+.gd-ps-notes-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.gd-ps-notes-counter {
+  font-variant-numeric: tabular-nums;
+}
+
+.gd-ps-notes-counter.warn {
+  color: #f2cf8a;
+}
+
+.gd-ps-copy-inline {
+  border: 1px solid #475e49;
+  border-radius: 6px;
+  padding: 3px 9px;
+  background: #1e2d23;
+  color: #d6e4cd;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.gd-ps-copy-inline:hover:not(:disabled) {
+  border-color: #7c9770;
+  background: #2b3e2f;
+  color: #eef5e6;
+}
+
 .gd-ps-field small {
   font-size: 11px;
   color: #9bb19b;
@@ -291,6 +392,18 @@
 .gd-ps-next-step p {
   margin: 0;
   color: #cde2d0;
+}
+
+.gd-ps-notes-preview {
+  padding: 10px 12px;
+  border-radius: 7px;
+  border: 1px solid #416049;
+  background: #132219;
+  color: #e6f2e2;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .gd-ps-next-actions {

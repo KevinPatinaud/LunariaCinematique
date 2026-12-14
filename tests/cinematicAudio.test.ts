@@ -67,6 +67,8 @@ test('envelopes, finite sound duration and overlapping tracks are independent',(
 test('animation triggers follow entrance and movement timing and ignore disabled animations',()=>{
   const d=fixture(),shot=d.shots[0];const a=newActor({...asset,path:'image.png',ref:'library://image.png',kind:'character'},1);shot.actors=[a];a.entry={preset:'left',duration:1,delay:.5};a.movement={enabled:true,dx:1,dy:0,duration:3,delay:2,easing:'linear',repeat:'once'};
   assert.equal(soundTargetTime(shot,cue({event:'actor_movement',targetId:a.id,delay:.1}),{}),3.6);
+  a.entry={preset:'fade',duration:1,delay:.5};a.movement={...a.movement,mode:'arrive',delay:.25};
+  assert.equal(soundTargetTime(shot,cue({event:'actor_movement',targetId:a.id,delay:.1}),{}),.85);
   a.movement.enabled=false;assert.equal(soundTargetTime(shot,cue({event:'actor_movement',targetId:a.id}),{}),undefined);
 });
 test('schema validates sound references, range order, bounds, and unique IDs',()=>{

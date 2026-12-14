@@ -1,4 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import {
+  PLAY_STORE_RELEASE_NOTES_MAX_LENGTH,
+  PLAY_STORE_RELEASE_NOTE_TONES,
+  detectPlayStoreReleaseNoteTone,
+  formatPlayStoreReleaseNotes,
+  type PlayStoreReleaseNoteTone,
+} from '../../shared/game/playStoreReleaseNotes.js';
 import { StudioDialog } from '../components/StudioDialog.js';
 import type { PlayStoreDialogState } from './ProjectDelivery.js';
 import './playStoreReleaseDialog.css';
@@ -61,7 +68,7 @@ export function PlayStoreReleaseDialog({
 
   useEffect(() => {
     setCopiedNotes(false);
-  }, [state.result?.artifact]);
+  }, [state.result?.artifact, state.releaseNotes]);
 
   const busy = state.status === 'preparing' || state.status === 'running';
   const prep = state.preparation;
@@ -83,6 +90,22 @@ export function PlayStoreReleaseDialog({
     !versionCodeInvalid &&
     !versionCodeExists &&
     !versionNameInvalid;
+
+  const campaignSummary = prep
+    ? { levels: prep.campaignLevels, films: prep.campaignFilms }
+    : null;
+  const activeTone = campaignSummary
+    ? detectPlayStoreReleaseNoteTone(state.releaseNotes, campaignSummary)
+    : null;
+  const activeToneOption = activeTone
+    ? PLAY_STORE_RELEASE_NOTE_TONES.find((tone) => tone.id === activeTone) ?? null
+    : null;
+  const notesNearLimit = state.releaseNotes.length >= PLAY_STORE_RELEASE_NOTES_MAX_LENGTH - 50;
+
+  const applyTone = (tone: PlayStoreReleaseNoteTone) => {
+    if (!campaignSummary || busy) return;
+    onFieldChange({ releaseNotes: formatPlayStoreReleaseNotes(tone, campaignSummary) });
+  };
 
   const copyNotes = async () => {
     const text = result?.releaseNotes || state.releaseNotes.trim();
@@ -184,6 +207,11 @@ export function PlayStoreReleaseDialog({
               <p>
                 Importe ce fichier <code>.aab</code> sur ton canal (<strong>Test interne</strong> ou <strong>Production</strong>) puis colle tes notes de version.
               </p>
+              {Boolean(result.releaseNotes) && (
+                <div className="gd-ps-notes-preview" aria-label="Aperçu des notes de version">
+                  {result.releaseNotes}
+                </div>
+              )}
               <div className="gd-ps-next-actions">
                 <button
                   type="button"
@@ -300,19 +328,61 @@ export function PlayStoreReleaseDialog({
                 </label>
               </div>
 
-              <label className="gd-ps-field">
-                <span>Notes de version (français · pour Play Console)</span>
+              <div className="gd-ps-field gd-ps-notes-field">
+                <div className="gd-ps-notes-head">
+                  <label htmlFor="gd-ps-release-notes">
+                    Notes de version (français · pour Play Console)
+                  </label>
+                  <div
+                    className="gd-ps-tone-group"
+                    role="group"
+                    aria-label="Ton des notes de version"
+                  >
+                    {PLAY_STORE_RELEASE_NOTE_TONES.map((tone) => {
+                      const selected = activeTone === tone.id;
+                      return (
+                        <button
+                          key={tone.id}
+                          type="button"
+                          className={`gd-ps-tone-pill${selected ? ' active' : ''}`}
+                          aria-pressed={selected}
+                          title={tone.description}
+                          disabled={busy}
+                          onClick={() => applyTone(tone.id)}
+                        >
+                          <span aria-hidden="true">{tone.emoji}</span>
+                          <span>{tone.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
                 <textarea
-                  rows={3}
-                  maxLength={500}
+                  id="gd-ps-release-notes"
+                  className="gd-ps-notes-textarea"
+                  rows={6}
+                  maxLength={PLAY_STORE_RELEASE_NOTES_MAX_LENGTH}
                   value={state.releaseNotes}
                   disabled={busy}
                   onChange={(event) =>
                     onFieldChange({ releaseNotes: event.target.value })
                   }
                 />
-                <small>{state.releaseNotes.length} / 500 caractères</small>
-              </label>
+                <div className="gd-ps-notes-foot">
+                  <small className={notesNearLimit ? 'gd-ps-notes-counter warn' : 'gd-ps-notes-counter'}>
+                    {state.releaseNotes.length} / {PLAY_STORE_RELEASE_NOTES_MAX_LENGTH} caractères ·{' '}
+                    {activeToneOption ? activeToneOption.description : 'Notes personnalisées'}
+                  </small>
+                  <button
+                    type="button"
+                    className="gd-ps-copy-inline"
+                    disabled={busy || !state.releaseNotes.trim()}
+                    onClick={() => void copyNotes()}
+                  >
+                    {copiedNotes ? 'Copié ✓' : 'Copier'}
+                  </button>
+                </div>
+              </div>
             </section>
 
             <section className="gd-ps-options" aria-label="Options de livraison">

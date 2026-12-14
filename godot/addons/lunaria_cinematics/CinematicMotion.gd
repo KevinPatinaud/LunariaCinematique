@@ -24,6 +24,23 @@ static func entry_end(actor: Dictionary) -> float:
 	var entry: Dictionary = actor["entry"]
 	return 0.0 if entry["preset"] == "none" else float(entry["delay"]) + float(entry["duration"])
 
+static func is_arrival_movement(movement: Dictionary) -> bool:
+	return str(movement.get("mode", "depart")) == "arrive"
+
+static func movement_origin_offset(actor: Dictionary) -> Vector2:
+	var movement: Dictionary = actor.get("movement", {})
+	if not bool(movement.get("enabled", false)) or not is_arrival_movement(movement):
+		return Vector2.ZERO
+	return Vector2(float(movement.get("dx", 0.0)) * LOGICAL.x, float(movement.get("dy", 0.0)) * LOGICAL.y)
+
+static func movement_start(actor: Dictionary) -> float:
+	var movement: Dictionary = actor.get("movement", {})
+	if not bool(movement.get("enabled", false)):
+		return entry_end(actor)
+	var entry: Dictionary = actor["entry"]
+	var base: float = float(entry["delay"]) if is_arrival_movement(movement) and str(entry["preset"]) == "fade" else entry_end(actor)
+	return base + float(movement.get("delay", 0.0))
+
 static func _half_arc_integral(u: float, ratio: float) -> float:
 	var slope: float = ratio * u
 	var hyp: float = sqrt(1.0 + slope * slope)
@@ -31,8 +48,9 @@ static func _half_arc_integral(u: float, ratio: float) -> float:
 
 ## Same arc-length parametrization and stage units as sampleMovementPath in the Studio.
 static func sample_movement_path(movement: Dictionary, progress: float) -> Dictionary:
-	var dx: float = float(movement.get("dx", 0.0)) * LOGICAL.x
-	var dy: float = float(movement.get("dy", 0.0)) * LOGICAL.y
+	var sign_value: float = -1.0 if is_arrival_movement(movement) else 1.0
+	var dx: float = float(movement.get("dx", 0.0)) * sign_value * LOGICAL.x
+	var dy: float = float(movement.get("dy", 0.0)) * sign_value * LOGICAL.y
 	var chord: float = sqrt(dx * dx + dy * dy)
 	var fraction: float = clampf(progress, 0.0, 1.0)
 	var bend: float = float(movement.get("bend", 0.0)) * LOGICAL.y
@@ -59,17 +77,20 @@ static func sample_movement_path(movement: Dictionary, progress: float) -> Dicti
 	return {"offset": Vector2(dx * t + bow_x * weight, dy * t + bow_y * weight),
 		"length": chord * half, "tangent_x": dx + 4.0 * bow_x * (1.0 - 2.0 * t)}
 
-static func travel_offset(actor: Dictionary, elapsed: float) -> Vector2:
+static func travel_delta(actor: Dictionary, elapsed: float) -> Vector2:
 	var movement: Dictionary = actor.get("movement", {})
 	if not bool(movement.get("enabled", false)):
 		return Vector2.ZERO
-	var time: float = elapsed - entry_end(actor) - float(movement["delay"])
+	var time: float = elapsed - movement_start(actor)
 	if time <= 0.0:
 		return Vector2.ZERO
 	var cycles: float = time / maxf(0.1, float(movement["duration"]))
 	var linear: float = 1.0 - absf(fmod(cycles, 2.0) - 1.0) if movement["repeat"] == "pingpong" else clampf(cycles, 0.0, 1.0)
 	var t: float = linear if movement["easing"] == "linear" else _smooth(linear)
 	return sample_movement_path(movement, t).offset
+
+static func travel_offset(actor: Dictionary, elapsed: float) -> Vector2:
+	return movement_origin_offset(actor) + travel_delta(actor, elapsed)
 
 static func travel_sample_time(actor: Dictionary, time: float) -> float:
 	var leaving: Dictionary = actor.get("exit", {})
@@ -128,7 +149,7 @@ static func _active_pose(actor: Dictionary, elapsed: float, travel_time: float, 
 	var entry: Dictionary = actor["entry"]
 	var raw: float = clampf((time - float(entry["delay"])) / maxf(0.01, float(entry["duration"])), 0.0, 1.0)
 	var p: float = _smooth(raw)
-	var position: Vector2 = result["position"]
+	var position: Vector2 = result["position"] + movement_origin_offset(actor)
 	if entry["preset"] != "none" and time < float(entry["delay"]):
 		result["opacity"] = 0.0
 	match str(entry["preset"]):
@@ -156,7 +177,7 @@ static func _active_pose(actor: Dictionary, elapsed: float, travel_time: float, 
 			position.y += 100.0 * (1.0 - p)
 			result["scale"] = 0.25 + 0.75 * p
 			result["opacity"] = float(result["opacity"]) * p
-	result["position"] = position + travel_offset(actor, travel_time)
+	result["position"] = position + travel_delta(actor, travel_time)
 	var effect: Dictionary = actor.get("motion", {})
 	var preset: String = str(effect.get("preset", "none"))
 	if preset == "none":

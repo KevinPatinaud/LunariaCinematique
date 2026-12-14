@@ -344,9 +344,16 @@ test('Play Store release dialog syncs campaign, updates export_presets and build
  await expect(dialog).toContainText('Dernier bundle local : code 17 (7.2.0)');
  await expect(dialog.getByLabel('Code de version (versionCode)')).toHaveValue('18');
  await expect(dialog.getByLabel('Nom de version affiché (versionName)')).toHaveValue('7.2.1');
+ const notesField=dialog.getByLabel('Notes de version (français · pour Play Console)');
+ await expect(notesField).toHaveValue(/La serre de Lunaria continue de fleurir/);
+ await expect(dialog.getByRole('button',{name:/Botanique/})).toHaveAttribute('aria-pressed','true');
+ await dialog.getByRole('button',{name:/Carnet/}).click();
+ await expect(dialog.getByRole('button',{name:/Carnet/})).toHaveAttribute('aria-pressed','true');
+ await expect(notesField).toHaveValue(/Journal de la serre/);
  await dialog.getByRole('button',{name:'Synchroniser et construire le .aab signé',exact:true}).click();
 
  await expect(dialog).toContainText('Bundle Google Play signé et vérifié');
+ await expect(dialog.getByLabel('Aperçu des notes de version')).toContainText('Journal de la serre');
  await expect(dialog).toContainText('Signature ✓');
  await expect(dialog).toContainText('API cible 36 ✓');
  await expect(dialog).toContainText('Pages 16 Ko ✓');

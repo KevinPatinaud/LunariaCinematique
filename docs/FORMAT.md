@@ -113,6 +113,8 @@ Ce fragment complète un acteur existant : il ne remplace pas ses champs `asset`
 
 Le champ facultatif `movement.bend` (−1 à 1) décale le milieu du trajet de part et d’autre de la ligne A → B, en proportion de la hauteur du plan. Une valeur nulle produit une ligne droite. La vitesse et la cadence de marche s’appliquent à la distance le long de la courbe. Le retour suit le même tracé en sens inverse.
 
+Le champ facultatif `movement.mode` vaut `depart` (défaut) ou `arrive`. En mode `depart`, la position enregistrée de l’acteur est le point de départ `A` et `(dx, dy)` place la destination `B`. En mode `arrive`, la position enregistrée de l’acteur est le point d’arrivée `B` et `(dx, dy)` place le point de départ `A` ; lorsque l’entrée est `fade`, le trajet démarre en parallèle du fondu à `entry.delay + movement.delay` au lieu d’attendre la fin du fondu.
+
 Ordre de transformation : calcul entrée + translation du trajet + décalage de l’effet, puis transformation autour du pivot (angle statique + effet, taille uniforme) et miroir local de la texture. La caméra est appliquée ensuite. Les queues automatiques utilisent le point (0,5 ; 0,22) de l’image après ces mêmes transformations.
 
 Source exécutable de l’éditeur : `src/shared/motion.ts`. Port GDScript : `CinematicMotion.gd`. Exemple complet validé : `examples/objets_mouvements.cinematic.json`.
