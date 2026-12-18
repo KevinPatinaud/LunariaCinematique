@@ -435,7 +435,9 @@ test('la cadence locale et les essais du personnage restent accessibles après r
   await applyInPlan(history);
   await expect(history).toBeHidden();
   await expect(page.getByLabel('Animation de marche')).toHaveValue(firstBinding);
-  await page.keyboard.press('Control+s');
+  // Wait for the history dialog to release the project controls before saving both clips.
+  await page.getByRole('button', { name: 'Enregistrer le projet', exact: true }).click();
+  await expect(page.locator('.studio-project-state')).toContainText('Projet enregistré');
   await expect.poll(async () => (await savedProject()).presentation?.animations
     .filter(item => item.scope === 'cinematic').map(item => item.frames[0].duration).sort()).toEqual([0.0625, 0.0833]);
   expect(errors).toEqual([]);
