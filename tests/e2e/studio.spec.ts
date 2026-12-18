@@ -214,7 +214,14 @@ test('diagnostic d’asset absent et correction ciblée hors écran',async()=>{
   await page.getByRole('button',{name:'Recentrer',exact:true}).click();await page.getByRole('button',{name:'Retour à la scène',exact:true}).click();expect((await saveCurrent()).shots[0].actors[1].x).toBeLessThan(1);
 });
 
+// Keep the full thumbnail and the drop target in view on small Windows runners.
+async function openLibraryScene() {
+  await page.setViewportSize({width: 1500, height: 950});
+  await openFixture();
+}
+
 test('objet animé : catégorie dédiée, poignée B, aperçu sans mutation et JSON v2',async()=>{
+  await page.setViewportSize({width: 1500, height: 950});
   await openProjectFilm();
   await page.getByRole('tab',{name:'Objets',exact:false}).click();
   await page.locator('.asset-card').first().dblclick();
@@ -486,7 +493,7 @@ test('un asset absent dans un plan antérieur ne bloque pas la lecture depuis le
 // V1.4.2: native Electron paths. Fixtures are temporary copies of a panel PNG,
 // not new enemy artwork and never written into the user's library.
 test('ennemis : catégorie dédiée, insertion, sauvegarde et réouverture',async()=>{
-  await openFixture();
+  await openLibraryScene();
   await page.getByRole('button',{name:'Ajouter un ennemi',exact:true}).click();
   await expect(page.locator('.library [data-tab="enemy"]')).toHaveAttribute('aria-selected','true');
   await expect(page.locator('.library .asset-card')).toHaveCount(2);
@@ -500,7 +507,7 @@ test('ennemis : catégorie dédiée, insertion, sauvegarde et réouverture',asyn
   await expect(page.getByLabel('Type d’élément')).toHaveValue('enemy');
 });
 test('ennemi : bulles liées, mouvements, miroir et copie conservés dans le JSON',async()=>{
-  await openFixture();await page.locator('.library [data-tab="enemy"]').click();await page.locator('.library .asset-card').first().dblclick();
+  await openLibraryScene();await page.locator('.library [data-tab="enemy"]').click();await page.locator('.library .asset-card').first().dblclick();
   await page.getByLabel('Effet de mouvement').selectOption('shake');
   await page.getByLabel('Activer le déplacement A vers B').check();
   await expect(page.getByTestId('movement-destination')).toBeVisible();
@@ -514,7 +521,7 @@ test('ennemi : bulles liées, mouvements, miroir et copie conservés dans le JSO
   const continued=await saveCurrent();expect(continued.shots[1].actors.at(-1)?.role).toBe('enemy');
 });
 test('ennemi : glisser-déposer réellement au pointeur conserve le type',async()=>{
-  await openFixture();await page.locator('.library [data-tab="enemy"]').click();
+  await openLibraryScene();await page.locator('.library [data-tab="enemy"]').click();
   const before=await saveCurrent();const card=page.locator('.library .asset-card').first();
   await card.dragTo(page.getByTestId('scene'),{targetPosition:{x:150,y:150}});
   await expect(page.getByLabel('Type d’élément')).toHaveValue('enemy');

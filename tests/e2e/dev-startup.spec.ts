@@ -59,7 +59,7 @@ test('Electron launches against Vite dev server on a fallback port without CSP o
     await expect(page.locator('.studio-sections').getByRole('button', { name: 'Campagne', exact: true })).toBeVisible();
 
     const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
-    expect(csp).toContain(`connect-src 'self' ws://127.0.0.1:${activePort};`);
+    expect(csp).toContain(`connect-src 'self' ws://127.0.0.1:${activePort} lunaria-asset: blob:;`);
 
     const bootstrap = await page.evaluate(async () => {
       const api = (window as unknown as { lunaria?: { bootstrap: () => Promise<{ desktop: boolean }> } }).lunaria;
