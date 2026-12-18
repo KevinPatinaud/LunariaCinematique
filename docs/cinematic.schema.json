@@ -610,6 +610,13 @@
                 "autoHeight": {
                   "type": "boolean"
                 },
+                "layoutMode": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "manual"
+                  ]
+                },
                 "tail": {
                   "type": "object",
                   "properties": {

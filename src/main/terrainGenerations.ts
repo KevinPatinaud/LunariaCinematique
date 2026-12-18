@@ -1,3 +1,5 @@
+import { terrainRatio } from "../shared/terrainLayout.js";
+import { terrainGuide, busyTerrainLanes } from "./terrainGuide.js";
 import { promises as fs, constants } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -10,7 +12,6 @@ import type { AssetRef } from "../shared/model.js";
 import {
   normalizeCodexModel,
   normalizeCodexReasoningEffort,
-  isSixteenNine,
   type ImageSize,
 } from "../shared/backgroundCorrection.js";
 import {
@@ -30,14 +31,23 @@ import { isSafeAssetRef } from "../shared/schema.js";
 export interface TerrainGenerationTask {
   folder: string;
   inputPath: string;
+  guidePath?: string;
+  compositionPath?: string;
   request: TerrainGenerationRequest;
   signal: AbortSignal;
   state: TerrainState;
 }
 export type TerrainGenerator = (task: TerrainGenerationTask) => Promise<string>;
+export function terrainInputs(task: TerrainGenerationTask) {
+  if (task.state === "restored") return task.inputPath;
+  if (!task.compositionPath || !task.guidePath) throw new Error("Gabarit du terrain incomplet.");
+  return [task.compositionPath, task.inputPath, task.guidePath];
+}
+
 export const generateTerrainWithCodex: TerrainGenerator = (task) =>
   runCodexImage({
     ...task,
+    inputPath: terrainInputs(task),
     codexModel: task.request.codexModel,
     codexReasoningEffort: task.request.codexReasoningEffort,
     prompt: terrainGenerationPrompt(task.request, task.state),
@@ -50,16 +60,17 @@ export function createTerrainGenerator(getGeminiApiKey?: () => Promise<string | 
       model: task.request.codexModel,
       codexReasoningEffort: task.request.codexReasoningEffort,
       folder: task.folder,
-      inputPath: task.inputPath,
+      inputPath: terrainInputs(task),
       codexPrompt: prompt,
       geminiPrompt: prompt,
-      aspectRatio: "16:9",
+      aspectRatio: "21:9",
       signal: task.signal,
       getGeminiApiKey,
     });
   };
 }
 interface Dependencies {
+  compositionPath: string;
   queue?: ImageTaskQueue;
   jobsRoot: string;
   generatedRoot: string;
@@ -235,8 +246,8 @@ export class TerrainGenerations {
     await this.store.localFile(record.folder, "terrain-restored.png");
     const polluted = await readImage(record.candidatePath), restored = await readImage(record.restoredCandidatePath);
     const size = this.size(polluted), cleanSize = this.size(restored);
-    if (!isSixteenNine(size) || size.width !== cleanSize.width || size.height !== cleanSize.height)
-      throw Error("Les deux états doivent avoir les mêmes dimensions au format 16:9.");
+    if (!terrainRatio(size) || size.width !== cleanSize.width || size.height !== cleanSize.height)
+      throw Error("Les deux états doivent avoir les mêmes dimensions et un format paysage compatible.");
     if (hash(polluted) === record.sourceHash || hash(restored) === record.sourceHash || hash(polluted) === hash(restored))
       throw Error("Les terrains pollué et nettoyé doivent être deux images différentes.");
     this.deps.finalize(polluted); this.deps.finalize(restored);
@@ -310,6 +321,9 @@ export class TerrainGenerations {
   private async run(record: Record, request: TerrainGenerationRequest) {
     try {
       let targetSize: ImageSize | undefined;
+      const warnings: string[] = [];
+      const composition = await fs.readFile(this.deps.compositionPath);
+      const guide = await terrainGuide(request.aiProvider === "gemini");
       for (const state of ["polluted", "restored"] as const) {
         if (record.abort.signal.aborted) return;
         record.job.message = state === "polluted"
@@ -319,7 +333,16 @@ export class TerrainGenerations {
         const stageFolder = path.join(record.folder,state);
         await fs.mkdir(stageFolder,{recursive:true});
         const inputPath = state === "polluted" ? record.inputPath : record.candidatePath;
+        const guidePath = state === "polluted" ? path.join(stageFolder, "layout.png") : undefined;
+        const compositionPath = state === "polluted" ? path.join(stageFolder, "composition.png") : undefined;
+        if (guidePath && compositionPath) {
+          await fs.writeFile(guidePath, guide, {flag: "wx"});
+          await fs.writeFile(compositionPath, composition, {flag: "wx"});
+        }
+        if (record.abort.signal.aborted) return;
         const output = await this.deps.generate({
+          guidePath,
+          compositionPath,
           folder: stageFolder,
           inputPath,
           request,
@@ -345,11 +368,14 @@ export class TerrainGenerations {
           throw new Error(
             "Codex a renvoyé la référence au lieu d’un terrain généré.",
           );
-        const bytes = await readImage(real),
-          size = this.size(bytes);
-        if (!isSixteenNine(size))
+        const bytes = await readImage(real);
+        if (real === guidePath || real === compositionPath || bytes.equals(guide) || bytes.equals(composition))
+          throw new Error("Le modèle a renvoyé le gabarit au lieu du terrain.");
+        const size = this.size(bytes);
+        const ratio = terrainRatio(size);
+        if (!ratio || (targetSize && terrainRatio(targetSize) !== ratio))
           throw new Error(
-            "Le terrain généré ne respecte pas le format 16:9. Relance une proposition.",
+            "Format du terrain incompatible. Les deux états doivent garder le même cadrage panoramique ou 16:9.",
           );
         const png = this.deps.finalize(bytes,targetSize),
           finalSize = this.size(png);
@@ -363,6 +389,16 @@ export class TerrainGenerations {
           finalSize.height !== (targetSize ?? size).height
         )
           throw new Error("Le terrain final est invalide ou dépasse 40 Mo.");
+        const lanes = await busyTerrainLanes(png).catch(() => undefined);
+        if (!lanes) warnings.push("Le contrôle automatique du contraste est indisponible.");
+        else if (lanes.length) {
+          const label = state === "polluted" ? "pollué" : "nettoyé";
+          const area = lanes.length === 1
+            ? `la rangée ${lanes[0]} et ses extrémités`
+            : `les rangées ${lanes.join(", ")} et leurs extrémités`;
+          warnings.push(`Contrastes marqués sur le terrain ${label}. Vérifie ${area}.`);
+        }
+        if (record.abort.signal.aborted) return;
         await fs.writeFile(state === "polluted" ? record.candidatePath : record.restoredCandidatePath, png);
         targetSize=finalSize;
       }
@@ -370,6 +406,7 @@ export class TerrainGenerations {
       const {size} = await this.readPair(record);
       Object.assign(record.job, {
         status: "ready",
+        reviewNote: [...new Set(warnings)].join(" ") || undefined,
         message: "Les deux états sont prêts. Vérifie les terrains pollué et nettoyé avant de les utiliser.",
         candidateUrl: `lunaria-correction://terrain/${record.job.id}/candidate`,
         restoredCandidateUrl: `lunaria-correction://terrain/${record.job.id}/restored`,

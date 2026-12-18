@@ -108,15 +108,6 @@ export function DeliveryMenu({
         </button>
         <button
           type="button"
-          className="gd-build"
-          disabled={busy || errorCount > 0}
-          title="Préparer le premier niveau jouable du parcours et choisir où le publier"
-          onClick={() => onExecute({ kind: "publishWeb" })}
-        >
-          Publier le premier niveau sur le Web
-        </button>
-        <button
-          type="button"
           className="gd-build gd-build-pc"
           disabled={busy || errorCount > 0}
           title="Synchroniser la campagne puis générer build/windows/Lunaria.exe"
@@ -146,7 +137,7 @@ export function DeliveryMenu({
           type="button"
           className="gd-build gd-play-store"
           disabled={busy || errorCount > 0}
-          title="Synchroniser la campagne, choisir le numéro de version puis générer et signer le bundle .aab vérifié pour Google Play Console"
+          title="Synchroniser la campagne, choisir le numéro de version puis générer le .aab signé avec publication facultative en production sur Google Play"
           onClick={() => onExecute({ kind: "playStoreRelease" })}
         >
           Préparer pour Google Play (.aab)

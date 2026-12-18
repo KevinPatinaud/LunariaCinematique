@@ -22,6 +22,11 @@ test('complete snapshots preserve unsaved edits and restore with their own libra
     const film = newCinematic(); film.id='CIN_BACKUP';film.title='Film à conserver';film.shots[0].background.asset='library://pixel.png';
     film.shots[0].audio={asset:'library://sons/ambiance.ogg',volume:.5,loop:true};
     project.cinematics=[film];project.campaign={steps:[{id:'backup_level',kind:'level',levelId:project.levels[0].id}],cinematics:[]};
+    project.startupScreen = {
+      image: 'library://startup.png',
+      periods: [{start:'12-01',end:'12-31',image:'library://december.png'}],
+      weeks: [{week:12,image:'library://week12.png'}],
+    };
     for (const ref of campaignBackupAssets(project)) {
       const asset=path.join(library,...ref.slice(10).split('/'));await fs.mkdir(path.dirname(asset),{recursive:true});await fs.writeFile(asset,PIXEL_PNG);
     }
@@ -48,6 +53,9 @@ test('complete snapshots preserve unsaved edits and restore with their own libra
     expect(snapshot.cinematics[0].title).toBe('Film avec modifications en cours');expect(snapshot.levels).toHaveLength(2);
     expect(snapshot.campaign.steps).toHaveLength(1);expect(snapshot.balance).toEqual(project.balance);
     expect(snapshot.presentation).toEqual(project.presentation);
+    expect(snapshot.startupScreen).toEqual(project.startupScreen);
+    for (const name of ['startup.png', 'december.png', 'week12.png'])
+      expect(await fs.readFile(path.join(destination, folders[0], 'LunariaArtLibrary', name))).toEqual(PIXEL_PNG);
     expect(await fs.readFile(file)).toEqual(original);
     await expect(page.locator('.studio-project-state')).toContainText('working.game.json');
     await expect(page.locator('.studio-project-state')).toContainText('Modifications non enregistrées');
@@ -87,6 +95,15 @@ test('complete snapshots preserve unsaved edits and restore with their own libra
     await expect(page.getByLabel('Titre de la cinématique')).toHaveValue('Film avec modifications en cours');
     await page.locator('.top-actions').getByRole('button',{name:/Toutes les cinématiques/}).click();
     await expect(page.getByRole('dialog',{name:'Toutes les cinématiques'}).getByRole('button',{name:BUTTON})).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.locator('.studio-more-trigger').click();
+    await page.getByRole('button', {name:/Écran de démarrage.*Illustrations/}).click();
+    const preview = page.locator('.gd-startup-preview');
+    for (const [date, name] of [['2026-01-15', 'startup.png'], ['2026-03-19', 'week12.png'], ['2026-12-18', 'december.png']]) {
+      await page.locator('.gd-startup-preview-controls input').fill(date);
+      await expect(preview.locator('figcaption span').first()).toHaveAttribute('title', name);
+      await expect.poll(() => preview.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    }
   } finally {
     if(app){await app.evaluate(({BrowserWindow})=>{for(const window of BrowserWindow.getAllWindows())window.destroy();}).catch(()=>undefined);await app.close().catch(()=>undefined);}
     await fs.rm(temp,{recursive:true,force:true});

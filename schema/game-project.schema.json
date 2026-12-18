@@ -46,8 +46,8 @@
       "properties": {
         "plants": {
           "type": "array",
-          "minItems": 27,
-          "maxItems": 28,
+          "minItems": 25,
+          "maxItems": 26,
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -87,12 +87,10 @@
                   "nettle",
                   "acacia",
                   "baobab",
-                  "aloe",
                   "papyrus",
                   "hibiscus",
                   "lavender",
                   "bamboo",
-                  "lotus",
                   "ginger",
                   "chrysanthemum",
                   "mangrove",
@@ -1488,7 +1486,7 @@
           "allowedPlants": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 28,
+            "maxItems": 26,
             "items": {
               "type": "string",
               "maxLength": 100,
@@ -4785,6 +4783,13 @@
                       },
                       "autoHeight": {
                         "type": "boolean"
+                      },
+                      "layoutMode": {
+                        "type": "string",
+                        "enum": [
+                          "auto",
+                          "manual"
+                        ]
                       },
                       "tail": {
                         "type": "object",

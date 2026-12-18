@@ -28,12 +28,12 @@ const actor = obj({ ...box, animation:ACTOR_ANIMATION_SCHEMA as Rule,id, name: s
     easing: en('smooth', 'linear'), repeat: en('once', 'pingpong'), bend: num(-1, 1), mode: en('depart', 'arrive') }, ['bend', 'mode'])
 }, ['role', 'rotation', 'pivot', 'motion', 'movement', 'exit','animation']);
 const bubble = obj({ ...box, id, kind: en(...BUBBLE_KINDS), style: en('parchment', 'plain', 'simple', 'ornate'), frameAsset: nullableRef,
-  speakerId: nullableId, text: str(1500), fontSize: num(18, 72), autoHeight: bool,
+  speakerId: nullableId, text: str(1500), fontSize: num(18, 72), autoHeight: bool, layoutMode: en('auto', 'manual'),
   tail: obj({ mode: en('auto', 'manual', 'none'), x: num(-1, 2), y: num(-1, 2) }),
   textAnimation: obj({ reveal: en('instant', 'typewriter', 'words', 'fade'), effect: en('none', 'shout', 'wave', 'shake', 'bounce'),
     speed: num(0.5, 120), delay: num(0, 30), duration: num(0.1, 10), intensity: num(0, 1), loop: bool }),
   bubbleEntry: obj({ preset: en('none', 'pop', 'left', 'right', 'burst', 'shake', 'bounce'), duration: num(0.1, 3) }),
-  advance: obj({ mode: en('click', 'auto'), seconds: num(0.5, 120) }), lines: arr(str(1500), 1501) }, ['lines', 'textAnimation', 'bubbleEntry']);
+  advance: obj({ mode: en('click', 'auto'), seconds: num(0.5, 120) }), lines: arr(str(1500), 1501) }, ['lines', 'textAnimation', 'bubbleEntry', 'layoutMode']);
 const audio: Rule = { ...obj({ asset: ref, volume: num(0, 1), loop: bool }), type: ['object', 'null'] };
 const audioSettings = { asset: ref, volume: num(0, 1), loop: bool, fadeIn: num(0, 30), fadeOut: num(0, 30) };
 const sound = obj({ ...audioSettings, id, event: en('shot_start','bubble_open','actor_entry','actor_movement','actor_motion','actor_exit','actor_animation'), targetId: str(100), delay: num(0, 300), duration: num(0, 600) });

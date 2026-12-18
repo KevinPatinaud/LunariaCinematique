@@ -1,0 +1,3 @@
+# Décisions
+
+La [publication par transactions](https://developers.google.com/android-publisher/edits) accepte les bundles signés pour une application existante. Utiliser uniquement production en diffusion complète et refuser le remplacement d’un examen via ERROR_IF_IN_REVIEW. La [liste des versions](https://developers.google.com/android-publisher/api-ref/rest/v3/applications.tracks.releases/list) précise la disponibilité après soumission. Le [compte de service](https://developers.google.com/android-publisher/getting_started) est dédié à Lunaria, protégé localement et séparé de la clé de signature.

@@ -1,0 +1,2 @@
+- [x] Parcours, comportement observable et limites identifiés.
+- [x] Critères mesurables, scénarios de repli et préservation de l’existant définis.

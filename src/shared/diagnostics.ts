@@ -59,6 +59,7 @@ export function diagnose(doc: Cinematic, assets: readonly Asset[], libraryConnec
       checkRef(bubble.frameAsset,'bubble',bubble.id);
       if (bubble.textAnimation && textIntroDuration(bubble) > 30) add({...meta,severity:'warning',message:`L’apparition du texte de la réplique ${index+1} dépasse 30 secondes.`,detail:'Augmente la vitesse d’écriture, réduis le délai ou découpe le texte.'});
       if (!bubble.text.trim()) add({...meta,severity:'warning',message:`La réplique ${index+1} est vide.`});
+      if (layout.splitRecommended) add({...meta,severity:'warning',message:`La réplique ${index+1} est longue. Répartis-la sur plusieurs bulles.`,detail:'Le texte est conservé en entier.'});
       if (layout.overflow) add({...meta,severity:'warning',message:`Le texte de la réplique ${index+1} déborde.`,detail:'Le texte est conservé intégralement ; agrandis la bulle ou répartis la réplique.',fix:'fit-bubble'});
       if (box.x<0 || box.y<0 || box.x+box.width>1.000001 || box.y+box.height>1.000001) add({...meta,severity:'warning',message:`La bulle ${index+1} dépasse de l’image.`,fix:'place-bubble'});
       if (bubble.kind==='speech' && !bubble.speakerId) add({...meta,severity:'info',message:`La réplique ${index+1} n’est pas liée à un personnage.`,detail:'Autorisé pour une voix hors champ. Choisir un personnage rend la queue automatique.'});

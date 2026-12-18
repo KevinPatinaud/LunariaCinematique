@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   DEFAULT_PLAY_SIGNING_ALIAS,
+  PLAY_CONSOLE_URL,
+  playConsoleLink,
   discoverPlayStoreSigning,
   preparePlayStoreReleaseState,
   readAndroidPresetVersion,
@@ -27,6 +29,15 @@ import {
 import { ensureCampaign } from '../src/shared/game/campaign.js';
 import { seedProject } from './fixtures/seed40.js';
 import { fixturePresentation, PIXEL_PNG } from './presentation-fixture.js';
+
+test('Play Console shortcut selects a local Google account without relying on Chrome session order', () => {
+  assert.equal(playConsoleLink(undefined), PLAY_CONSOLE_URL);
+  assert.equal(playConsoleLink('https://example.invalid/'), PLAY_CONSOLE_URL);
+  const target = new URL(playConsoleLink('studio+play@example.org'));
+  assert.equal(target.origin, 'https://play.google.com');
+  assert.equal(target.searchParams.get('authuser'), 'studio+play@example.org');
+  assert.equal(target.pathname, '/console/developers/5405703234635826736/app/4972160617239245491/app-dashboard');
+});
 
 const SAMPLE_PRESETS = `[preset.0]
 name="Android"

@@ -18,7 +18,16 @@ import { godotForBuild } from './gameBuild.js';
 import { validGameRoot, validGodotExecutable } from './gamePreview.js';
 
 export const PLAY_CONSOLE_URL =
-  'https://play.google.com/console/u/1/developers/5405703234635826736/app/4972160617239245491/app-dashboard';
+  'https://play.google.com/console/developers/5405703234635826736/app/4972160617239245491/app-dashboard';
+
+// Browser session indexes change when Google accounts are added or removed.
+export function playConsoleLink(account: unknown): string {
+  const url = new URL(PLAY_CONSOLE_URL);
+  if (typeof account === 'string' && /^[^\s@]+@[^\s@]+$/.test(account)) {
+    url.searchParams.set('authuser', account);
+  }
+  return url.href;
+}
 export const DEFAULT_PLAY_SIGNING_ALIAS = 'lunaria-play-upload';
 
 const VERSION_NAME_PATTERN = /^[0-9A-Za-z._-]{1,40}$/;

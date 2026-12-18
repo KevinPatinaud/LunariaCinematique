@@ -1,3 +1,4 @@
+import { measureCinematic, sumDurations, type PlaybackDuration } from "./playback.js";
 import { campaignOf } from "./game/campaign.js";
 import { effectAmount } from "./game/combat.js";
 import { levelPosition, levelRewardSummary, orderedLevels } from "./game/levelManagement.js";
@@ -78,7 +79,8 @@ export interface BalanceAuditSummary {
   usedEnemyCount: number;
   activeEnemyCount: number;
   playableCinematicsCount: number;
-  playableCinematicsDurationSec: number;
+  playableCinematicsTiming: PlaybackDuration;
+  missingCinematicsCount: number;
   playableCinematicsWords: number;
 }
 
@@ -135,14 +137,21 @@ function computeCinematicsSummary(project: GameProject) {
     step.kind === "cinematic" ? [step.cinematicId] : [],
   );
   const embeddedById = new Map((project.cinematics ?? []).map((doc) => [doc.id, doc]));
-  let totalDurationSec = 0;
+  const timingById = new Map<string, PlaybackDuration>();
+  const durations: PlaybackDuration[] = [];
+  let missingCinematicsCount = 0;
   let totalWords = 0;
   for (const filmId of filmIds) {
     const film = campaign.cinematics.find((entry) => entry.id === filmId);
     const doc = film ? embeddedById.get(film.documentId) : undefined;
-    if (!doc) continue;
-    for (const shot of doc.shots ?? []) {
-      totalDurationSec += Number(shot.duration || 0);
+    if (!doc) {
+      missingCinematicsCount++;
+      continue;
+    }
+    const timing = timingById.get(doc.id) ?? measureCinematic(doc).total;
+    timingById.set(doc.id, timing);
+    durations.push(timing);
+    for (const shot of doc.shots) {
       for (const bubble of shot.bubbles ?? []) {
         totalWords += countWords(String(bubble.text ?? ""));
       }
@@ -151,7 +160,8 @@ function computeCinematicsSummary(project: GameProject) {
   return {
     playableSteps: playableSteps.length,
     playableCinematicsCount: new Set(filmIds).size,
-    playableCinematicsDurationSec: Math.round(totalDurationSec),
+    playableCinematicsTiming: sumDurations(durations),
+    missingCinematicsCount,
     playableCinematicsWords: totalWords,
   };
 }
@@ -305,7 +315,7 @@ export function buildBalanceAudit(project: GameProject): BalanceAudit {
   for (let i = 1; i < playableLevelRows.length; i++) {
     const prev = playableLevelRows[i - 1];
     const curr = playableLevelRows[i];
-    if (prev.totalEnemyHp > 0 && curr.totalEnemyHp >= prev.totalEnemyHp * 2.2) {
+    if (curr.objectiveType === prev.objectiveType && !isConquest(curr.objectiveType) && prev.totalEnemyHp > 0 && curr.totalEnemyHp >= prev.totalEnemyHp * 2.2) {
       const ratio = Math.round((curr.totalEnemyHp / prev.totalEnemyHp) * 10) / 10;
       alerts.push({
         id: `hp_spike:${curr.id}`,
@@ -361,7 +371,8 @@ export function buildBalanceAudit(project: GameProject): BalanceAudit {
       usedEnemyCount: playableEnemyIds.size,
       activeEnemyCount: activeEnemies(project.balance.enemies).length,
       playableCinematicsCount: cinematics.playableCinematicsCount,
-      playableCinematicsDurationSec: cinematics.playableCinematicsDurationSec,
+      playableCinematicsTiming: cinematics.playableCinematicsTiming,
+      missingCinematicsCount: cinematics.missingCinematicsCount,
       playableCinematicsWords: cinematics.playableCinematicsWords,
     },
     plants,

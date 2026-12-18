@@ -1,0 +1,1 @@
+Les champs terrainImage et restoredTerrainImage de chaque niveau actif désignent deux images. Aucun changement de schéma. Les associations suivent les étapes du parcours et les identifiants stables, jamais les indices du tableau des niveaux.

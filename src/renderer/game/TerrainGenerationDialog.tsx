@@ -1,3 +1,4 @@
+import { TerrainGrid, TerrainInspection } from "./TerrainInspection.js";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import type { Asset, AssetRef } from "../../shared/model.js";
 import type { GameProject } from "../../shared/game/types.js";
@@ -63,7 +64,7 @@ export function TerrainGenerationDialog({
   const [job, setJob] = useState<TerrainGenerationJob>(),
     [pending, setPending] = useState(false),
     [error, setError] = useState("");
-  const [grid, setGrid] = useState(false);
+  const [grid, setGrid] = useState(true);
   const live = useRef(true),
     locked = useRef(false),
     jobRef = useRef(job),
@@ -188,8 +189,8 @@ export function TerrainGenerationDialog({
       <div className="terrain-generation">
         <div className="terrain-content">
           <p className="terrain-intro">
-            Deux images 16:9 pour <strong>{level.title}</strong> : le terrain pollué
-            et le même terrain nettoyé, dans deux fichiers distincts. Tu peux réduire cette fenêtre et retrouver le travail dans «
+            Pour <strong>{level.title}</strong>, le Studio crée un panorama pollué puis le dépollue à cadrage constant.
+            Le modèle « Lumière douce » associe des bords détaillés à un sol nuancé et garde les cinq allées dégagées. Tu peux réduire cette fenêtre et retrouver le travail dans «
             Tâches et résultats ».
           </p>
           <fieldset
@@ -291,23 +292,14 @@ export function TerrainGenerationDialog({
               <figcaption>
                 <strong>{state === "polluted" ? "Terrain pollué" : "Terrain nettoyé"}</strong>
                 <span>
-                  {job?.width ? `${job.width} × ${job.height}` : "Format 16:9"}
+                  {job?.width ? `${job.width} × ${job.height}` : "Panorama"}
                 </span>
               </figcaption>
-              <div className="terrain-preview" aria-busy={generating}>
+              <div className="terrain-preview terrain-panorama" aria-busy={generating}>
                 {(state === "polluted" ? job?.candidateUrl : job?.restoredCandidateUrl) ? (
                   <>
                     <img src={state === "polluted" ? job?.candidateUrl : job?.restoredCandidateUrl} alt={state === "polluted" ? "Terrain pollué proposé" : "Terrain nettoyé proposé"} />
-                    {grid && (
-                      <div
-                        className="terrain-grid"
-                        aria-label="Aperçu de la grille de 5 allées et 8 colonnes"
-                      >
-                        {Array.from({ length: 40 }, (_, i) => (
-                          <span key={i} />
-                        ))}
-                      </div>
-                    )}
+                    {grid && <TerrainGrid label="Aperçu de la grille de 5 allées et 8 colonnes"/>}
                   </>
                 ) : (
                   <div className="terrain-preview-status" role="status">
@@ -340,9 +332,13 @@ export function TerrainGenerationDialog({
                 checked={grid}
                 onChange={(event) => setGrid(event.target.checked)}
               />{" "}
-              Afficher une grille indicative de 5 × 8 pour vérifier la
-              lisibilité
+              Afficher les 40 cases et la marge de sécurité en pointillés
             </label>
+          )}
+          {ready && job?.reviewNote && <p role="status" className="terrain-error">{job.reviewNote}</p>}
+          {ready && job?.candidateUrl && job.restoredCandidateUrl && (
+            <TerrainInspection key={job.id} project={project} level={level} assets={currentAssets}
+              polluted={job.candidateUrl} restored={job.restoredCandidateUrl} grid={grid}/>
           )}
           <fieldset
             className="terrain-settings"

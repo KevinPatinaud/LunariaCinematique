@@ -54,6 +54,29 @@
   color: #c3d0b4;
 }
 
+.gd-audit-film-count {
+  margin: 4px 0 8px;
+}
+
+.gd-audit-kpi .timing-pair {
+  gap: 6px 16px;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.gd-audit-kpi .timing-pair > span > span {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  color: #b6c8ae;
+}
+
+.gd-audit-incomplete {
+  display: block;
+  color: #ffe2ac;
+  margin-top: 5px;
+}
+
 .gd-audit-alerts {
   margin: 0 0 22px;
   padding: 14px 16px;

@@ -56,6 +56,8 @@ export interface Bubble extends Box {
   bubbleEntry?: BubbleEntry;
   id: string; kind: (typeof BUBBLE_KINDS)[number]; style: BubbleStyle; frameAsset: AssetRef | null;
   speakerId: string | null; text: string; fontSize: number; autoHeight: boolean;
+  /** Absent on legacy frames that only adjust their height. */
+  layoutMode?: 'auto' | 'manual';
   tail: { mode: 'auto' | 'manual' | 'none'; x: number; y: number };
   advance: { mode: 'click' | 'auto'; seconds: number };
   /** Computed at save-time. The Godot player reuses these line breaks. */

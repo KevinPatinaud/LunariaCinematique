@@ -115,9 +115,9 @@ async function fixture(t: test.TestContext, beforeDeliver?: () => void) {
     async executePublish(value, options) { calls.push({ kind: 'executePublish', project: value, argument: options }); return samplePublished; },
     async choosePublishGameRoot() { calls.push({ kind: 'choosePublishGameRoot' }); return 'C:\\dev\\Lunaria-alt\\game'; },
     onPublishProgress(callback) { publishEvents.add(callback); return () => { publishEvents.delete(callback); }; },
-    async publishWeb(value) { calls.push({ kind: 'publishWeb', project: value }); return { title: 'La serre', target: 'local', path: 'site', logPath: 'publication.log' }; },
     async playLevel(value, id) { calls.push({ kind: 'playLevel', project: value, argument: id }); return { path: 'test.json', levelId: id, title: 'Level', gameRoot: 'game', executable: 'godot', simulated: true }; },
     async build(value, target) { calls.push({ kind: 'build', project: value, argument: target }); return { ...buildResult, target }; },
+    async importPlayAccount() { return 'studio@simulation.iam.gserviceaccount.com'; },
     async preparePlayStoreRelease(value) { calls.push({ kind: 'preparePlayStoreRelease', project: value }); return samplePlayStorePrep; },
     async buildPlayStoreRelease(value, request) { calls.push({ kind: 'buildPlayStoreRelease', project: value, argument: request }); return samplePlayStoreResult; },
     onPlayStoreReleaseProgress(callback) { playStoreEvents.add(callback); return () => { playStoreEvents.delete(callback); }; },
@@ -136,7 +136,7 @@ async function fixture(t: test.TestContext, beforeDeliver?: () => void) {
   };
 }
 
-const actions: DeliveryAction[] = [{ kind: 'publish' }, { kind: 'publishWeb' }, { kind: 'playLevel', levelId: '' }, { kind: 'build', target: 'windows' }, { kind: 'build', target: 'android' }, { kind: 'playStoreRelease' }, { kind: 'deployAndroid' }];
+const actions: DeliveryAction[] = [{ kind: 'publish' }, { kind: 'playLevel', levelId: '' }, { kind: 'build', target: 'windows' }, { kind: 'build', target: 'android' }, { kind: 'playStoreRelease' }, { kind: 'deployAndroid' }];
 for (const action of actions) test(`${action.kind}${action.kind === 'build' ? ':' + action.target : ''} delivers exactly the saved project under the session lock`, async t => {
   const f = await fixture(t), value = f.session.project;
   const request = action.kind === 'playLevel' ? { ...action, levelId: value.levels[0].id } : action;
@@ -228,6 +228,7 @@ test('playStoreRelease prepares version defaults, streams stages, keeps verified
   await running;
   assert.equal(f.playStoreEvents.size, 0);
   assert.equal(f.delivery.getPlayStoreSnapshot()?.status, 'success');
+  assert.equal((f.calls.find(c => c.kind === 'buildPlayStoreRelease')?.argument as { publishToProduction: boolean }).publishToProduction, false);
   await f.delivery.revealPlayStoreArtifact();
   await f.delivery.openPlayConsole();
   assert.equal(f.calls.some(c => c.kind === 'revealPlayStoreArtifact'), true);

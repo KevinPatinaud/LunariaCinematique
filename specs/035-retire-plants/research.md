@@ -1,0 +1,2 @@
+# Étude
+Le minimum de 27 plantes empêche la compilation. Le contrat passe à 25 ou 26 selon la présence de Scindapsus. Le retrait des deux identifiants empêche leur réintroduction. Un simple masquage de l’herbier les laisserait jouables. Les effets génériques de soin et de purification restent indépendants des deux espèces.

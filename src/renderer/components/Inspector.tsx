@@ -1,4 +1,6 @@
 import React from 'react';
+import type { PlaybackDuration } from '../../shared/playback.js';
+import { durationLabel, timingReason, timingHint, PlaybackTiming } from './PlaybackTiming.js';
 import type {GameProject} from '../../shared/game/types.js';
 import type {CatalogLink} from '../../shared/presentation/types.js';
 import {ActorBindingFields} from '../presentation/PresentationFields.js';
@@ -28,6 +30,7 @@ function Field({ label, children, hint }: { label: string; children: React.React
   return <label className="field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
 }
 interface Props {
+  timing: PlaybackDuration;
   generatePose?: () => void;
   openAnimationWorkshop?: (speciesId?: string, animationId?: string) => void;
   generateAnimation?: (speciesId?: string, historyOnly?: boolean) => void;
@@ -131,7 +134,7 @@ export function Inspector(p: Props) {
     if (style === 'simple' || style === 'ornate') {
       const name = style === 'simple' ? 'dialogue_panel_simple_v01.png' : 'tooltip_ornate_v01.png';
       const asset = p.assets.find(a => a.path.endsWith(name));
-      if (asset) changeBubble({ style, frameAsset: asset.ref, autoHeight: true });
+      if (asset) changeBubble({ style, frameAsset: asset.ref });
     } else changeBubble({ style, frameAsset: null });
   }
   const textureExists = (s: string) => p.assets.some(a => a.path.endsWith(s));
@@ -144,11 +147,15 @@ export function Inspector(p: Props) {
       {/* Local drafts and expanded controls belong to one element, even when values match. */}
       <React.Fragment key={formKey}>
       <div className="inspector-title"><span className="overline">{actor ? 'DANS CE PLAN' : bubble ? `${isThought ? 'BULLE' : 'RÉPLIQUE'} ${p.shot.bubbles.indexOf(bubble) + 1}` : `PLAN ${String(p.doc.shots.indexOf(p.shot) + 1).padStart(2, '0')}`}</span><h2>{actor ? actor.name : bubble ? bubble.kind === 'speech' ? 'Une voix dans la scène' : bubbleKindLabels[bubble.kind] : p.shot.name}</h2></div>
+      {bubble && <div className="bubble-plan-timing">Durée du plan<PlaybackTiming value={p.timing} /></div>}
       {(p.multiCount??0)>1 && <div className="multi-selection-note"><h3>{p.multiCount} éléments sélectionnés</h3><p>Déplace le groupe directement dans la scène. Les commandes d’alignement sont au-dessus ; Dupliquer et Supprimer agissent sur toute la sélection.</p><small>Les calques verrouillés ne sont pas modifiés.</small></div>}
       {!actor && !bubble && (p.multiCount??0)<=1 && <>
         <Field label="Nom du plan"><input maxLength={180} value={p.shot.name} onChange={e => p.updateShot({ name: e.target.value }, 'shot-name')}/></Field>
-        <div className="field-row"><Field label="Durée minimale"><div className="unit-input"><NumberInput label="Durée du plan" min={1} max={300} value={p.shot.duration} onCommit={n => p.updateShot({ duration: n, dialogueStart: Math.min(p.shot.dialogueStart, n), transition: { ...p.shot.transition, duration: Math.min(p.shot.transition.duration, n) } }, 'duration')}/><span>s</span></div></Field><Field label="Format"><div className="readonly-value">16 : 9</div></Field></div>
-        <p className="field-hint">Les plans s’enchaînent automatiquement après leur durée minimale et la fermeture de toutes les bulles.</p>
+        <div className="field-row"><Field label="Durée minimale"><div className="unit-input"><NumberInput label="Durée du plan" min={1} max={300} value={p.shot.duration} onCommit={n => p.updateShot({ duration: n, dialogueStart: Math.min(p.shot.dialogueStart, n), transition: { ...p.shot.transition, duration: Math.min(p.shot.transition.duration, n) } }, 'duration')}/><span>s</span></div></Field><Field label="Automatique"><div className="readonly-value timing-auto-value" title={timingHint(p.timing)}>{durationLabel(p.timing.automatic)}</div></Field></div>
+        <p className="field-hint plan-timing-hint">
+          {timingReason(p.timing) && <strong>{timingReason(p.timing)}</strong>}
+          Hors chargements. En manuel, la durée dépend du joueur. Format 16 : 9.
+        </p>
         <Field label="Début des dialogues (s)"><NumberInput label="Début des dialogues" min={0} max={p.shot.duration} value={p.shot.dialogueStart} onCommit={dialogueStart => p.updateShot({ dialogueStart }, 'dialogue-start')}/></Field>
         <div className="section-label"><Icon name="camera" size={15}/> CAMÉRA</div>
         <Field label="Mouvement"><select value={p.shot.camera.preset} onChange={e => p.updateShot({ camera: { ...p.shot.camera, preset: e.target.value as Shot['camera']['preset'] } })}>{Object.entries(cameraLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
@@ -318,7 +325,17 @@ export function Inspector(p: Props) {
             className={bubble.kind === kind ? 'active' : ''} onClick={() => changeBubbleKind(kind)}>{bubbleKindLabels[kind]}</button>)}
         </div>
         {bubble.kind !== 'narration' && <Field label={isThought ? 'Qui pense ?' : 'Qui parle ?'}><select aria-label="Personnage de la bulle" value={bubble.speakerId ?? ''} onChange={e => changeBubble({ speakerId: e.target.value || null, tail: { ...bubble.tail, mode: e.target.value ? 'auto' : 'manual' } })}><option value="">Bulle libre</option>{p.shot.actors.map(a => <option key={a.id} value={a.id}>{a.name}{a.role === 'enemy' ? ' (ennemi)' : ''}</option>)}</select></Field>}
-        <button className="button subtle full" onClick={() => changeBubble(centeredObject({ ...bubble, height: bubbleLayout(bubble).height / 900 }))}>Recentrer la bulle</button><button className="button subtle full" onClick={p.autoPlace}><Icon name="wand" size={15}/> Placer automatiquement</button><Field label="Texte"><textarea aria-label="Texte de la bulle" value={bubble.text} maxLength={1500} rows={5} onChange={e => {
+        <div className="section-label">MISE EN PAGE</div>
+        <div className="segmented" role="group" aria-label="Mise en page de la bulle">
+          <button type="button" className={bubble.layoutMode === 'auto' ? 'active' : ''} aria-pressed={bubble.layoutMode === 'auto'}
+            onClick={p.autoPlace}>Automatique</button>
+          <button type="button" className={bubble.layoutMode !== 'auto' ? 'active' : ''} aria-pressed={bubble.layoutMode !== 'auto'}
+            onClick={() => changeBubble({layoutMode:'manual', autoHeight:false, height:bubbleLayout(bubble).height / 900})}>Manuel</button>
+        </div>
+        {bubble.layoutMode === 'auto'
+          ? <p className="field-hint">{bubble.kind === 'narration' ? 'Le cadre reste centré en bas et grandit vers le haut si nécessaire.' : 'La bulle suit le texte. Redimensionne-la pour passer en manuel.'}</p>
+          : <button className="button subtle full" onClick={() => changeBubble(centeredObject({ ...bubble, height: bubbleLayout(bubble).height / 900 }))}>Recentrer la bulle</button>}
+        <Field label="Texte"><textarea aria-label="Texte de la bulle" value={bubble.text} maxLength={1500} rows={5} onChange={e => {
           const nextText = e.target.value;
           const autoTrack = !manualDurationIds.current.has(bubble.id)
             && Math.abs(bubble.advance.seconds - recommendedBubbleSeconds(bubble.text)) < 1e-6;
@@ -329,7 +346,7 @@ export function Inspector(p: Props) {
           }
         }}/><small className="counter">{bubble.text.length} caractères</small></Field>
         <Field label="Apparence"><select aria-label="Style de la bulle" value={bubble.style} onChange={e => setStyle(e.target.value as Bubble['style'])}><option value="parchment">{isThought ? 'Lunaria · papier illustré' : 'Lunaria · parchemin'}</option><option value="plain">BD · fond clair</option><option value="simple" disabled={!textureExists('dialogue_panel_simple_v01.png')}>Ton cadre · organique</option><option value="ornate" disabled={!textureExists('tooltip_ornate_v01.png')}>Ton cadre · orné</option></select></Field>
-        <label className="check-field"><input type="checkbox" checked={bubble.autoHeight} onChange={e => changeBubble({ autoHeight: e.target.checked, height: bubbleLayout(bubble).height / 900 })}/> Adapter la hauteur au texte</label>
+        {bubbleLayout(bubble).splitRecommended && <p className="inline-warning"><Icon name="warning" size={15}/> Réplique longue. Répartis-la sur plusieurs bulles pour faciliter la lecture.</p>}
         {bubbleLayout(bubble).overflow && <p className="inline-warning"><Icon name="warning" size={15}/> Le texte dépasse : agrandis la bulle.</p>}
         {bubble.kind !== 'narration' && <Field label={isThought ? 'Pastilles de la pensée' : 'Queue de la bulle'}><select value={bubble.tail.mode} onChange={e => changeBubble({ tail: { ...bubble.tail, mode: e.target.value as Bubble['tail']['mode'] } })}><option value="auto" disabled={!bubble.speakerId}>{isThought ? 'Reliées au personnage' : 'Reliée à celui qui parle'}</option><option value="manual">Point libre, à déplacer</option><option value="none">{isThought ? 'Sans pastilles' : 'Sans queue'}</option></select><small>{isThought ? 'Déplace le point de la traînée pour orienter les pastilles.' : 'Déplace le point à l’extrémité de la queue pour l’orienter librement.'}</small></Field>}
         <div className="section-label"><Icon name="wand" size={15}/> ANIMATION DE LA BULLE</div>

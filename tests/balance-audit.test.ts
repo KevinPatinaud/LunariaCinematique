@@ -158,6 +158,18 @@ test("buildBalanceAudit counts the duration and dialogue of every playable occur
 
   const summary = buildBalanceAudit(project).summary;
   assert.equal(summary.playableCinematicsCount, 1);
-  assert.equal(summary.playableCinematicsDurationSec, 43);
+  assert.equal(summary.playableCinematicsTiming.minimum, 43);
+  assert.equal(summary.playableCinematicsTiming.automatic, 43);
+  assert.equal(summary.missingCinematicsCount, 0);
+  film.shots[0].duration = 1.18;
+  film.shots[0].dialogueStart = 0;
+  film.shots[0].bubbles[0].advance.seconds = 3.5;
+  film.shots[0].exitTransition = { type: "fade", duration: 0.4 };
+  const changed = buildBalanceAudit(project).summary.playableCinematicsTiming;
+  assert.equal(changed.minimum, 2.36);
+  assert.equal(changed.automatic, 7.8);
+  assert.equal(changed.visualExit, 0.8);
+  project.cinematics = [];
+  assert.equal(buildBalanceAudit(project).summary.missingCinematicsCount, 2);
   assert.equal(summary.playableCinematicsWords, 4);
 });

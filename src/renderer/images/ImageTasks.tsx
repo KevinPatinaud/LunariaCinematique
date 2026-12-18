@@ -1,3 +1,4 @@
+import { TerrainGrid, TerrainInspection } from "../game/TerrainInspection.js";
 import React, { useEffect, useRef, useState } from "react";
 import {
   imageTaskActive,
@@ -419,18 +420,12 @@ export function ImageTasks({
                             ) : (
                               <>
                                 <img
+                                  style={selected.kind === "terrain" ? {objectFit: "cover"} : undefined}
                                   src={selected.job.candidateUrl}
                                   alt={selected.kind === "terrain" ? "Terrain pollué de la tâche" : "Proposition de la tâche"}
                                 />
                                 {grid && selected.kind === "terrain" && (
-                                  <div
-                                    className="image-task-grid"
-                                    aria-label="Grille indicative de 5 allées et 8 colonnes"
-                                  >
-                                    {Array.from({ length: 40 }, (_, i) => (
-                                      <span key={i} />
-                                    ))}
-                                  </div>
+                                  <TerrainGrid label="Grille du jeu de 5 allées et 8 colonnes"/>
                                 )}
                               </>
                             )
@@ -449,8 +444,8 @@ export function ImageTasks({
                         <figcaption>Terrain nettoyé</figcaption>
                         <div className="image-task-candidate" style={{aspectRatio:"16 / 9"}}>
                           {selected.job.restoredCandidateUrl ? <>
-                            <img src={selected.job.restoredCandidateUrl} alt="Terrain nettoyé de la tâche" />
-                            {grid && <div className="image-task-grid" aria-label="Grille du terrain nettoyé">{Array.from({length:40},(_,i)=><span key={i}/>)}</div>}
+                            <img style={{objectFit: "cover"}} src={selected.job.restoredCandidateUrl} alt="Terrain nettoyé de la tâche" />
+                            {grid && <TerrainGrid label="Grille du terrain nettoyé"/>}
                           </> : <p>Les deux états seront disponibles à la fin de la génération.</p>}
                         </div>
                       </figure>}
@@ -474,9 +469,16 @@ export function ImageTasks({
                             checked={grid}
                             onChange={(e) => setGrid(e.target.checked)}
                           />{" "}
-                          Afficher la grille indicative de 5 × 8
+                          Afficher les 40 cases et la marge de sécurité en pointillés
                         </label>
                       )}
+                    {selected.kind === "terrain" && selected.job.reviewNote && <p role="status">{selected.job.reviewNote}</p>}
+                    {selected.kind === "terrain" && selected.job.candidateUrl && selected.job.restoredCandidateUrl && (
+                      <TerrainInspection key={selected.job.id} project={project}
+                        level={project.levels.find(level => level.id === destination?.id)}
+                        assets={library?.assets ?? []} grid={grid}
+                        polluted={selected.job.candidateUrl} restored={selected.job.restoredCandidateUrl}/>
+                    )}
                     <details className="image-task-technical">
                       <summary>
                         Détails de la tâche · {providerLabel(selected.job.aiProvider)} ·{" "}

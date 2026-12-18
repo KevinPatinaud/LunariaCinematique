@@ -5,6 +5,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { campaignBackupAssets, campaignBackupLibrary, createCampaignBackup } from '../src/main/campaignBackup.js';
 import { GameDocuments } from '../src/main/gameDocuments.js';
+import { scanLibrary } from '../src/main/library.js';
+import { projectAssetIssues } from '../src/shared/game/assetValidation.js';
 import { parseGameProject } from '../src/shared/game/validation.js';
 import { newCinematic } from '../src/shared/model.js';
 import { seedProject } from './fixtures/seed40.js';
@@ -56,6 +58,59 @@ test('same-second backups remain distinct and reopen after moving without their 
   assert.equal(JSON.parse(await fs.readFile(first.path,'utf8')).title,originalTitle);
   const moved = path.join(root,'moved');await fs.rename(first.folder,moved);await fs.rm(library,{recursive:true});
   assert.equal(await campaignBackupLibrary(path.join(moved,'lunaria.game.json')),path.join(moved,'LunariaArtLibrary'));
+}));
+
+test('a relocated backup restores the complete calendar, archives and pinned assets without its source', () => fixture(async (root, library, destination, project) => {
+  const film = project.cinematics![0];
+  project.contentArchives = { cinematics: [film.id], levels: [] };
+  project.cinematicSelections = [{ id: film.id, pinned: ['library://favorite.png'] }];
+  project.startupScreen = {
+    image: 'library://default.png',
+    weeks: [{ week: 39, image: 'library://weekly.png' }],
+    periods: [
+      { start: '01-01', end: '01-31', image: 'library://winter.png' },
+      { start: '2026-12-01', end: '2026-12-31', image: 'library://winter.png' },
+    ],
+  };
+  // The expected media must not be derived from the production copy list.
+  const extras = ['default.png', 'weekly.png', 'winter.png', 'favorite.png'];
+  for (const name of extras) await fs.writeFile(path.join(library, name), PIXEL_PNG);
+  const expected = [...extras, 'pixel.png', 'décors/jardin.png', 'sons/ambiance.ogg'].sort();
+  const snapshot = await createCampaignBackup(project, library, destination);
+  assert.equal(snapshot.assets, expected.length);
+  const moved = path.join(root, 'relocated');
+  await fs.rename(snapshot.folder, moved);
+  await fs.rm(library, {recursive:true});
+  const file = path.join(moved, 'lunaria.game.json');
+  const linked = await campaignBackupLibrary(file);
+  assert.ok(linked);
+  const restored = parseGameProject(JSON.parse(await fs.readFile(file, 'utf8')));
+  const index = await scanLibrary(linked);
+  assert.deepEqual(restored, parseGameProject(project));
+  assert.deepEqual(index.assets.map(asset => asset.path).sort(), expected);
+  assert.deepEqual(projectAssetIssues(restored, index.assets), []);
+  const manifestPath = path.join(moved, 'sauvegarde.lunaria.json');
+  const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+  manifest.files = manifest.files.filter((item: {path:string}) => !item.path.endsWith('/winter.png'));
+  await fs.writeFile(manifestPath, JSON.stringify(manifest));
+  await assert.rejects(campaignBackupLibrary(file), /absente du manifeste.*winter.png/);
+}));
+
+test('all missing files are reported together with their uses before copying', () => fixture(async (_root, library, destination, project) => {
+  project.startupScreen = { periods: [{ start: '01-01', end: '01-31', image: 'library://missing.png' }] };
+  await fs.unlink(path.join(library, 'sons', 'ambiance.ogg'));
+  await assert.rejects(createCampaignBackup(project, library, destination), (error: Error) => {
+    assert.match(error.message, /missing.png.*période 1/);
+    assert.match(error.message, /ambiance.ogg.*Un film hors parcours.*plan 1/);
+    return true;
+  });
+  assert.deepEqual(await fs.readdir(destination), []);
+}));
+
+test('an unindexable file cannot produce a successful portable backup', () => fixture(async (_root, library, destination, project) => {
+  await fs.writeFile(path.join(library, 'pixel.png'), '');
+  await assert.rejects(createCampaignBackup(project, library, destination), /illisible.*pixel.png/);
+  assert.deepEqual(await fs.readdir(destination), []);
 }));
 
 test('missing resources and nonembedded films refuse an incomplete snapshot', () => fixture(async (_root, library, destination, project) => {

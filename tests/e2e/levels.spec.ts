@@ -344,6 +344,8 @@ test('Play Store release dialog syncs campaign, updates export_presets and build
  await expect(dialog).toContainText('Dernier bundle local : code 17 (7.2.0)');
  await expect(dialog.getByLabel('Code de version (versionCode)')).toHaveValue('18');
  await expect(dialog.getByLabel('Nom de version affiché (versionName)')).toHaveValue('7.2.1');
+ const publish=dialog.getByRole('checkbox',{name:'Publier sur Google Play'});
+ await expect(publish).not.toBeChecked();
  const notesField=dialog.getByLabel('Notes de version (français · pour Play Console)');
  await expect(notesField).toHaveValue(/La serre de Lunaria continue de fleurir/);
  await expect(dialog.getByRole('button',{name:/Botanique/})).toHaveAttribute('aria-pressed','true');
@@ -353,6 +355,8 @@ test('Play Store release dialog syncs campaign, updates export_presets and build
  await dialog.getByRole('button',{name:'Synchroniser et construire le .aab signé',exact:true}).click();
 
  await expect(dialog).toContainText('Bundle Google Play signé et vérifié');
+ await expect(dialog).toContainText('Fichier prêt pour Google Play Console');
+ await expect(dialog).not.toContainText('Simulation de publication');
  await expect(dialog.getByLabel('Aperçu des notes de version')).toContainText('Journal de la serre');
  await expect(dialog).toContainText('Signature ✓');
  await expect(dialog).toContainText('API cible 36 ✓');
@@ -367,4 +371,28 @@ test('Play Store release dialog syncs campaign, updates export_presets and build
  const presets=await fs.readFile(path.join(game,'export_presets.cfg'),'utf8');
  expect(presets).toContain('version/code=18');
  expect(presets).toContain('version/name="7.2.1"');
+
+ const reopen=async()=>{
+   await page.locator('.gd-delivery > summary').click();
+   await page.getByRole('button',{name:'Préparer pour Google Play (.aab)',exact:true}).click();
+   await expect(publish).not.toBeChecked();
+ };
+ await reopen();
+ await publish.check();
+ const submit=dialog.getByRole('button',{name:'Construire et publier en production'});
+ await expect(submit).toBeDisabled();
+ await dialog.getByRole('button',{name:'Importer la clé JSON'}).click();
+ await expect(dialog).toContainText('studio@simulation.iam.gserviceaccount.com');
+ await expect(submit).toBeEnabled();
+ await notesField.fill('Nouveaux niveaux dans la serre.');
+ await submit.scrollIntoViewIfNeeded();
+ await dialog.screenshot({path:test.info().outputPath('play-production.png')});
+ await submit.click();
+ await expect(dialog).toContainText('Simulation de publication en production. Aucun envoi à Google.');
+ await expect(dialog.getByLabel('Aperçu des notes de version')).toHaveText('Nouveaux niveaux dans la serre.');
+ await expect(dialog).not.toContainText('Fichier prêt pour Google Play Console');
+ expect((await fs.stat(path.join(outDir,'Lunaria-Founder-Edition-19.aab'))).size).toBeGreaterThan(0);
+ await dialog.locator('footer').getByRole('button',{name:'Fermer',exact:true}).click();
+ await reopen();
+ await expect(dialog.getByRole('button',{name:'Synchroniser et construire le .aab signé'})).toBeEnabled();
 });

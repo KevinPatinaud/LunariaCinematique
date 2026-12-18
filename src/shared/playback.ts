@@ -1,6 +1,6 @@
 import type { Cinematic, PlaybackMode } from './model.js';
 import {autoDialogueDuration, textNeedsCompletion} from './textAnimation.js';
-import { shotCrossfadeDuration, shotExitDuration } from './cinematicAudio.js';
+import { shotCrossfadeDuration, shotExitDuration, visualExitDuration } from './cinematicAudio.js';
 /** Resolve a selected plan against the current order. Omitted/stale IDs fall back to the first plan. */
 export function playbackStartIndex(doc: Pick<Cinematic, 'shots'>, shotId?: string): number {
   return shotId === undefined ? 0 : Math.max(0, doc.shots.findIndex(shot => shot.id === shotId));
@@ -21,15 +21,22 @@ function rememberBubble(doc: Cinematic, state: Playback): Playback {
     return { ...state, bubbleOpenedAt: { ...state.bubbleOpenedAt, [bubble.id]: state.elapsed - state.dialogueElapsed } };
   return state;
 }
-function settle(doc: Cinematic, state: Playback): Playback {
+type ShotEnd = (state: Playback) => void;
+
+function settle(doc: Cinematic, state: Playback, onShotEnd?: ShotEnd): Playback {
   const shot = doc.shots[state.shotIndex];
   if (!shot) return { ...state, finished: true };
-  if (state.exitElapsed !== undefined) return state.exitElapsed + EPS >= (state.exitDuration ?? shotExitDuration(doc, state.shotIndex)) ? finishShot(doc, state) : state;
-  if (state.elapsed + EPS < shot.duration || state.dialogueIndex < shot.bubbles.length) return state;
-  const exitDuration = shotExitDuration(doc, state.shotIndex, state);
-  if (exitDuration > 0) return { ...state, exitElapsed: 0, exitDuration };
+  if (state.exitElapsed !== undefined) {
+    if (state.exitElapsed + EPS < (state.exitDuration ?? shotExitDuration(doc, state.shotIndex))) return state;
+  } else {
+    if (state.elapsed + EPS < shot.duration || state.dialogueIndex < shot.bubbles.length) return state;
+    const exitDuration = shotExitDuration(doc, state.shotIndex, state);
+    if (exitDuration > 0) return { ...state, exitElapsed: 0, exitDuration };
+  }
+  onShotEnd?.(state);
   return finishShot(doc, state);
 }
+
 export function setPlaybackMode(doc: Cinematic, state: Playback, mode: PlaybackMode): Playback {
   if (playbackModeOf(state) === mode) return state;
   let next: Playback = { ...state, mode };
@@ -47,6 +54,10 @@ export function setPlaybackMode(doc: Cinematic, state: Playback, mode: PlaybackM
 /** Consume real elapsed time, including boundaries. Never discard slow frames or auto-dialogue overflow. */
 export function tickPlayback(doc: Cinematic, state: Playback, delta: number): Playback {
   if (state.paused || state.finished || !Number.isFinite(delta) || delta <= 0) return state;
+  return runPlayback(doc, state, delta);
+}
+
+function runPlayback(doc: Cinematic, state: Playback, delta: number, onShotEnd?: ShotEnd): Playback {
   const auto = playbackModeOf(state) === 'auto';
   let next: Playback = { ...rememberBubble(doc, state), mode: playbackModeOf(state) }, remaining = delta;
   // Bound events, not elapsed seconds. The document has at most 50,000 dialogues.
@@ -57,7 +68,7 @@ export function tickPlayback(doc: Cinematic, state: Playback, delta: number): Pl
       const step = Math.min(remaining, Math.max(0, (next.exitDuration ?? shotExitDuration(doc, next.shotIndex)) - next.exitElapsed));
       next.elapsed += step; next.exitElapsed += step; remaining -= step;
       next.clock = (next.clock ?? 0) + step;
-      const settled = settle(doc, next);
+      const settled = settle(doc, next, onShotEnd);
       if (settled === next && step < EPS) break;
       next = settled;
       continue;
@@ -77,13 +88,52 @@ export function tickPlayback(doc: Cinematic, state: Playback, delta: number): Pl
     if (bubble && auto && next.elapsed + EPS >= shot.dialogueStart && next.dialogueElapsed + EPS >= autoDialogueDuration(bubble, next.textCompletedAt)) {
       next.dialogueIndex++; next.dialogueElapsed = 0; delete next.textCompletedAt; event = true;
     }
-    const settled = settle(doc, next);
+    const settled = settle(doc, next, onShotEnd);
     if (settled !== next) event = true;
     next = rememberBubble(doc, settled);
     if (step < EPS && !event) break;
   }
   return next;
 }
+/** Seconds. Only the part of an audio fade beyond the visual fade extends the shot. */
+export interface PlaybackDuration {
+  minimum: number;
+  automatic: number;
+  dialogueOverrun: number;
+  visualExit: number;
+  audioExtension: number;
+}
+
+export function sumDurations(values: PlaybackDuration[]): PlaybackDuration {
+  const total = { minimum: 0, automatic: 0, dialogueOverrun: 0, visualExit: 0, audioExtension: 0 };
+  for (const value of values) {
+    total.minimum += value.minimum;
+    total.automatic += value.automatic;
+    total.dialogueOverrun += value.dialogueOverrun;
+    total.visualExit += value.visualExit;
+    total.audioExtension += value.audioExtension;
+  }
+  return total;
+}
+
+/** Traverse the player's own event boundaries, without rendering, loading or sampling frames. */
+export function measureCinematic(doc: Cinematic) {
+  const shots: PlaybackDuration[] = [];
+  runPlayback(doc, beginPlayback(), Infinity, state => {
+    const minimum = doc.shots[state.shotIndex].duration;
+    const visualExit = visualExitDuration(doc, state.shotIndex);
+    const exit = state.exitDuration ?? 0;
+    shots.push({
+      minimum,
+      automatic: state.elapsed,
+      dialogueOverrun: Math.max(0, state.elapsed - exit - minimum),
+      visualExit,
+      audioExtension: Math.max(0, exit - visualExit),
+    });
+  });
+  return { shots, total: sumDurations(shots) };
+}
+
 /** Close the active dialogue bubble in manual mode only, ignoring input during text animation or autoplay. */
 export function advanceDialogue(doc: Cinematic, state: Playback): Playback {
   const shot = doc.shots[state.shotIndex];

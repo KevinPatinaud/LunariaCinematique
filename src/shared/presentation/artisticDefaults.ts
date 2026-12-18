@@ -2027,12 +2027,6 @@ export const DEFAULT_PRESENTATION:PresentationCatalog={
       "events": []
     },
     {
-      "id": "profile_aloe",
-      "name": "Profil aloe",
-      "slots": [],
-      "events": []
-    },
-    {
       "id": "profile_papyrus",
       "name": "Profil papyrus",
       "slots": [],
@@ -2053,12 +2047,6 @@ export const DEFAULT_PRESENTATION:PresentationCatalog={
     {
       "id": "profile_bamboo",
       "name": "Profil bamboo",
-      "slots": [],
-      "events": []
-    },
-    {
-      "id": "profile_lotus",
-      "name": "Profil lotus",
       "slots": [],
       "events": []
     },
@@ -2543,27 +2531,6 @@ export const INITIAL_VISUALS:Record<string,SpeciesVisual>={
     "tint": "#ffffff",
     "note": "Image de repos existante ; attaque procédurale par défaut. Aucun PNG d’attaque spécifique fourni."
   },
-  "aloe": {
-    "sprite": {
-      "asset": "library://combat/illustrations/plants/aloe.png",
-      "region": {
-        "x": 0,
-        "y": 0,
-        "width": 173,
-        "height": 222
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 1
-      }
-    },
-    "width": 88,
-    "height": 80,
-    "baseline": 32,
-    "mirror": false,
-    "tint": "#ffffff",
-    "note": "Image de repos existante ; attaque procédurale par défaut. Aucun PNG d’attaque spécifique fourni."
-  },
   "papyrus": {
     "sprite": {
       "asset": "library://combat/illustrations/plants/papyrus.png",
@@ -2635,27 +2602,6 @@ export const INITIAL_VISUALS:Record<string,SpeciesVisual>={
         "y": 0,
         "width": 193,
         "height": 274
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 1
-      }
-    },
-    "width": 88,
-    "height": 80,
-    "baseline": 32,
-    "mirror": false,
-    "tint": "#ffffff",
-    "note": "Image de repos existante ; attaque procédurale par défaut. Aucun PNG d’attaque spécifique fourni."
-  },
-  "lotus": {
-    "sprite": {
-      "asset": "library://combat/illustrations/plants/lotus.png",
-      "region": {
-        "x": 0,
-        "y": 0,
-        "width": 190,
-        "height": 245
       },
       "anchor": {
         "x": 0.5,

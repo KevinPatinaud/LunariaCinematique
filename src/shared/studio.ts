@@ -1,7 +1,7 @@
 import { copy, duplicateShot, newBubble, newShot, removeActor, uid, STAGE, DEFAULT_SHOT_DURATION, type Actor, type Box, type Bubble, type Shot } from './model.js';
 import { autoDialogueDuration } from './textAnimation.js';
 import { actorAnchor, travelOffset } from './motion.js';
-import { bubbleLayout, clamp } from './geometry.js';
+import { bubbleLayout, clamp, composeShot } from './geometry.js';
 export type ObjectKind = 'actor' | 'bubble';
 export interface ObjectChange { kind: ObjectKind; id: string; patch: Partial<Actor> | Partial<Bubble> }
 export type Alignment = 'left' | 'center-x' | 'right' | 'top' | 'center-y' | 'bottom' | 'distribute-x' | 'distribute-y';
@@ -22,6 +22,12 @@ export function applyObjectChanges(shot: Shot, changes: readonly ObjectChange[])
     const object = change.kind === 'actor' ? shot.actors.find(a => a.id === change.id) : shot.bubbles.find(b => b.id === change.id);
     if (object) {
       Object.assign(object, change.patch);
+      if ('text' in object && object.layoutMode === 'auto' &&
+        (('width' in change.patch || 'height' in change.patch) && !('layoutMode' in change.patch)
+          || (object.kind === 'narration' && ('x' in change.patch || 'y' in change.patch)))) {
+        object.layoutMode = 'manual';
+        object.autoHeight = false;
+      }
       // Clearing an optional field must remove it: undefined is not a JSON value.
       for (const [key, value] of Object.entries(change.patch)) if (value === undefined) Reflect.deleteProperty(object, key);
     }
@@ -122,26 +128,11 @@ export function snapMove(box: Box, dx: number, dy: number, others: Box[], thresh
   const x=snap(box.x,box.width,dx,xTargets,threshold), y=snap(box.y,box.height,dy,yTargets,threshold*STAGE.width/STAGE.height);
   return { dx:x.delta, dy:y.delta, xLine:x.line, yLine:y.line };
 }
-/** A suggestion, not a solver guarantee: fits text without reducing font size or truncating. */
-export function placeBubble(shot: Shot, input: Bubble, avoidOtherBubbles = true): Bubble {
-  const bubble = copy(input); bubble.width = clamp(bubble.width,.16,.92); bubble.autoHeight = true;
-  while (bubbleLayout(bubble).height > .92*STAGE.height && bubble.width < .919) bubble.width = Math.min(.92,bubble.width+.06);
-  const height = bubbleLayout(bubble).height/STAGE.height, maxY = Math.max(.04,.96-height), maxX = Math.max(.04,.96-bubble.width);
-  const speaker = shot.actors.find(a => a.id === bubble.speakerId), sx = speaker ? speaker.x+speaker.width/2 : .5;
-  const candidates: Box[] = [];
-  for (const y of [.04,.15,.30,.45,.60,maxY, speaker ? speaker.y-height-.05 : .08]) {
-    for (const x of [sx-bubble.width/2, .04, maxX, .5-bubble.width/2, sx-bubble.width-.04, sx+.04]) candidates.push({ x:clamp(x,.04,maxX), y:clamp(y,.04,maxY), width:bubble.width, height });
-  }
-  const score = (box: Box) => {
-    let penalty = Math.abs(box.x + box.width/2 - sx)*.12 + box.y*.025;
-    for (const actor of shot.actors) {
-      const head = {x:actor.x+actor.width*.15, y:actor.y, width:actor.width*.7, height:actor.height*.45};
-      penalty += intersectionArea(box,head)*35 + intersectionArea(box,actor)*2;
-    }
-    if (avoidOtherBubbles) for (const other of shot.bubbles) if (other.id !== bubble.id) penalty += intersectionArea(box,objectBox(other))*6;
-    return penalty;
-  };
-  const best = candidates.sort((a,b)=>score(a)-score(b))[0]; bubble.x=best.x; bubble.y=best.y; bubble.height=height;
+/** All authoring entry points (including templates) start in automatic mode. */
+export function placeBubble(shot: Shot, input: Bubble): Bubble {
+  const bubble = copy(input);
+  bubble.layoutMode = 'auto';
+  composeShot({ ...shot, bubbles:[bubble] });
   return bubble;
 }
 export type ShotTemplate = 'blank' | 'continue' | 'dialogue' | 'establishing' | 'entrance' | 'narration';

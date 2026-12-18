@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { measureCinematic } from '../../shared/playback.js';
+import { PlaybackTiming } from './PlaybackTiming.js';
 import type { Cinematic } from '../../shared/model.js';
 import type { CinematicPlacement } from '../../shared/game/cinematicManagement.js';
 import { ArchiveStamp, ContentArchiveFilter, matchesArchiveFilter, type ArchiveFilter } from './ContentArchive.js';
@@ -39,6 +41,10 @@ export function CinematicsBrowser({ films, activeId, disabled, references, archi
   const pointerY = useRef(0);
   const isSearching = !!query.trim();
   const categories = useMemo(() => [...new Set(films.map(film => film.category?.trim()).filter((value): value is string => !!value))].sort((a, b) => a.localeCompare(b, 'fr')), [films]);
+  const durations = useMemo(
+    () => new Map(films.map(film => [film.id, measureCinematic(film).total])),
+    [films],
+  );
   const archivedFilms = useMemo(() => new Set(archivedIds), [archivedIds]);
   const visible = useMemo(() => {
     const term = searchText(query.trim());
@@ -174,7 +180,7 @@ export function CinematicsBrowser({ films, activeId, disabled, references, archi
             <span>Cinématique</span>
             <span>Catégorie</span>
             <span>Plans</span>
-            <span>Durée</span>
+            <span className="cinematics-browser-timing-head"><span>Minimum</span><span>Automatique</span></span>
             <span>Actions</span>
           </div>
           <div
@@ -198,7 +204,7 @@ export function CinematicsBrowser({ films, activeId, disabled, references, archi
               const archiveAction = archived ? 'Désarchiver' : 'Archiver';
               const links = references[film.id] ?? [];
               const linkedText = links.length ? 'Références · ' + links.join(', ') : '';
-              const duration = film.shots.reduce((total, shot) => total + shot.duration, 0);
+              const duration = durations.get(film.id)!;
               const isRenaming = editingId === film.id;
               const isCreatingCategory = newCategoryId === film.id;
               const moveHint = isSearching ? 'Efface la recherche pour changer l’ordre' : '';
@@ -266,7 +272,7 @@ export function CinematicsBrowser({ films, activeId, disabled, references, archi
                     {film.shots.length} <span>plan{film.shots.length === 1 ? '' : 's'}</span>
                   </span>
                   <span className="cinematics-browser-duration">
-                    {duration.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s
+                    <PlaybackTiming value={duration} />
                   </span>
 
                   <div className="cinematics-browser-tools">

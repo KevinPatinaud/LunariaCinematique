@@ -160,26 +160,6 @@ export const DEFAULT_COMBAT:CombatCatalog={
       ]
     },
     {
-      "id": "ab_aloe",
-      "name": "Gel réparateur",
-      "description": "",
-      "delivery": "instant",
-      "projectileId": "",
-      "target": "ally",
-      "selection": "all",
-      "priority": "wounded",
-      "rangeSource": "species",
-      "range": 5,
-      "rowRadius": 1,
-      "cooldownSource": "species",
-      "cooldown": 1,
-      "initialDelay": 0.35,
-      "effects": [
-        "fx_heal",
-        "fx_cleanse"
-      ]
-    },
-    {
       "id": "ab_papyrus",
       "name": "Réseau de rigoles",
       "description": "",
@@ -254,26 +234,6 @@ export const DEFAULT_COMBAT:CombatCatalog={
       "initialDelay": 0.35,
       "effects": [
         "fx_attack"
-      ]
-    },
-    {
-      "id": "ab_lotus",
-      "name": "Calme du bassin",
-      "description": "",
-      "delivery": "instant",
-      "projectileId": "",
-      "target": "ally",
-      "selection": "all",
-      "priority": "wounded",
-      "rangeSource": "species",
-      "range": 5,
-      "rowRadius": 2,
-      "cooldownSource": "species",
-      "cooldown": 1,
-      "initialDelay": 0.35,
-      "effects": [
-        "fx_heal",
-        "fx_cleanse"
       ]
     },
     {
@@ -895,9 +855,6 @@ const assignments:Record<string,string[]>={
     "ab_ally_protection",
     "ab_personal_regeneration"
   ],
-  "aloe": [
-    "ab_aloe"
-  ],
   "papyrus": [
     "ab_papyrus"
   ],
@@ -910,9 +867,6 @@ const assignments:Record<string,string[]>={
   ],
   "bamboo": [
     "ab_piercing_shot"
-  ],
-  "lotus": [
-    "ab_lotus"
   ],
   "ginger": [
     "ab_ginger"

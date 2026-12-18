@@ -2,6 +2,7 @@ import { isGif } from '../assets.js';
 import { referencedAssets, type Cinematic } from '../model.js';
 import { presentationAssets } from '../presentation/runtime.js';
 import { cinematicPresentationIssues } from '../presentation/validation.js';
+import { composeShot } from '../geometry.js';
 import { parseCinematic } from '../schema.js';
 import { compileCampaign, isProgressionMilestone, safeMoviePath } from './campaign.js';
 import { defaultHomeScreen } from './homeScreen.js';
@@ -158,6 +159,7 @@ export function compilePublishedCampaign(value: unknown): CompiledCampaign {
     const authored = embedded.get(film.documentId);
     if (!authored) throw Error('Cinématique absente du projet : ' + film.title);
     const doc = parseCinematic(authored);
+    doc.shots.forEach(composeShot);
     if (doc.id !== film.documentId) {
       throw Error('Le fichier ne correspond plus à la cinématique liée : ' + film.file);
     }

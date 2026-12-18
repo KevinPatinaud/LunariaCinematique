@@ -69,7 +69,29 @@ test('adds, converts, saves and plays a thought bubble alongside dialogue', asyn
     await page.getByRole('button', { name: 'Ajouter une bulle de pensée' }).click();
     await expect(type.getByRole('button', { name: 'Pensée', pressed: true })).toBeVisible();
     await expect(page.getByLabel('Personnage de la bulle')).toHaveValue(actor.id);
-    const text = 'J’ai entendu quelque chose près des plantes.';
+    const sizing = page.getByRole('group', {name:'Mise en page de la bulle'});
+    const automatic = sizing.getByRole('button', {name:'Automatique'});
+    await expect(automatic).toHaveAttribute('aria-pressed','true');
+    const text = 'Où sont passés les humains qui prenaient soin de nous ?';
+    const input = page.getByLabel('Texte de la bulle');
+    const box = page.locator('[data-testid="thought-paper"]').locator('..').locator('[data-bubble-box="true"]');
+    await input.fill('Ouf !');
+    const small = await box.getAttribute('width');
+    await sizing.getByRole('button',{name:'Manuel'}).click();
+    await input.fill(text);
+    await expect(box).toHaveAttribute('width',small!);
+    await automatic.click();
+    await expect(box).not.toHaveAttribute('width',small!);
+    await expect(page.locator('[data-testid="thought-paper"]').locator('..').locator('tspan')).toHaveText([
+      'Où sont passés les humains','qui prenaient soin de nous ?'
+    ]);
+    await type.getByRole('button', {name:'Narration'}).click();
+    const narration = page.locator('[data-bubble-box="true"]').last();
+    await expect(narration).toHaveAttribute('width','880');
+    await expect(narration).toHaveAttribute('height','174');
+    await input.fill('Un.\nDeux.\nTrois.');
+    await expect(narration).not.toHaveAttribute('height','174');
+    await type.getByRole('button', {name:'Pensée'}).click();
     await page.getByLabel('Texte de la bulle').fill(text);
     const trailMode = page.getByLabel(/Pastilles de la pensée/);
     await trailMode.selectOption('none');
@@ -83,7 +105,7 @@ test('adds, converts, saves and plays a thought bubble alongside dialogue', asyn
     const readBubbles = async () => JSON.parse(await fs.readFile(source, 'utf8')).cinematics[0].shots[0].bubbles;
     await expect.poll(async () => (await readBubbles()).map((bubble: { kind: string }) => bubble.kind)).toEqual(['speech', 'thought']);
     const [, thought] = await readBubbles();
-    expect(thought).toMatchObject({ kind: 'thought', text, speakerId: actor.id, tail: { mode: 'auto' } });
+    expect(thought).toMatchObject({ layoutMode:'auto', lines:['Où sont passés les humains', 'qui prenaient soin de nous ?'], kind: 'thought', text, speakerId: actor.id, tail: { mode: 'auto' } });
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 10_000 });
     await openProject();
     const previewThought = page.getByTestId(`bubble-${thought.id}`);

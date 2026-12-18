@@ -103,7 +103,6 @@ export interface AndroidDeploymentProgress {phase:'device'|'publish'|'build'|'in
 export interface AndroidDeploymentEvent extends AndroidDeploymentProgress {requestId:string}
 export interface AndroidDeploymentResult extends GameBuildResult {device:AndroidDevice;packageId:string;deploymentLogPath:string}
 export interface CampaignBackupResult {folder:string;path:string;assets:number;bytes:number}
-export interface WebPublicationResult {title:string;target:'local'|'live';path?:string;url?:string;logPath:string}
 export interface PlayStoreExistingRelease {
  versionCode:number;
  versionName?:string;
@@ -113,7 +112,9 @@ export interface PlayStoreExistingRelease {
  modifiedAt:string;
  signed:boolean;
 }
+export const PLAY_PRODUCTION_PACKAGE = 'com.savelunaria.game';
 export interface PlayStoreReleasePreparation {
+ publisherEmail?:string;
  planId:string;
  gameRoot:string;
  repositoryRoot:string;
@@ -154,13 +155,18 @@ export type PlayStoreReleasePhase =
  |'verify-assets'
  |'export'
  |'sign'
- |'verify-bundle';
+ |'verify-bundle'
+ |'play-access'
+ |'play-upload'
+ |'play-submit'
+ |'play-status';
 export interface PlayStoreReleaseProgress {
  phase:PlayStoreReleasePhase;
  message:string;
 }
 export interface PlayStoreReleaseProgressEvent extends PlayStoreReleaseProgress {requestId:string}
 export interface PlayStoreReleaseRequest {
+ publishToProduction?:boolean;
  planId:string;
  requestId:string;
  versionCode:number;
@@ -169,7 +175,12 @@ export interface PlayStoreReleaseRequest {
  updatePresetVersion?:boolean;
  pruneOrphans?:boolean;
 }
+export interface PlayPublication {
+ status:'submitted'|'review'|'published'|'action'|'failed'|'unknown'|'simulated';
+ message:string;
+}
 export interface PlayStoreReleaseResult {
+ publication?:PlayPublication;
  artifact:string;
  reportPath:string;
  logPath:string;
@@ -194,6 +205,9 @@ export interface PlayStoreReleaseResult {
 export interface MissingAssetRecoveryInspection {recoverable:AssetRef[];gameRoot?:string}
 export interface MissingAssetRecoveryResult {restored:AssetRef[];skipped:AssetRef[];missing:AssetRef[];library:LibrarySnapshot|null}
 export interface GameAPI {
+ calibrate(project:GameProject,levelId:string,options:import('./calibration.js').RunOptions):Promise<import('./calibration.js').Trial[]|null>;
+ stopCalibration(id:string):Promise<void>;
+ onCalibrationProgress(handler:(p:{id:string;count:number;total:number})=>void):()=>void;
  inspectConflict(token:string):Promise<ProjectDiskConflict|null>;
  reconcile(project:GameProject,token:string,revision:string,draft:GameProject):Promise<GameFile>;
  bootstrap():Promise<GameBootstrap>;
@@ -205,10 +219,10 @@ export interface GameAPI {
  executePublish(project:GameProject,options:CampaignPublishExecuteOptions):Promise<CampaignPublishResult>;
  choosePublishGameRoot():Promise<string|null>;
  onPublishProgress(callback:(progress:CampaignPublishProgressEvent)=>void):()=>void;
- publishWeb(project:GameProject):Promise<WebPublicationResult|null>;
  testAbility(project:GameProject,sourceId:string,abilityId:string,targetId:string):Promise<{path:string}|null>;
  playLevel(project:GameProject,levelId:string):Promise<GamePreviewResult|null>;
  build(project:GameProject,target:GameBuildTarget):Promise<GameBuildResult|null>;
+ importPlayAccount():Promise<string|null>;
  preparePlayStoreRelease(project:GameProject):Promise<PlayStoreReleasePreparation|null>;
  buildPlayStoreRelease(project:GameProject,request:PlayStoreReleaseRequest):Promise<PlayStoreReleaseResult>;
  onPlayStoreReleaseProgress(callback:(progress:PlayStoreReleaseProgressEvent)=>void):()=>void;

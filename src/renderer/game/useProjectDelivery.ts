@@ -24,6 +24,7 @@ export function useProjectDelivery(session: ProjectSession, beforeDeliver?: () =
     closePublishDialog: delivery.closePublishDialog,
     playStoreDialog,
     setPlayStoreField: delivery.setPlayStoreField,
+    importPlayAccount: delivery.importPlayAccount,
     confirmPlayStoreRelease: delivery.confirmPlayStoreRelease,
     closePlayStoreDialog: delivery.closePlayStoreDialog,
     revealPlayStoreArtifact: delivery.revealPlayStoreArtifact,

@@ -45,6 +45,7 @@
     },
     "files": [
       "dist/**/*",
+      "resources/terrain-composition.png",
       "package.json"
     ],
     "asar": true,

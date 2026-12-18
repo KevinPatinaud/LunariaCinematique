@@ -1,0 +1,1 @@
+- [x] Deux usages vérifiables, cible mobile et exceptions décrites. Périmètre limité à la génération et aux terrains actifs.

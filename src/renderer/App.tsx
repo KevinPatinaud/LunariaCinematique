@@ -93,7 +93,7 @@ import {
   type Shot,
 } from "../shared/model.js";
 import { demoCinematic } from "../shared/demo.js";
-import { clamp } from "../shared/geometry.js";
+import { clamp, composeShot } from "../shared/geometry.js";
 import { centeredObject, proportionalSize } from "../shared/editing.js";
 import { isAudio, isBackgroundImage, isImage } from "../shared/assets.js";
 import { playbackStartIndex } from "../shared/playback.js";
@@ -439,6 +439,7 @@ function StudioApp() {
       current.id,
       (next) => {
         edit(next);
+        next.shots.forEach(composeShot);
         repairAudioLinks(next, current);
         upgradeCinematicFormat(next);
       },
@@ -999,7 +1000,7 @@ function StudioApp() {
         updateObject("bubble", existing.id, {
           style,
           frameAsset: asset.ref,
-          autoHeight: true,
+          autoHeight: existing.layoutMode ? false : existing.autoHeight,
         });
       else {
         if (selectedShot.bubbles.length >= 100) {
@@ -1520,7 +1521,6 @@ function StudioApp() {
     return () => window.removeEventListener("keydown", listener);
   }, []);
 
-  const totalSeconds = doc.shots.reduce((n, s) => n + s.duration, 0);
   const locked = busy || gameBusy;
   const projectMissingAssetIssues = useMemo(
     () => projectAssetIssues(presentationProject, library ? library.assets : null),
@@ -1656,6 +1656,7 @@ function StudioApp() {
         <PlayStoreReleaseDialog
           state={delivery.playStoreDialog}
           onFieldChange={delivery.setPlayStoreField}
+          onImportAccount={() => void delivery.importPlayAccount()}
           onConfirm={() => void delivery.confirmPlayStoreRelease()}
           onClose={delivery.closePlayStoreDialog}
           onRevealArtifact={() => void delivery.revealPlayStoreArtifact()}
@@ -1674,7 +1675,6 @@ function StudioApp() {
         selectedShot={selectedShot}
         selectedShotIndex={selectedShotIndex}
         selectedShotNumber={selectedShotNumber}
-        totalSeconds={totalSeconds}
         assets={assets}
         library={library}
         tab={tab}

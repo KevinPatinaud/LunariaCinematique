@@ -249,11 +249,11 @@ test("common queue, minimize, renderer reload, full restart, result validation, 
   await card(ground).click();
   await expect(center().getByLabel("Niveau de destination")).toHaveCount(0);
   await center()
-    .getByRole("checkbox", { name: "Afficher la grille indicative de 5 × 8" })
+    .getByRole("checkbox", { name: "Afficher les 40 cases et la marge de sécurité en pointillés" })
     .check();
   await expect(
     center()
-      .getByLabel("Grille indicative de 5 allées et 8 colonnes")
+      .getByLabel("Grille du jeu de 5 allées et 8 colonnes")
       .locator("span"),
   ).toHaveCount(40);
   await page.screenshot({

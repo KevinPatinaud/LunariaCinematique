@@ -101,10 +101,13 @@ export function shotCrossfadeDuration(doc: Cinematic, index: number): number {
   return exit?.type === 'crossfade' && index + 1 < doc.shots.length ? exit.duration : 0;
 }
 
-export function shotExitDuration(doc: Cinematic, index: number, state?: {elapsed:number; bubbleOpenedAt?:Record<string,number>}): number {
+export function visualExitDuration(doc: Cinematic, index: number): number {
   const exit = doc.shots[index]?.exitTransition;
-  const visual = exit?.type === 'fade' ? exit.duration : shotCrossfadeDuration(doc, index);
-  return Math.max(visual, audioExitDuration(doc, index, state));
+  return exit?.type === 'fade' ? exit.duration : shotCrossfadeDuration(doc, index);
+}
+
+export function shotExitDuration(doc: Cinematic, index: number, state?: {elapsed:number; bubbleOpenedAt?:Record<string,number>}): number {
+  return Math.max(visualExitDuration(doc, index), audioExitDuration(doc, index, state));
 }
 export function audioGain(settings: Pick<AudioSettings, 'volume'|'fadeIn'|'fadeOut'>, age: number, remaining = Infinity): number {
   const up = settings.fadeIn > 0 ? Math.min(1, Math.max(0, age) / settings.fadeIn) : 1;

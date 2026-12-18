@@ -1,0 +1,2 @@
+# Données
+Cible, intention, préférences et verrous sont locaux au Studio. Seuls les paramètres de combat acceptés rejoignent le document. L’échantillon est associé au brouillon, au profil, au tirage et à l’objectif. Panneau React dans LevelsWorkspace, calculs partagés dans shared/game/calibration, commandes typées du preload et contrôle des processus dans main. Propositions temporaires. Application par patchProjectLevel dans une seule opération.

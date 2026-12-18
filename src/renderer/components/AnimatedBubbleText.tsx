@@ -5,12 +5,12 @@ import {bubbleTextUnits, glyphPose, fitGlyphPose} from '../../shared/textAnimati
 import {unitsForLines} from '../../shared/textSegments.js';
 /** Same full layout at every frame. Hidden letters keep their positions, never reflowing the bubble. */
 export function AnimatedBubbleText({bubble, elapsed, completed=false}: {bubble: Bubble; elapsed?: number; completed?: boolean}) {
-  const layout = useMemo(() => bubbleLayout(bubble), [bubble.kind, bubble.text, bubble.width, bubble.fontSize, bubble.style, bubble.height, bubble.autoHeight]);
-  const clockUnits = useMemo(() => bubbleTextUnits(bubble), [bubble.kind, bubble.text, bubble.width, bubble.fontSize, bubble.style, bubble.height, bubble.autoHeight]);
+  const layout = useMemo(() => bubbleLayout(bubble), [bubble.kind, bubble.text, bubble.width, bubble.fontSize, bubble.style, bubble.height, bubble.autoHeight, bubble.layoutMode]);
+  const clockUnits = useMemo(() => bubbleTextUnits(bubble), [bubble.kind, bubble.text, bubble.width, bubble.fontSize, bubble.style, bubble.height, bubble.autoHeight, bubble.layoutMode]);
   const width = Math.max(1, layout.width - 2 * layout.paddingX);
   const height = Math.max(1, layout.height - layout.paddingY * 2);
-  const centered = bubble.kind === 'thought';
-  const ink = centered ? '#23352b' : '#342e24';
+  const centered = !!bubble.layoutMode || bubble.kind === 'thought';
+  const ink = bubble.kind === 'thought' ? '#23352b' : '#342e24';
   const metrics = useMemo(() => {
     const ctx = document.createElement('canvas').getContext('2d');
     const measure = (text: string, size: number) => ctx?.measureText(text).width ?? Array.from(text).reduce((n,c) => n + charWidth(c,size), 0);
@@ -18,7 +18,7 @@ export function AnimatedBubbleText({bubble, elapsed, completed=false}: {bubble: 
       if (ctx) ctx.font = `${fontSize}px Georgia, serif`;
       // Rewrap the original text at each measured size. Reusing estimated lines
       // after shrinking would leave avoidable space and choose a smaller font.
-      const lines = wrapText(bubble.text, width, fontSize, {measure});
+      const lines = bubble.layoutMode ? layout.lines : wrapText(bubble.text, width, fontSize, {measure});
       const lineHeight = fontSize * 1.32, units = unitsForLines(lines);
       const lineMetrics = lines.map(line => ctx?.measureText(line));
       const blankMetrics = ctx?.measureText('Hg');
@@ -51,8 +51,9 @@ export function AnimatedBubbleText({bubble, elapsed, completed=false}: {bubble: 
     };
     // The authored size wins whenever it fits. Otherwise choose the largest
     // measured integer size; the bubble's box and exported font size stay intact.
-    let fitted = layoutAt(bubble.fontSize);
-    for (let size = Math.ceil(bubble.fontSize) - 1; !fitted.fits && size >= 1; size--) fitted = layoutAt(size);
+    const requested = bubble.layoutMode ? layout.fontSize : bubble.fontSize;
+    let fitted = layoutAt(requested);
+    for (let size = Math.ceil(requested) - 1; !fitted.fits && size >= 1; size--) fitted = layoutAt(size);
     // Real wrapping can move spaces/line breaks. Keep the shared reveal/effect
     // clock for each visible grapheme while retaining its real row and column.
     const visibleClock = clockUnits.filter(unit => /\S/u.test(unit.text));
@@ -63,7 +64,7 @@ export function AnimatedBubbleText({bubble, elapsed, completed=false}: {bubble: 
       return clock ? {...unit, index: clock.index, word: clock.word} : unit;
     });
     return fitted;
-  }, [clockUnits, bubble.text, bubble.fontSize, width, height, centered]);
+  }, [clockUnits, bubble.text, bubble.fontSize, width, height, centered, layout]);
   if (elapsed === undefined || !bubble.textAnimation) return <text data-testid="bubble-text" fill={ink} fontSize={metrics.fontSize} fontFamily="Georgia, serif" textRendering="geometricPrecision">
     {metrics.lines.map((line,index) => <tspan key={index} x={metrics.lineStarts[index]} y={metrics.offsetY + index * metrics.lineHeight}>{line || ' '}</tspan>)}
   </text>;

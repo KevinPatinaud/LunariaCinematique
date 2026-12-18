@@ -10,7 +10,7 @@ Simplifier et unifier la lecture des cinématiques autour de **deux seuls modes*
 
 1. **Mode Autoplay (`auto`, défaut)** :
    - Chaque bulle (dialogue, pensée, narration) possède une durée de vie limitée (temps d'introduction/animation + durée d'affichage `advance.seconds`), puis se ferme automatiquement.
-   - Les clics/taps et les touches `Espace`/`Entrée` ne ferment jamais les bulles et ne terminent pas les animations de texte.
+   - Dans le lecteur Godot, un clic ou un toucher sur la scène ferme la bulle active comme à la fin de son minuteur. Dans l'aperçu du Studio, les clics laissent le minuteur suivre son cours. Les touches `Espace` et `Entrée` ne ferment aucune bulle en lecture automatique.
    - Les plans s'enchaînent automatiquement après leur durée minimale, la fin des bulles et la transition/fondu de sortie.
 2. **Mode Manuel (`manual`)** :
    - Les bulles ne se ferment jamais automatiquement.

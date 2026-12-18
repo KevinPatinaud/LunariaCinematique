@@ -34,9 +34,9 @@ test.beforeEach(async () => {
   app = await _electron.launch({ args: [ROOT], env }); page = await app.firstWindow();
   page.on('pageerror', error => errors.push(error.message));
   await page.waitForURL('app://studio/index.html'); await page.setViewportSize({ width: 1440, height: 1000 });
-  const bytes = await app.evaluate(({ nativeImage }) => Array.from(nativeImage.createFromBitmap(Buffer.alloc(1600 * 900 * 4, 255), { width: 1600, height: 900 }).toPNG()));
+  const bytes = await app.evaluate(({ nativeImage }) => Array.from(nativeImage.createFromBitmap(Buffer.alloc(1848 * 851 * 4, 255), { width: 1848, height: 851 }).toPNG()));
   await fs.writeFile(candidate, Buffer.from(bytes));
-  const restored = await app.evaluate(({ nativeImage }) => {const pixels=Buffer.alloc(1600*900*4,180);for(let i=3;i<pixels.length;i+=4)pixels[i]=255;return Array.from(nativeImage.createFromBitmap(pixels,{width:1600,height:900}).toPNG());});
+  const restored = await app.evaluate(({ nativeImage }) => {const pixels=Buffer.alloc(1847*851*4,180);for(let i=3;i<pixels.length;i+=4)pixels[i]=255;return Array.from(nativeImage.createFromBitmap(pixels,{width:1847,height:851}).toPNG());});
   await fs.writeFile(path.join(profile,'restored.png'),Buffer.from(restored));
   await app.evaluate(({ dialog }, target) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: target }); dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [target] }); dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false }); }, target);
   await page.locator('.studio-sections').getByRole('button', { name: /^Niveaux/ }).click();
@@ -76,10 +76,30 @@ test('default last decor, model forwarding, preview, apply, undo, save and reope
   await dialog().getByLabel('Précisions pour le terrain').fill('Garder les dalles claires.');
   await info.attach('reference-selection', { body: await page.screenshot(), contentType: 'image/png' });
   await generated();
-  await expect(dialog().getByAltText('Terrain pollué proposé')).toHaveJSProperty('naturalWidth', 1600);
-  await expect(dialog().getByAltText('Terrain nettoyé proposé')).toHaveJSProperty('naturalWidth',1600);
-  await dialog().getByRole('checkbox', { name: /Afficher une grille indicative/ }).check();
+  await expect(dialog().getByAltText('Terrain pollué proposé')).toHaveJSProperty('naturalWidth', 1848);
+  await expect(dialog().getByAltText('Terrain nettoyé proposé')).toHaveJSProperty('naturalWidth',1848);
+  await dialog().getByRole('checkbox', { name: /Afficher les 40 cases/ }).check();
   await expect(dialog().getByLabel('Aperçu de la grille de 5 allées et 8 colonnes').locator('span')).toHaveCount(80);
+  await dialog().getByText("Vérifier le nettoyage et les formats d’écran").click();
+  await expect(dialog().getByLabel("Format de l’aperçu")).toHaveValue("19,5:9");
+  const reveal = dialog().locator('.terrain-reveal');
+  for (const [format, width, height] of [['19,5:9',1560,720],['16:9',1280,720],['20:9',1600,720],['4:3',1280,960]] as const) {
+    await dialog().getByLabel("Format de l’aperçu").selectOption(format);
+    const frame = (await reveal.boundingBox())!;
+    const grid = (await reveal.locator('.terrain-placement').boundingBox())!;
+    expect(Math.abs((grid.x-frame.x)*width/frame.width - (184+(width-1280)/2))).toBeLessThan(1);
+    expect(Math.abs((grid.y-frame.y)*height/frame.height - (150+(height-720)/2))).toBeLessThan(1);
+    expect(Math.abs(grid.width*width/frame.width - 928)).toBeLessThan(1);
+    expect(Math.abs(grid.height*height/frame.height - 410)).toBeLessThan(1);
+    await expect(reveal.locator('.terrain-clearance')).toBeVisible();
+  }
+  await expect(reveal.getByText('Lunas', {exact:true})).toBeVisible();
+  await expect(reveal.getByText('Commandes', {exact:true})).toBeVisible();
+  await dialog().getByLabel('Progression du nettoyage').fill('100');
+  await expect(reveal.getByAltText('Après nettoyage')).toHaveCSS('mask-image', /linear-gradient/);
+  await dialog().getByRole('checkbox', {name:'Repères de combat'}).uncheck();
+  await expect(reveal.locator('.terrain-marker')).toHaveCount(0);
+  await dialog().getByText("Vérifier le nettoyage et les formats d’écran").click();
   for (const size of [{ width: 1280, height: 720 }, { width: 900, height: 600 }, { width: 640, height: 720 }]) {
     await page.setViewportSize(size);
     await expectAccessibleLayout();

@@ -34,7 +34,11 @@ Un plan contient `id`, `name`, `duration`, `background`, `camera`, `transition`,
 
 `duration` est la durée **minimale**, en secondes. La caméra atteint son état final à cet instant. Le plan ne s'achève que lorsque cette durée est atteinte **et** que toutes ses bulles ont été terminées. Sans bulle, il se termine à la durée indiquée.
 
-`dialogueStart` indique le début de la première bulle. Il ne peut dépasser la durée du plan. Les bulles suivantes commencent quand la précédente se ferme. La lecture obéit exclusivement au mode actif du lecteur : en **Autoplay** (`auto`, défaut), chaque bulle se ferme automatiquement après son animation et `advance.seconds`, sans que les clics ne puissent la fermer, et les plans s'enchaînent automatiquement ; en **Manuel** (`manual`), chaque bulle attend un clic sur la bulle elle-même (ou `Espace`/`Entrée` sur desktop) une fois son animation de texte terminée, puis les plans s'enchaînent automatiquement une fois les bulles fermées et la durée minimale atteinte.
+`dialogueStart` indique le début de la première bulle. Il ne peut dépasser la durée du plan. Les bulles suivantes commencent quand la précédente se ferme.
+
+En **Autoplay** (`auto`, défaut), chaque bulle se ferme automatiquement après son animation et `advance.seconds`. Dans le lecteur Godot, un clic ou un toucher sur la scène peut aussi fermer la bulle active, sans avancer l'horloge du plan. Dans l'aperçu du Studio, le clic laisse la lecture automatique suivre son cours.
+
+En **Manuel** (`manual`), chaque bulle attend un clic sur la bulle elle-même ou un appui sur `Espace` ou `Entrée` une fois son animation de texte terminée. Dans les deux modes, les plans s'enchaînent automatiquement une fois les bulles fermées et la durée minimale atteinte.
 
 Le décor peut être absent dans un brouillon (`asset: null`). `cover` remplit la scène en recadrant, `contain` montre l'image entière sur un fond sombre. Une scène enregistrée sans décor reste valide mais déclenche un avertissement.
 
@@ -191,3 +195,9 @@ Le champ historique `shot.audio` redémarre sa piste par plan. Pour une continui
 `presentationCatalog` référence `projectId` et `file`. `actors[].animation` choisit une animation directe ou une espèce/slot, avec vitesse. Ces références exigent **schemaVersion: 4** ; le projet correspondant et ses ressources doivent être disponibles. Les marqueurs son/VFX sont interprétés, `release` reste sans effet de gameplay. Le [contrat de présentation](ARCHITECTURE_V1_10.md) définit frames, régions, ancrages, poses et héritage.
 
 Dans un projet de jeu, les films complets sont stockés dans `cinematics[]`. Catégories et ordre du navigateur servent au montage ; le parcours jouable dépend de `campaign.steps[]`. Le publieur transforme les liens d’auteur en fichiers immuables de runtime et lie le catalogue à `content/design/game_content.json`. Voir le [contrat de campagne](ARCHITECTURE_CAMPAGNE.md).
+
+## Composition des bulles
+
+Le champ optionnel `layoutMode` de Bubble (src/shared/model.ts et src/shared/schema.ts) vaut `auto` ou `manual`. Le Studio compose le texte avant la publication dans les deux modes. Les champs `lines`, `x`, `y`, `width` et `height` portent la composition et `autoHeight` vaut faux. Les lecteurs centrent les lignes sans déplacer les mots au cours de l’animation. En l’absence du mode ou en cas de lignes périmées, le lecteur peut recalculer la mise en page historique depuis le texte source.
+
+En automatique, une narration est centrée à 36 unités du bas, dans un cadre de 880 × 174 au minimum sur la scène 1600 × 900. Une réplique suit sa cible et évite les zones de visage estimées. Les sauts saisis restent prioritaires. Le redimensionnement à la souris passe en manuel et le bouton Automatique rétablit la composition. Les longues répliques déclenchent un conseil de découpage. Seul un cadre contraint ou un texte extrême peut demander une réduction de police.

@@ -17,11 +17,15 @@ npm start
 
 ## Éditer Lunaria
 
+Pour analyser ou générer un combat avec Godot, consulte le [guide du calibrage des niveaux](docs/CALIBRAGE.md).
+
 Ouvrir **`C:/dev/Lunaria/HISTOIRE DE LUNARIA/Cinematiques studio/lunaria.game.json`**. Connecter **`C:/dev/Lunaria/LunariaArtLibrary`**, la bibliothèque source. Le projet unique conserve films complets, niveaux et catalogues. Un nouveau document démarre sans niveau ; cela ne signifie pas que la campagne existante est vide.
 
 **Vue du projet** donne accès aux cinématiques existantes, aux niveaux et à la campagne. Les boutons « Créer » ajoutent du contenu ; **Réglages et outils** regroupe l’accueil, les personnages, les images et sons et la vérification du projet.
 
 Enregistrer puis utiliser **Niveaux → Publier et exporter → Publier la campagne**, vers **`C:/dev/Lunaria/game`**. Le JSON compilé `game/content/design/game_content.json` et le miroir `game/LunariaArtLibrary` sont des sorties de publication. Les médias restent des références exactes `library://...` ; tout renommage doit atteindre les projets et films concernés.
+
+**Niveaux → Publier → Préparer pour Google Play (.aab)** construit le fichier signé. Coche **Publier sur Google Play** pour envoyer également la version en production à tous les joueurs, après vérification. Voir [Configurer la publication Google Play](docs/GOOGLE_PLAY.md).
 
 **Niveaux → Publier et exporter → Builder et Déployer sur le téléphone connecté** enregistre le projet, vérifie le téléphone Android, synchronise la campagne, compile `build/android/Lunaria.apk`, l’installe avec `adb install -r` puis lance Lunaria. Brancher un téléphone ARM64 en USB, activer le débogage USB et autoriser l’ordinateur sur son écran. Si plusieurs appareils sont disponibles, le Studio demande lequel utiliser. Les étapes et erreurs apparaissent dans le Studio ; le journal est `tools/build/.local/lunaria-android-deploy.log` dans le dépôt du jeu. ADB est recherché dans le SDK Android et le PATH. Les outils de compilation habituels restent nécessaires (Godot, JDK 17 et modèles Android). L’installation conserve les données de l’application ; le jeu applique ensuite ses règles de profil selon la campagne publiée. Une signature incompatible bloque l’opération sans désinstaller le jeu.
 

@@ -30,6 +30,19 @@ gérés, afin de retirer leurs anciennes copies lors d’une synchronisation. Le
 fichiers inconnus restent en place ; le catalogue publié, les médias et les
 documents d’auteur ne sont pas gérés par ce manifeste.
 
+## Calibrage local
+
+Le Studio définit les options et les résultats de simulation dans
+`src/shared/game/calibration.ts` et les comparaisons tactiques dans
+`src/shared/game/tacticalAnalysis.ts`. Le processus principal
+`src/main/levelCalibration.ts` transmet une copie compilée à Godot et valide les
+réponses. L’option `--tactical` demande à `game/tools/level_calibration.gd`
+d’ajouter les mesures de `game/tools/tactical_probe.gd` au seul profil
+`fixed`. Une réponse absente ou incompatible déclenche une erreur de version.
+Le mode rapide ne demande aucune comparaison. Aucun résultat de calibrage
+n’entre dans le catalogue, les schémas de publication ou les sauvegardes.
+Voir le [guide du calibrage](CALIBRAGE.md).
+
 ## Invariants du pipeline
 
 1. Le document d'auteur est

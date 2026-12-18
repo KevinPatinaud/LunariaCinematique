@@ -1,7 +1,7 @@
 class_name LunariaCinematicLayout
 extends RefCounted
 ## Deterministic authoring layout, matching src/shared/geometry.ts.
-## Derived lines/height are regenerated so hand-authored or stale exports stay consistent.
+## Composed films share the Studio's line breaks. Legacy films wrap locally.
 static func _char_width(character: String, font_size: float) -> float:
 	if character.strip_edges().is_empty():
 		return font_size * 0.28
@@ -49,7 +49,20 @@ static func wrap_text(text: String, max_width: float, font_size: float, font: Fo
 		lines.append(line)
 	return lines
 
+static func has_composition(bubble: Dictionary) -> bool:
+	if not bubble.has("layoutMode") or not bubble.has("lines") or bubble["lines"].is_empty():
+		return false
+	# Spaces at line breaks and splits inside long words are both legitimate.
+	var whitespace := RegEx.new()
+	whitespace.compile("\\s+")
+	var original := whitespace.sub(str(bubble["text"]), "", true)
+	return whitespace.sub("".join(bubble["lines"]), "", true) == original
+
 static func bubble_padding(bubble: Dictionary, width: float) -> Vector2:
+	if bubble.has("layoutMode"):
+		if bubble["kind"] == "thought" and bubble["style"] == "parchment":
+			return Vector2(62.0, 22.0)
+		return Vector2(58.0, 44.0) if bubble["kind"] == "narration" or bubble["style"] in ["simple", "ornate"] else Vector2(28.0, 22.0)
 	if bubble.get("kind") == "thought" and bubble["style"] == "parchment":
 		return Vector2(minf(62.0, width * 0.34), 22.0)
 	return Vector2(58.0, 48.0) if bubble["style"] in ["simple", "ornate"] else Vector2(28.0, 22.0)
@@ -61,6 +74,9 @@ static func bubble_layout(bubble: Dictionary) -> Dictionary:
 	var padding_x := padding.x
 	var padding_y := padding.y
 	var font_size: float = float(bubble["fontSize"])
+	if has_composition(bubble):
+		return {"width":width, "height":float(bubble["height"]) * 900.0, "lines":bubble["lines"],
+			"paddingX":padding_x, "paddingY":padding_y, "fontSize":font_size, "lineHeight":font_size * 1.32, "overflow":false}
 	var lines: Array[String] = wrap_text(str(bubble["text"]), maxf(20.0, width - padding_x * 2.0), font_size)
 	var required: float = lines.size() * font_size * 1.32 + padding_y * 2.0
 	var height: float = minf(1800.0, maxf(156.0 if textured else 98.0, required)) if bool(bubble["autoHeight"]) else float(bubble["height"]) * 900.0
@@ -83,6 +99,8 @@ static func bubble_layout(bubble: Dictionary) -> Dictionary:
 static func prepare(document: Dictionary) -> void:
 	for shot: Dictionary in document["shots"]:
 		for bubble: Dictionary in shot["bubbles"]:
+			if bubble.has("layoutMode") and not has_composition(bubble):
+				bubble.erase("layoutMode")
 			var layout: Dictionary = bubble_layout(bubble)
 			bubble["lines"] = layout["lines"]
 			bubble["height"] = float(layout["height"]) / 900.0

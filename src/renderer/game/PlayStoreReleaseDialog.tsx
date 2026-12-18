@@ -6,6 +6,7 @@ import {
   formatPlayStoreReleaseNotes,
   type PlayStoreReleaseNoteTone,
 } from '../../shared/game/playStoreReleaseNotes.js';
+import { PLAY_PRODUCTION_PACKAGE } from '../../shared/game/types.js';
 import { StudioDialog } from '../components/StudioDialog.js';
 import type { PlayStoreDialogState } from './ProjectDelivery.js';
 import './playStoreReleaseDialog.css';
@@ -28,13 +29,22 @@ const RELEASE_STEPS = [
   ['verify-bundle', 'Vérification'],
 ] as const;
 
+const PRODUCTION_STEPS = [
+  ['play-access', 'Accès Play'],
+  ...RELEASE_STEPS,
+  ['play-upload', 'Envoi'],
+  ['play-submit', 'Production'],
+  ['play-status', 'État'],
+] as const;
+
 interface PlayStoreReleaseDialogProps {
+  onImportAccount: () => void;
   state: PlayStoreDialogState;
   onFieldChange: (
     patch: Partial<
       Pick<
         PlayStoreDialogState,
-        'versionCode' | 'versionName' | 'releaseNotes' | 'updatePresetVersion' | 'pruneOrphans'
+        'versionCode' | 'versionName' | 'releaseNotes' | 'publishToProduction' | 'updatePresetVersion' | 'pruneOrphans'
       >
     >,
   ) => void;
@@ -47,6 +57,7 @@ interface PlayStoreReleaseDialogProps {
 export function PlayStoreReleaseDialog({
   state,
   onFieldChange,
+  onImportAccount,
   onConfirm,
   onClose,
   onRevealArtifact,
@@ -70,13 +81,17 @@ export function PlayStoreReleaseDialog({
     setCopiedNotes(false);
   }, [state.result?.artifact, state.releaseNotes]);
 
-  const busy = state.status === 'preparing' || state.status === 'running';
+  const busy = state.status === 'preparing' || state.status === 'running' || Boolean(state.importingAccount);
+  const production = state.publishToProduction;
+  const steps = production ? PRODUCTION_STEPS : RELEASE_STEPS;
+  const publication = state.result?.publication;
+  const attention = publication && ['unknown', 'action', 'failed'].includes(publication.status);
   const prep = state.preparation;
   const result = state.result;
   const orphanTotal = prep
     ? prep.campaignDiff.orphanFilms + prep.campaignDiff.orphanVersionedAssets
     : 0;
-  const currentStep = RELEASE_STEPS.findIndex(([phase]) => phase === state.phase);
+  const currentStep = steps.findIndex(([phase]) => phase === state.phase);
 
   const versionCodeInvalid =
     !Number.isInteger(state.versionCode) ||
@@ -86,6 +101,7 @@ export function PlayStoreReleaseDialog({
   const versionNameInvalid = !VERSION_NAME_PATTERN.test(state.versionName.trim());
   const canStart =
     Boolean(prep?.preflightPassed) &&
+    (!production || (Boolean(prep?.publisherEmail) && prep?.packageName === PLAY_PRODUCTION_PACKAGE)) &&
     !busy &&
     !versionCodeInvalid &&
     !versionCodeExists &&
@@ -136,13 +152,13 @@ export function PlayStoreReleaseDialog({
         {state.status === 'running' && (
           <div className="gd-ps-progress" role="status">
             <div className="gd-ps-progress-head">
-              <strong>Construction du bundle Google Play (.aab) en cours…</strong>
+              <strong>{production ? 'Construction et publication en production…' : 'Construction du bundle Google Play (.aab) en cours…'}</strong>
               <span>
                 {Math.floor(elapsed / 60)} min {String(elapsed % 60).padStart(2, '0')} s
               </span>
             </div>
             <ol className="gd-ps-steps" aria-label="Étapes de création du bundle Google Play">
-              {RELEASE_STEPS.map(([phase, label], index) => (
+              {steps.map(([phase, label], index) => (
                 <li
                   key={phase}
                   className={
@@ -159,14 +175,14 @@ export function PlayStoreReleaseDialog({
             </ol>
             <p>{state.message}</p>
             <small>
-              L’optimisation des images et Gradle peuvent prendre plusieurs minutes. Garde le Studio ouvert jusqu’à la vérification finale.
+              L’optimisation des images et Gradle peuvent prendre plusieurs minutes. Garde le Studio ouvert jusqu’à la fin de l’opération.
             </small>
           </div>
         )}
 
         {state.status === 'error' && (
           <div className="gd-ps-error" role="alert">
-            <strong>La construction Google Play a échoué</strong>
+            <strong>{production ? 'Livraison Google Play interrompue' : 'La construction Google Play a échoué'}</strong>
             <p>{state.error ?? state.message}</p>
           </div>
         )}
@@ -203,10 +219,17 @@ export function PlayStoreReleaseDialog({
               SHA-256 : <code>{result.sha256}</code>
             </p>
             <div className="gd-ps-next-step">
-              <h3>Étape suivante — Google Play Console</h3>
-              <p>
-                Importe ce fichier <code>.aab</code> sur ton canal (<strong>Test interne</strong> ou <strong>Production</strong>) puis colle tes notes de version.
-              </p>
+              {publication ? (
+                <div className={attention ? 'gd-ps-error' : 'gd-ps-receipt'} role={attention ? 'alert' : 'status'}>
+                  <strong>{publication.status === 'failed' ? 'Publication interrompue · AAB conservé' : 'Google Play · Production'}</strong>
+                  <p>{publication.message}</p>
+                </div>
+              ) : (
+                <>
+                  <h3>Fichier prêt pour Google Play Console</h3>
+                  <p>Tu peux importer ce fichier <code>.aab</code> dans la Console et y coller tes notes de version.</p>
+                </>
+              )}
               {Boolean(result.releaseNotes) && (
                 <div className="gd-ps-notes-preview" aria-label="Aperçu des notes de version">
                   {result.releaseNotes}
@@ -429,6 +452,30 @@ export function PlayStoreReleaseDialog({
               </section>
             )}
 
+            <section className={production ? 'gd-ps-production active' : 'gd-ps-production'}>
+              <label className="gd-ps-option">
+                <input type="checkbox" checked={production} disabled={busy}
+                  onChange={event => onFieldChange({ publishToProduction: event.target.checked })} />
+                <strong>Publier sur Google Play</strong>
+              </label>
+              {production && (
+                <>
+                  <p>Production · 100 % des joueurs. Le Studio enverra automatiquement la version {state.versionName} (code {state.versionCode}) et ses notes après vérification. Google peut examiner la mise à jour avant sa diffusion.</p>
+                  {prep.packageName !== PLAY_PRODUCTION_PACKAGE ? (
+                    <small role="alert">La publication est réservée à {PLAY_PRODUCTION_PACKAGE}.</small>
+                  ) : (
+                    <div className="gd-ps-account">
+                      <span>{prep.publisherEmail ?? 'Importe une fois la clé JSON du compte de service Google Cloud autorisé à publier Lunaria en production.'}</span>
+                      <button type="button" className="button subtle" disabled={busy} onClick={onImportAccount}>
+                        {state.importingAccount ? 'Import en cours…' : prep.publisherEmail ? 'Changer de compte' : 'Importer la clé JSON'}
+                      </button>
+                    </div>
+                  )}
+                  {state.accountError && <small role="alert">{state.accountError}</small>}
+                </>
+              )}
+            </section>
+
             <p className="gd-ps-note">
               Sortie : <code>{prep.outputDir}\Lunaria-Founder-Edition-{Number.isFinite(state.versionCode) ? state.versionCode : '?'}.aab</code> · API cible 36 · ARM64 16 Ko · signé localement via DPAPI.
             </p>
@@ -451,7 +498,7 @@ export function PlayStoreReleaseDialog({
               disabled={!canStart}
               onClick={onConfirm}
             >
-              Synchroniser et construire le .aab signé
+              {production ? 'Construire et publier en production' : 'Synchroniser et construire le .aab signé'}
             </button>
           )}
         </footer>

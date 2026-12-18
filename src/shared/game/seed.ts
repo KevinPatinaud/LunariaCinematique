@@ -293,37 +293,6 @@ export const GAME_SEED:GameProject={
         "behaviorId": "ai_defender"
       },
       {
-        "id": "aloe",
-        "name": "Aloès",
-        "role": "Soins rapprochés",
-        "description": "Restaure régulièrement la vitalité des compagnons autour d'elle.",
-        "ability": "Gel réparateur",
-        "personality": "Douce dans ses gestes, intraitable lorsqu'on cache une blessure.",
-        "cost": 130,
-        "cooldown": 6,
-        "max_hp": 220,
-        "rate": 3,
-        "damage": 0,
-        "range": 1.5,
-        "behavior": "healer",
-        "effect_radius": 1.5,
-        "effect_strength": 1.25,
-        "color": "#9dc992",
-        "chapter": 1,
-        "unlock": 11,
-        "damage_type": "physical",
-        "armor": 0,
-        "resistances": {
-          "physical": 0,
-          "piercing": 0,
-          "toxic": 0
-        },
-        "ability_ids": [
-          "ab_aloe"
-        ],
-        "behaviorId": "ai_defender"
-      },
-      {
         "id": "papyrus",
         "name": "Papyrus",
         "role": "Réparation",
@@ -445,37 +414,6 @@ export const GAME_SEED:GameProject={
         },
         "ability_ids": [
           "ab_piercing_shot"
-        ],
-        "behaviorId": "ai_defender"
-      },
-      {
-        "id": "lotus",
-        "name": "Lotus",
-        "role": "Soins étendus",
-        "description": "Prend soin des compagnons dans un large voisinage, plus lentement qu'Aloès.",
-        "ability": "Calme du bassin",
-        "personality": "Paisible et tenace. Elle ne quitte pas un bassin tant qu'on y attend de l'aide.",
-        "cost": 160,
-        "cooldown": 6,
-        "max_hp": 190,
-        "rate": 4,
-        "damage": 0,
-        "range": 2.25,
-        "behavior": "healer",
-        "effect_radius": 2.25,
-        "effect_strength": 1,
-        "color": "#ecc0d6",
-        "chapter": 2,
-        "unlock": 18,
-        "damage_type": "physical",
-        "armor": 0,
-        "resistances": {
-          "physical": 0,
-          "piercing": 0,
-          "toxic": 0
-        },
-        "ability_ids": [
-          "ab_lotus"
         ],
         "behaviorId": "ai_defender"
       },
@@ -1403,26 +1341,6 @@ export const GAME_SEED:GameProject={
         ]
       },
       {
-        "id": "ab_aloe",
-        "name": "Gel réparateur",
-        "description": "",
-        "delivery": "instant",
-        "projectileId": "",
-        "target": "ally",
-        "selection": "all",
-        "priority": "wounded",
-        "rangeSource": "species",
-        "range": 5,
-        "rowRadius": 1,
-        "cooldownSource": "species",
-        "cooldown": 1,
-        "initialDelay": 0.35,
-        "effects": [
-          "fx_heal",
-          "fx_cleanse"
-        ]
-      },
-      {
         "id": "ab_papyrus",
         "name": "Réseau de rigoles",
         "description": "",
@@ -1497,26 +1415,6 @@ export const GAME_SEED:GameProject={
         "initialDelay": 0.35,
         "effects": [
           "fx_attack"
-        ]
-      },
-      {
-        "id": "ab_lotus",
-        "name": "Calme du bassin",
-        "description": "",
-        "delivery": "instant",
-        "projectileId": "",
-        "target": "ally",
-        "selection": "all",
-        "priority": "wounded",
-        "rangeSource": "species",
-        "range": 5,
-        "rowRadius": 2,
-        "cooldownSource": "species",
-        "cooldown": 1,
-        "initialDelay": 0.35,
-        "effects": [
-          "fx_heal",
-          "fx_cleanse"
         ]
       },
       {

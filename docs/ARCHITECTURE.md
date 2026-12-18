@@ -32,6 +32,8 @@ Les médias restent sous la racine autorisée de la bibliothèque. Le JSON conse
 
 Les fonctions de lancement et d’export réutilisent cette publication. Le jeu de test utilise une progression séparée. Les builds PC/Android utilisent les scripts du dépôt Godot ; l’éditeur n’assure pas à lui seul la signature de livraison ni les essais sur téléphone.
 
+La démo Web autonome appartient à LunariaWebsite. Son scénario, son export Godot et sa publication sont gérés dans ce dépôt. Modifier l’ordre des niveaux ou publier la campagne depuis le Studio laisse la démo intacte. Voir le guide `docs/DEMO_GODOT_WEB.md` du site.
+
 ## Validation et références
 
 `npm test` compile et exécute les tests Node ; `npm run build` vérifie les types et construit main/preload/renderer. Playwright lance Electron sur des fichiers et profils isolés. Les tests Godot protègent aussi les ports du lecteur. Une validation navigateur seule ne prouve pas le fonctionnement du pont Electron.

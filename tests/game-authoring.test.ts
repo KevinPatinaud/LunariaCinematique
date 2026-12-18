@@ -17,7 +17,7 @@ const change=(fn:(p:any)=>void)=>{const p=valid();fn(p);return p;};
 const good=(fn:(p:GameProject)=>void)=>assert.equal(errors(change(fn)).length,0);
 const bad=(fn:(p:any)=>void)=>assert.ok(errors(change(fn)).length>0);
 
-test('starter: 40 levels / 27 global plants / 13 global enemies, valid without warnings',()=>{const p=valid();assert.equal(p.levels.length,40);assert.equal(p.balance.plants.length,27);assert.equal(p.balance.enemies.length,13);assert.deepEqual(gameIssues(p),[]);});
+test('starter: 40 levels / 25 global plants / 13 global enemies, valid without warnings',()=>{const p=valid();assert.equal(p.levels.length,40);assert.equal(p.balance.plants.length,25);assert.equal(p.balance.enemies.length,13);assert.deepEqual(gameIssues(p),[]);});
 test('archiving an enemy preserves its saved data and existing level references',async()=>fixture(async root=>{
  const p=valid(),enemy=p.balance.enemies[0],before=structuredClone(enemy),level=p.levels.find(l=>l.waves.some(w=>w.groups.some(g=>g.enemyId===enemy.id)))!;
  enemy.archived=true;

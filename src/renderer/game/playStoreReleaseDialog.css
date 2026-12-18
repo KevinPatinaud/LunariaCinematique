@@ -419,6 +419,57 @@
   overflow-wrap: anywhere;
 }
 
+.gd-ps-production {
+  display: grid;
+  gap: 9px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1px solid #455b46;
+  background: #16221b;
+}
+
+.gd-ps-production.active {
+  background: #302b1c;
+  border-color: #b39351;
+  color: #ffe4a8;
+}
+
+.gd-ps-production p,
+.gd-ps-account {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.gd-ps-production .gd-ps-option {
+  cursor: pointer;
+  color: inherit;
+}
+
+.gd-ps-account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #ecebdd;
+  overflow-wrap: anywhere;
+}
+
+.gd-ps-account span {
+  flex: 1 1 280px;
+}
+
+.gd-ps-production [role="alert"],
+.gd-ps-next-step .gd-ps-error p {
+  color: #ffcab2;
+}
+
+.gd-ps-receipt {
+  display: grid;
+  gap: 5px;
+}
+
 .gd-ps-actions {
   display: flex;
   justify-content: flex-end;

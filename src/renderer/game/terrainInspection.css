@@ -1,0 +1,20 @@
+.terrain-placement, .terrain-clearance {
+  position: absolute;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.terrain-clearance { border: 1.5px dashed #ffdf73; filter: drop-shadow(0 1px 1px #232014); }
+.terrain-placement { display: grid; outline: 1px solid #fff9db; box-shadow: 0 0 2px #151509; }
+.terrain-placement > span { border: .5px solid #fff9dbc2; box-shadow: inset 0 0 1px #181707ad; }
+.terrain-inspection { color: #e4edda; font-size: 13px; margin-block: 8px; }
+.terrain-inspection summary { cursor: pointer; color: #d3e8b3; font-weight: 600; }
+.terrain-review-controls, .terrain-review-controls label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.terrain-review-controls { gap: 12px 20px; margin-block: 12px; }
+.terrain-inspection .terrain-review-controls :is(select,input) { width: auto; min-width: 0; margin: 0; accent-color: #b2c27c; }
+.terrain-reveal { position: relative; max-width: 780px; margin-inline: auto; overflow: hidden; border-radius: 8px; container-type: inline-size; }
+.terrain-reveal > img { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: cover; }
+.terrain-hud, .terrain-marker, .terrain-figure { position: absolute; }
+.terrain-hud, .terrain-marker { display: grid; place-items: center; border: 1px solid #f1d580; border-radius: 1.5cqw; background: #19382ed9; color: #fff7cf; font-size: 1.65cqw; }
+.terrain-marker { border-radius: 50%; font-size: 1.3cqw; }
+.terrain-figure .lp-image-preview, .terrain-figure svg { width: 100%; height: 100%; padding: 0; border: none; background: transparent; }
+.terrain-inspection p { color: #baceb5; margin: 8px 0 0; line-height: 1.45; }

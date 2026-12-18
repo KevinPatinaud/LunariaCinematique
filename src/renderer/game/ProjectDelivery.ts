@@ -19,8 +19,7 @@ export type DeliveryAction =
   | { kind: 'playLevel'; levelId: string }
   | { kind: 'build'; target: GameBuildTarget }
   | { kind: 'deployAndroid' }
-  | { kind: 'playStoreRelease' }
-  | { kind: 'publishWeb' };
+  | { kind: 'playStoreRelease' };
 
 export interface AndroidDeploymentStatusState {
   phase: AndroidDeploymentProgress['phase'] | 'save';
@@ -55,6 +54,9 @@ export interface PlayStoreDialogState {
   versionCode: number;
   versionName: string;
   releaseNotes: string;
+  publishToProduction: boolean;
+  importingAccount?: boolean;
+  accountError?: string;
   updatePresetVersion: boolean;
   pruneOrphans: boolean;
   result: PlayStoreReleaseResult | null;
@@ -68,9 +70,9 @@ type DeliveryAPI = Pick<
   | 'executePublish'
   | 'choosePublishGameRoot'
   | 'onPublishProgress'
-  | 'publishWeb'
   | 'playLevel'
   | 'build'
+  | 'importPlayAccount'
   | 'preparePlayStoreRelease'
   | 'buildPlayStoreRelease'
   | 'onPlayStoreReleaseProgress'
@@ -170,7 +172,7 @@ export class ProjectDelivery {
     patch: Partial<
       Pick<
         PlayStoreDialogState,
-        'versionCode' | 'versionName' | 'releaseNotes' | 'updatePresetVersion' | 'pruneOrphans'
+        'versionCode' | 'versionName' | 'releaseNotes' | 'publishToProduction' | 'updatePresetVersion' | 'pruneOrphans'
       >
     >,
   ): void => {
@@ -180,7 +182,28 @@ export class ProjectDelivery {
     ) {
       return;
     }
-    this.setPlayStoreDialog({ ...this.playStoreDialog, ...patch });
+    if (this.playStoreDialog.importingAccount) return;
+    this.setPlayStoreDialog({ ...this.playStoreDialog, ...patch, status: 'ready', error: undefined });
+  };
+
+  importPlayAccount = async (): Promise<void> => {
+    const state = this.playStoreDialog;
+    if (!state?.preparation || state.importingAccount || !state.publishToProduction ||
+        (state.status !== 'ready' && state.status !== 'error')) return;
+    const pending = { ...state, importingAccount: true, accountError: undefined };
+    this.setPlayStoreDialog(pending);
+    try {
+      const publisherEmail = await this.api.importPlayAccount();
+      if (this.playStoreDialog !== pending) return;
+      this.setPlayStoreDialog(publisherEmail ? {
+        ...state, status: 'ready', error: undefined, accountError: undefined,
+        preparation: { ...state.preparation, publisherEmail },
+      } : state);
+    } catch (error) {
+      if (this.playStoreDialog === pending) {
+        this.setPlayStoreDialog({ ...state, accountError: cleanIpcErrorMessage(error) });
+      }
+    }
   };
 
   closePlayStoreDialog = (): void => {
@@ -343,21 +366,8 @@ export class ProjectDelivery {
             }
             break;
           }
-          case 'publishWeb': {
-            this.session.message(
-              'Préparation du premier niveau pour le Web… La compilation Godot peut prendre quelques minutes.',
-            );
-            const result = await this.api.publishWeb(project);
-            if (current()) {
-              this.session.message(
-                result
-                  ? `« ${result.title} » ${result.target === 'live' ? `est en ligne sur ${result.url}` : `est prêt sur le site local. ${result.path}`}\nJournal : ${result.logPath}`
-                  : 'Publication Web annulée.',
-              );
-            }
-            break;
-          }
           case 'playLevel': {
+            this.session.message('Préparation du niveau dans une copie temporaire du jeu…');
             const result = await this.api.playLevel(project, action.levelId);
             if (current()) {
               this.session.message(
@@ -380,6 +390,7 @@ export class ProjectDelivery {
               versionCode: 1,
               versionName: '1.0.0',
               releaseNotes: '',
+              publishToProduction: false,
               updatePresetVersion: true,
               pruneOrphans: true,
               result: null,
@@ -408,6 +419,7 @@ export class ProjectDelivery {
                 versionCode: preparation.suggestedVersionCode,
                 versionName: preparation.suggestedVersionName,
                 releaseNotes: preparation.defaultReleaseNotes,
+                publishToProduction: false,
                 updatePresetVersion: true,
                 pruneOrphans: orphanCount > 0,
                 result: null,
@@ -603,6 +615,8 @@ export class ProjectDelivery {
     if (
       !dialogState ||
       (dialogState.status !== 'ready' && dialogState.status !== 'error') ||
+      dialogState.importingAccount ||
+      (dialogState.publishToProduction && !dialogState.preparation?.publisherEmail) ||
       !dialogState.preparation
     ) {
       return;
@@ -622,8 +636,8 @@ export class ProjectDelivery {
         ...dialogState,
         project,
         status: 'running',
-        phase: 'publish',
-        message: 'Synchronisation de la campagne et préparation du build Google Play…',
+        phase: dialogState.publishToProduction ? 'play-access' : 'publish',
+        message: dialogState.publishToProduction ? 'Vérification de l’accès Google Play…' : 'Synchronisation de la campagne et préparation du build Google Play…',
         startedAt: Date.now(),
         result: null,
         error: undefined,
@@ -650,6 +664,7 @@ export class ProjectDelivery {
           versionCode: dialogState.versionCode,
           versionName: dialogState.versionName,
           releaseNotes: dialogState.releaseNotes,
+          publishToProduction: dialogState.publishToProduction,
           updatePresetVersion: dialogState.updatePresetVersion,
           pruneOrphans: dialogState.pruneOrphans,
         });
@@ -658,12 +673,13 @@ export class ProjectDelivery {
           ...dialogState,
           project,
           status: 'success',
-          phase: 'verify-bundle',
-          message: `Bundle Google Play signé et vérifié (${result.versionName} · code ${result.versionCode}).`,
+          phase: result.publication ? 'play-status' : 'verify-bundle',
+          message: result.publication?.message ?? `Bundle Google Play signé et vérifié (${result.versionName} · code ${result.versionCode}).`,
           result,
           error: undefined,
         });
         this.session.message(
+          result.publication?.message ??
           `Bundle Google Play prêt : ${result.artifact}\n${(result.bytes / 1048576).toFixed(1)} Mo · version ${result.versionName} (code ${result.versionCode}) · SHA-256 ${result.sha256}`,
         );
       } catch (error) {

@@ -263,9 +263,7 @@ func set_advance_mode(mode: String) -> void:
 		if not _manual_mode and _elapsed + EPS >= float(shot["dialogueStart"]) and _dialogue_index < shot["bubbles"].size():
 			var bubble: Dictionary = shot["bubbles"][_dialogue_index]
 			if _dialogue_elapsed + EPS >= TextAnimation.auto_duration(bubble, _text_completed_at):
-				_dialogue_index += 1
-				_dialogue_elapsed = 0.0
-				_text_completed_at = -1.0
+				_finish_bubble()
 		_settle()
 		_sync_audio()
 	queue_redraw()
@@ -285,7 +283,10 @@ func set_hide_bubbles(value: bool) -> void:
 	queue_redraw()
 
 func is_waiting_for_advance() -> bool:
-	if not _playing or _paused or _exit_elapsed >= 0.0 or _document.is_empty() or not _manual_mode:
+	return _manual_mode and _can_advance_dialogue()
+
+func _can_advance_dialogue() -> bool:
+	if not _playing or _paused or _exit_elapsed >= 0.0 or _document.is_empty():
 		return false
 	var shot: Dictionary = _current_shot()
 	if _elapsed + EPS < float(shot["dialogueStart"]):
@@ -293,7 +294,7 @@ func is_waiting_for_advance() -> bool:
 	if _dialogue_index >= shot["bubbles"].size():
 		return false
 	var bubble: Dictionary = shot["bubbles"][_dialogue_index]
-	return not TextAnimation.needs_completion(bubble, _dialogue_elapsed, _text_completed_at)
+	return not _manual_mode or not TextAnimation.needs_completion(bubble, _dialogue_elapsed, _text_completed_at)
 
 func active_bubble_screen_rect() -> Rect2:
 	if not _playing or _document.is_empty() or hide_bubbles or _exit_elapsed >= 0.0:
@@ -340,15 +341,11 @@ func is_point_in_active_bubble(local_point: Vector2) -> bool:
 	return rect.has_point(center + unrotated)
 
 func advance_at_point(local_point: Vector2) -> bool:
-	if not _playing or _paused or _exit_elapsed >= 0.0 or not _manual_mode:
+	if hide_bubbles or not _can_advance_dialogue():
 		return false
-	if not is_point_in_active_bubble(local_point):
+	if _manual_mode and not is_point_in_active_bubble(local_point):
 		return false
-	var previous_shot: int = _shot_index
-	var previous_dialogue: int = _dialogue_index
-	var previous_exit: float = _exit_elapsed
-	advance()
-	return not _playing or _shot_index != previous_shot or _dialogue_index != previous_dialogue or _exit_elapsed != previous_exit
+	return _advance_dialogue()
 
 func dialogue_history() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
@@ -517,24 +514,23 @@ func is_playing() -> bool:
 	return _playing
 
 func advance() -> void:
-	if not _playing or _paused or _exit_elapsed >= 0.0 or not _manual_mode:
-		return
-	var shot: Dictionary = _current_shot()
-	if _elapsed + EPS < float(shot["dialogueStart"]):
-		return
-	if _dialogue_index >= shot["bubbles"].size():
-		return
-	var bubble: Dictionary = shot["bubbles"][_dialogue_index]
-	if TextAnimation.needs_completion(bubble, _dialogue_elapsed, _text_completed_at):
-		return
+	if is_waiting_for_advance():
+		_advance_dialogue()
+
+func _advance_dialogue() -> bool:
 	_sync_audio()
-	if not _playing: return
-	_dialogue_index += 1
-	_dialogue_elapsed = 0.0
-	_text_completed_at = -1.0
+	if not _playing: return false
+	_finish_bubble()
 	_settle()
 	_sync_audio()
 	queue_redraw()
+	return true
+
+func _finish_bubble() -> void:
+	# A tap expires only the current bubble, leaving the shot and audio clocks intact.
+	_dialogue_index += 1
+	_dialogue_elapsed = 0.0
+	_text_completed_at = -1.0
 
 func _failure(message: String) -> bool:
 	last_error = message
@@ -703,9 +699,7 @@ func advance_time(delta: float) -> void:
 		remaining -= step
 		var event: bool = false
 		if not bubble.is_empty() and _automatic(bubble) and _elapsed + EPS >= float(shot["dialogueStart"]) and _dialogue_elapsed + EPS >= TextAnimation.auto_duration(bubble, _text_completed_at):
-			_dialogue_index += 1
-			_dialogue_elapsed = 0.0
-			_text_completed_at = -1.0
+			_finish_bubble()
 			event = true
 		var previous_shot: int = _shot_index
 		var previous_exit: float = _exit_elapsed
@@ -761,12 +755,10 @@ func _gui_input(event: InputEvent) -> void:
 	if not _playing or not input_enabled:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if _manual_mode and is_point_in_active_bubble(event.position):
-			advance()
+		advance_at_point(event.position)
 		accept_event()
 	elif event is InputEventScreenTouch and event.index == 0 and event.pressed and not event.canceled:
-		if _manual_mode and is_point_in_active_bubble(event.position):
-			advance()
+		advance_at_point(event.position)
 		accept_event()
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -1046,17 +1038,23 @@ func _draw_advance_hint(rect: Rect2, padding: Vector2) -> void:
 
 func _text_layout(bubble: Dictionary, font: Font, padding: Vector2, dimensions: Vector2) -> Dictionary:
 	var font_size: int = maxi(1, int(bubble["fontSize"]))
-	var centered: bool = bubble["kind"] == "thought"
-	var key: String = str(font.get_instance_id()) + ":" + str(font_size) + ":" + str(dimensions) + ":" + str(padding) + ":" + str(centered) + ":" + str(bubble["text"])
+	var composed := bubble.has("layoutMode") and bubble.has("lines")
+	var thought: bool = bubble["kind"] == "thought"
+	var centered: bool = thought or composed
+	var key: String = str(font.get_instance_id()) + ":" + str(font_size) + ":" + str(dimensions) + ":" + str(padding) + ":" + str(thought) + ":" + str(bubble["text"])
+	if composed:
+		key += ":" + str(bubble["lines"])
 	if bubble.get("_rendered_text_key", "") == key:
 		return bubble["_rendered_text_layout"]
 	var available: Vector2 = dimensions - padding * 2.0
 	var lines: Array[String] = []
 	var text_height: float = 0.0
-	# Try the authored size with real wrapping first. Freezing approximate line
-	# breaks before shrinking wastes space and can make the font too small.
+	# Retain the published breaks even if a different device font needs fitting.
+	if composed:
+		lines.assign(bubble["lines"])
 	while true:
-		lines = Layout.wrap_text(str(bubble["text"]), maxf(1.0, available.x), float(font_size), font)
+		if not composed:
+			lines = Layout.wrap_text(str(bubble["text"]), maxf(1.0, available.x), float(font_size), font)
 		text_height = font.get_height(font_size) + maxf(0.0, lines.size() - 1.0) * float(font_size) * 1.32
 		var fits: bool = text_height <= available.y + 0.0000001
 		for line: String in lines:
@@ -1085,7 +1083,7 @@ func _text_layout(bubble: Dictionary, font: Font, padding: Vector2, dimensions: 
 		line_starts.append(start)
 	var result: Dictionary = {"font_size":font_size, "line_height":float(font_size) * 1.32, "lines":lines,
 		"height":text_height, "offset_y":offset_y, "baseline":offset_y + font.get_ascent(font_size), "units":render_units,
-		"line_starts":line_starts, "ink":Color("23352b") if centered else Color("342e24")}
+		"line_starts":line_starts, "ink":Color("23352b") if thought else Color("342e24")}
 	bubble["_rendered_text_key"] = key
 	bubble["_rendered_text_layout"] = result
 	return result

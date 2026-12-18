@@ -4,6 +4,8 @@ import path from 'node:path';
 import { atomicJson, isWithin, readJsonSource, resolveAsset } from './files.js';
 import { isSafeAssetRef } from '../shared/schema.js';
 import { parseGameProject } from '../shared/game/validation.js';
+import { collectProjectAssetUsages, formatAssetUsageSummary } from '../shared/game/assetValidation.js';
+import { scanLibrary } from './library.js';
 import { presentationAssets } from '../shared/presentation/runtime.js';
 import { referencedAssets } from '../shared/model.js';
 import type { CampaignBackupResult, GameProject } from '../shared/game/types.js';
@@ -20,7 +22,23 @@ export function campaignBackupAssets(project: GameProject): string[] {
   // Preserve every authoring resource, including unused films, levels and archived species.
   const refs = new Set(presentationAssets(project));
   for (const film of project.cinematics ?? []) for (const ref of referencedAssets(film)) refs.add(ref);
+  for (const selection of project.cinematicSelections ?? []) for (const ref of selection.pinned) refs.add(ref);
+  const screen = project.startupScreen;
+  if (screen?.image) refs.add(screen.image);
+  for (const week of screen?.weeks ?? []) refs.add(week.image);
+  for (const period of screen?.periods ?? []) refs.add(period.image);
   return [...refs].sort();
+}
+
+/** Check the editor's actual index and its own usage analysis, including off-route warnings. */
+async function verifyBackupLibrary(project: GameProject, library: string, manifestPaths: Set<string>) {
+  const expected = new Set(campaignBackupAssets(project));
+  for (const usage of collectProjectAssetUsages(project)) expected.add(usage.ref);
+  const indexed = new Set<string>((await scanLibrary(library)).assets.map(asset => asset.ref));
+  for (const ref of expected) {
+    if (!manifestPaths.has(`${LIBRARY}/${ref.slice(10)}`)) throw Error('Ressource absente du manifeste de sauvegarde : ' + ref);
+    if (!indexed.has(ref)) throw Error('Ressource illisible dans la bibliothèque de sauvegarde : ' + ref);
+  }
 }
 async function fingerprint(file: string): Promise<{ bytes: number; sha256: string }> {
   const hash = createHash('sha256'); let bytes = 0;
@@ -40,12 +58,23 @@ export async function createCampaignBackup(value: unknown, libraryRoot: string, 
   if (refs.length && !libraryRoot) throw Error('Connecte la bibliothèque d’images et de sons avant de sauvegarder la campagne complète.');
   const sources: { ref: string; source: string; bytes: number; sha256: string }[] = [];
   const folded = new Map<string, string>();
+  const missing: string[] = [];
   for (const ref of refs) {
     const relative = ref.slice(10), key = relative.normalize('NFC').toLowerCase(), prior = folded.get(key);
     if (prior && prior !== relative) throw Error(`Deux ressources ont un nom incompatible avec la sauvegarde : ${prior} / ${relative}`);
     folded.set(key, relative);
-    const source = await resolveAsset(libraryRoot, ref).catch(() => { throw Error('Ressource introuvable pour la sauvegarde : ' + ref); });
-    sources.push({ ref, source, ...await fingerprint(source) });
+    const source = await resolveAsset(libraryRoot, ref).catch(() => null);
+    if (!source) missing.push(ref);
+    else sources.push({ ref, source, ...await fingerprint(source) });
+  }
+  if (missing.length) {
+    const usages = collectProjectAssetUsages(project);
+    const details = missing.map(ref => {
+      const location = formatAssetUsageSummary(usages.filter(usage => usage.ref === ref));
+      return location ? `${ref} — ${location}` : ref;
+    });
+    const reason = missing.length === 1 ? 'Ressource introuvable' : `${missing.length} ressources introuvables`;
+    throw Error(reason + ' pour la sauvegarde :\n' + details.join('\n'));
   }
   const parent = await fs.realpath(destination);
   if (!(await fs.stat(parent)).isDirectory()) throw Error('Choisis un dossier pour conserver la sauvegarde.');
@@ -69,6 +98,7 @@ export async function createCampaignBackup(value: unknown, libraryRoot: string, 
     files.unshift({ path: PROJECT_FILE, ...await fingerprint(file) });
     const manifest: BackupManifest = { kind: 'lunaria-campaign-backup', schemaVersion: 1, createdAt: now.toISOString(), projectFile: PROJECT_FILE, libraryDirectory: LIBRARY, files };
     await atomicJson(path.join(staging, MANIFEST), manifest);
+    await verifyBackupLibrary(project, path.join(staging, LIBRARY), new Set(files.map(item => item.path)));
     await fs.writeFile(path.join(staging, 'LIRE_MOI.txt'), 'Sauvegarde complète de la campagne Lunaria\r\n\r\nConserve et déplace ce dossier entier.\r\nDans Lunaria Studio, utilise Ouvrir un projet et choisis lunaria.game.json.\r\nLe Studio vérifie la sauvegarde et connecte automatiquement ses images et sons.\r\nEnregistrer demandera un nouveau fichier de travail pour préserver cette sauvegarde.\r\n', { flag: 'wx' });
     // A distinct name on every run keeps earlier snapshots, even within the same second.
     await fs.rename(staging, folder);
@@ -102,8 +132,8 @@ export async function campaignBackupLibrary(projectFile: string): Promise<string
   }
   if (!seen.has(PROJECT_FILE)) throw Error('Le projet manque dans le manifeste de sauvegarde.');
   const project = completeProject((await readJsonSource(path.join(folder, PROJECT_FILE), 32*1024*1024)).value);
-  for (const ref of campaignBackupAssets(project)) if (!seen.has(`${LIBRARY}/${ref.slice(10)}`)) throw Error('Ressource absente du manifeste de sauvegarde : '+ref);
   const library = await fs.realpath(path.join(folder, LIBRARY));
   if (!isWithin(folder, library) || !(await fs.stat(library)).isDirectory()) throw Error('Bibliothèque de sauvegarde invalide.');
+  await verifyBackupLibrary(project, library, seen);
   return library;
 }

@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useMemo } from "react";
+import { measureCinematic } from "../../shared/playback.js";
 import { flushSync } from "react-dom";
 import type { GameProject } from "../../shared/game/types.js";
 import type { CatalogLink } from "../../shared/presentation/types.js";
@@ -59,7 +60,6 @@ interface CinematicWorkspaceProps {
   selectedShot: Shot;
   selectedShotIndex: number;
   selectedShotNumber: string;
-  totalSeconds: number;
   assets: Asset[];
   library: LibrarySnapshot | null;
   tab: LibraryTab;
@@ -179,7 +179,6 @@ export function CinematicWorkspace({
   selectedShot,
   selectedShotIndex,
   selectedShotNumber,
-  totalSeconds,
   assets,
   library,
   tab,
@@ -267,6 +266,10 @@ export function CinematicWorkspace({
   onOpenCampaignStepFromContinuity,
 }: CinematicWorkspaceProps) {
   const { playback, mode: playbackMode, readyShot, advance, setMode } = preview;
+  const timing = useMemo(() => measureCinematic(doc), [doc]);
+  const shotTiming = timing.shots[playback?.shotIndex ?? selectedShotIndex] ?? timing.shots[selectedShotIndex];
+  const previewEnd = playbackMode === "auto" ? shotTiming.automatic : shotTiming.minimum;
+  const timecode = (seconds: number) => seconds.toFixed(1).replace(".", ",");
   const crossfadeDuration = playback ? shotCrossfadeDuration(doc, playback.shotIndex) : 0;
   const crossfadeShot = playback && playback.exitElapsed !== undefined && crossfadeDuration > 0
     ? doc.shots[playback.shotIndex + 1]
@@ -778,16 +781,14 @@ export function CinematicWorkspace({
                     />
                   </button>
                   <span className="timecode">
-                    {playback.exitElapsed !== undefined
-                      ? `${crossfadeShot ? "Fondu enchaîné" : shot.exitTransition?.type === "fade" ? "Fondu" : "Fondu sonore"} ${playback.exitElapsed.toFixed(1)} / ${(playback.exitDuration ?? shot.exitTransition?.duration ?? 0).toFixed(1)} s`
-                      : `${Math.min(playback.elapsed, shot.duration).toFixed(1)} / ${shot.duration.toFixed(1)} s`}
+                    {playbackMode === "manual"
+                      ? `${timecode(playback.elapsed)} s · manuel`
+                      : playback.elapsed > previewEnd + 1e-8
+                        ? `${timecode(playback.elapsed)} s`
+                        : `${timecode(playback.elapsed)} / ${timecode(previewEnd)} s`}
                   </span>
-                  <div className="playback-progress">
-                    <i
-                      style={{
-                        width: `${playback.exitElapsed !== undefined ? Math.min(100, (playback.exitElapsed / Math.max(0.01, playback.exitDuration ?? shot.exitTransition?.duration ?? 0)) * 100) : Math.min(100, (playback.elapsed / shot.duration) * 100)}%`,
-                      }}
-                    />
+                  <div className="playback-progress" title={playbackMode === "auto" ? "Durée automatique du plan" : "Durée minimale du plan"}>
+                    <i style={{ width: `${Math.min(100, (playback.elapsed / previewEnd) * 100)}%` }} />
                   </div>
                   <div
                     className="playback-mode-toggle"
@@ -838,7 +839,7 @@ export function CinematicWorkspace({
                       {playback.finished
                         ? "Lecture terminée"
                         : playback.exitElapsed !== undefined
-                          ? "Fondu de sortie"
+                          ? crossfadeShot ? "Fondu enchaîné" : shot.exitTransition?.type === "fade" ? "Fondu de sortie" : "Fondu sonore"
                           : "Autoplay actif"}
                     </span>
                   )}
@@ -958,7 +959,7 @@ export function CinematicWorkspace({
             selectedShot={selectedShot}
             selectedShotIndex={selectedShotIndex}
             selectedShotNumber={selectedShotNumber}
-            totalSeconds={totalSeconds}
+            timing={timing}
             assets={assets}
             playing={!!playback}
             locked={locked}
@@ -971,6 +972,7 @@ export function CinematicWorkspace({
           />
         </section>
         <Inspector
+          timing={shotTiming}
           generatePose={onGeneratePose}
           openAnimationWorkshop={onOpenAnimationWorkshop}
           generateAnimation={onGenerateAnimation}

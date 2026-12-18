@@ -97,13 +97,17 @@ test('compact tools and searchable catalogs keep the editor usable on a small sc
  await expect(page.getByLabel('Rechercher un niveau')).toHaveValue('');
  await expect(page.locator('.gd-level-items button')).toHaveCount(2);
  await page.locator('.studio-sections').getByRole('button',{name:/^Plantes/}).click();
- await page.getByLabel('Rechercher un personnage').fill('aloes');
+ for(const retired of ['aloes', 'lotus']){
+  await page.getByLabel('Rechercher un personnage').fill(retired);
+  await expect(page.locator('.gd-catalog > button')).toHaveCount(0);
+ }
+ await page.getByLabel('Rechercher un personnage').fill('sequoia');
  await expect(page.locator('.gd-catalog > button')).toHaveCount(1);
  await page.locator('.gd-catalog > button').click();
- await expect(page.getByRole('heading',{name:'Aloès',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Séquoia',exact:true})).toBeVisible();
  await page.getByLabel('Rechercher un personnage').fill('inexistant');
  await page.getByRole('button',{name:'Effacer la recherche'}).click();
- await expect(page.locator('.gd-catalog > button')).toHaveCount(28);
+ await expect(page.locator('.gd-catalog > button')).toHaveCount(26);
  await page.setViewportSize({width:1000,height:720});
  expect(await page.locator('.gd-body').evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThan(520);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(1000);

@@ -91,7 +91,7 @@ dialog.studio-dialog[open]:has(> .cinematics-browser) {
 }
 
 .cinematics-browser-table {
-  --film-columns: minmax(0, 1fr) minmax(128px, 16%) 64px 68px 318px;
+  --film-columns: minmax(0, 1fr) minmax(128px, 16%) 58px 200px 318px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -125,7 +125,7 @@ dialog.studio-dialog[open]:has(> .cinematics-browser) {
   padding-left: 57px;
 }
 
-.cinematics-browser-columns > :is(:nth-child(3), :nth-child(4)) {
+.cinematics-browser-columns > :nth-child(3) {
   text-align: right;
 }
 
@@ -307,6 +307,35 @@ dialog.studio-dialog[open]:has(> .cinematics-browser) {
   font-variant-numeric: tabular-nums;
 }
 
+.cinematics-browser-timing-head,
+.cinematics-browser-duration .timing-pair {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  text-align: center;
+  column-gap: 4px;
+}
+
+.cinematics-browser-duration .playback-timing {
+  text-align: center;
+  white-space: normal;
+  padding: 5px 0;
+}
+
+.cinematics-browser-duration .timing-reason {
+  font-size: 10px;
+  text-wrap: balance;
+}
+
+@media (min-width: 761px) {
+  .cinematics-browser-duration .timing-pair > span > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 .cinematics-browser-tools,
 .cinematics-browser-order {
   display: flex;
@@ -377,7 +406,7 @@ dialog.studio-dialog[open]:has(> .cinematics-browser) {
 
 @media (max-width: 1100px) {
   .cinematics-browser-table {
-    --film-columns: minmax(0, 1fr) minmax(114px, 17%) 57px 60px 190px;
+    --film-columns: minmax(0, 1fr) minmax(114px, 17%) 54px 162px 190px;
   }
 
   .cinematics-browser-columns,
@@ -417,7 +446,7 @@ dialog.studio-dialog[open]:has(> .cinematics-browser) {
   }
 
   .cinematics-browser-row {
-    grid-template-columns: minmax(0, 1fr) 57px 60px 190px;
+    grid-template-columns: minmax(0, 1fr) 54px 184px 190px;
     padding-bottom: 5px;
   }
 

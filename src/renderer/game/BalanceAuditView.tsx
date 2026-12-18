@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { PlaybackTiming } from "../components/PlaybackTiming.js";
 import { buildBalanceAudit } from "../../shared/balanceAudit.js";
 import type { GameProject } from "../../shared/game/types.js";
 import "./balanceAudit.css";
@@ -7,13 +8,6 @@ interface Props {
   project: GameProject;
   openPlant: (plantId: string) => void;
   openLevel: (levelId: string, tab: "waves" | "settings") => void;
-}
-
-function formatDuration(seconds: number): string {
-  if (seconds <= 0) return "0 s";
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return mins > 0 ? `${mins} min ${secs.toString().padStart(2, "0")} s` : `${secs} s`;
 }
 
 function formatNumber(value: number): string {
@@ -50,7 +44,8 @@ export function BalanceAuditView({ project, openPlant, openLevel }: Props) {
         <h1>Plantes, niveaux, économie & rythme</h1>
         <p>
           Ces tableaux se recalculent automatiquement à chaque modification des plantes,
-          ennemis, vagues ou cinématiques du projet.
+          ennemis, vagues ou cinématiques du projet. Les durées excluent les chargements.
+          En manuel, le rythme dépend du joueur.
         </p>
       </div>
 
@@ -81,14 +76,14 @@ export function BalanceAuditView({ project, openPlant, openLevel }: Props) {
         </div>
         <div className="gd-audit-kpi">
           <div className="gd-audit-kpi-label">Cinématiques du parcours</div>
-          <div className="gd-audit-kpi-value">
-            {audit.summary.playableCinematicsCount} film
-            {audit.summary.playableCinematicsCount > 1 ? "s" : ""}
-          </div>
-          <div className="gd-audit-kpi-sub">
-            {formatDuration(audit.summary.playableCinematicsDurationSec)} ·{" "}
+          <div className="gd-audit-kpi-sub gd-audit-film-count">
+            {audit.summary.playableCinematicsCount} film{audit.summary.playableCinematicsCount > 1 ? "s" : ""} ·{" "}
             {formatNumber(audit.summary.playableCinematicsWords)} mots
           </div>
+          <PlaybackTiming value={audit.summary.playableCinematicsTiming} whole />
+          {audit.summary.missingCinematicsCount > 0 && (
+            <small className="gd-audit-incomplete">Durées partielles · film introuvable dans le projet.</small>
+          )}
         </div>
       </section>
 
@@ -209,7 +204,7 @@ export function BalanceAuditView({ project, openPlant, openLevel }: Props) {
 
       <section className="gd-audit-section" aria-label="Tableau d’économie et de courbe des niveaux">
         <div className="gd-audit-section-head">
-          <h2>Courbe de difficulté, économie & rythme des niveaux</h2>
+          <h2>PV programmés, économie & rythme des niveaux</h2>
           <div className="gd-audit-filter" role="group" aria-label="Filtre des niveaux">
             <button
               className={levelFilter === "playable" ? "active" : ""}

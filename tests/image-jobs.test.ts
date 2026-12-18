@@ -105,6 +105,7 @@ async function fixture(
     });
     const result = {
       terrain: new TerrainGenerations({
+        compositionPath: path.join(library, "source.png"),
         queue,
         jobsRoot: path.join(base, "terrains"),
         generatedRoot: base,

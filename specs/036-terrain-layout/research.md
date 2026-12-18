@@ -1,0 +1,1 @@
+La grille indicative débordait de la zone de pose. La vue de base mesure 1280 × 720, avec 8 colonnes de 116 et 5 rangées de 82 à partir de (184, 150). Le contrôle doit aussi couvrir les indicateurs à gauche et les arrivées à droite. Le film 2 contient un écart antérieur hors périmètre, à exclure de la publication.

@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { atomicJson, isWithin, readJson } from './files.js';
+import { copyPreviewRuntime, includePreviewFile, inspectPreviewTree, invalidatePreviewIndex } from './previewRuntime.js';
 import { publishCampaign } from './campaignPublisher.js';
 import type { GameProject } from '../shared/game/types.js';
 
@@ -46,7 +47,7 @@ export function levelLaunchArguments(gameRoot:string,levelId:string):string[]{
  return['--path',gameRoot,'--',`--studio-level=${levelId}`,`--profile=${PREVIEW_PROFILE}`];
 }
 type SpawnLike=(command:string,args:string[],options:SpawnOptions)=>ChildProcess;
-export async function launchGodotLevel(executable:string,gameRoot:string,levelId:string,start:SpawnLike=spawn,onExit?:()=>void):Promise<void>{
+export async function launchGodotLevel(executable:string,gameRoot:string,levelId:string,start:SpawnLike=spawn,onExit?:(code:number|null)=>void):Promise<void>{
  const command=await validGodotExecutable(executable);if(!command)throw Error('Exécutable Godot introuvable.');
  const root=await validGameRoot(gameRoot);if(!root)throw Error('Projet Godot Lunaria introuvable.');
  const args=levelLaunchArguments(root,levelId);
@@ -68,9 +69,16 @@ async function resolvePreviewDirectory(directory: string): Promise<string> {
   }
 }
 
+async function publishPreview(project: GameProject, snapshot: string, libraryRoot: string) {
+  const { path, diff, cleanedOrphans } = await publishCampaign(project, snapshot, libraryRoot);
+  const mediaChanged = Boolean(diff.assetsAdded || diff.assetsUpdated || cleanedOrphans);
+  if (mediaChanged) await invalidatePreviewIndex(snapshot);
+  return { path, mediaChanged };
+}
+
 /** Copy the runtime into an owned, disposable directory. No link can write back
  * into the author's checkout. Cached imports are copies, just like media. */
-export async function prepareLevelPreview(project:GameProject,gameRoot:string,libraryRoot:string,previewsRoot:string,copyImports=true):Promise<{path:string;gameRoot:string;dispose:()=>Promise<void>}>{
+export async function prepareLevelPreview(project:GameProject,gameRoot:string,libraryRoot:string,previewsRoot:string,copyImports=true){
  const source=await validGameRoot(gameRoot);if(!source)throw Error('Projet Godot Lunaria introuvable.');
  const base=await resolvePreviewDirectory(path.resolve(previewsRoot));
  if(isWithin(source,base))throw Error('La copie temporaire doit être située hors du projet Godot.');
@@ -78,18 +86,22 @@ export async function prepareLevelPreview(project:GameProject,gameRoot:string,li
  const snapshot=await fs.mkdtemp(path.join(base,'level-'));
  const dispose=()=>fs.rm(snapshot,{recursive:true,force:true,maxRetries:5,retryDelay:200});
  try{
-  const options={recursive:true,force:false,errorOnExist:true,filter:async (file:string)=>{
-   const rel=path.relative(source,file).split(path.sep),first=rel[0];
-   if(['.git','tests','tools','docs','build','exports','work'].includes(first))return false;
-   if(first==='.godot'&&!copyImports)return false;
-   if(first==='.godot'&&rel.length>1&&!['imported','uid_cache.bin','.gdignore'].includes(rel[1]))return false;
-   if(path.basename(file)==='.lunaria-campaign-publish.lock')return false;
-   if((await fs.lstat(file)).isSymbolicLink())throw Error('Lien interdit dans la copie temporaire : '+file);
-   return true;
-  }};
-  for(const entry of await fs.readdir(source))await fs.cp(path.join(source,entry),path.join(snapshot,entry),options);
-  const result=await publishCampaign(project,snapshot,libraryRoot);
-  return {path:result.path,gameRoot:snapshot,dispose};
+  let sourceStamp: string | undefined;
+  if (copyImports) {
+    sourceStamp = await copyPreviewRuntime(source, snapshot);
+  } else {
+    // The Web export still gets a fresh copy without any local Godot imports.
+    const options = { recursive: true, force: false, errorOnExist: true, filter: async (file: string) => {
+      if (!includePreviewFile(path.relative(source, file), false)) return false;
+      if ((await fs.lstat(file)).isSymbolicLink()) throw Error('Lien interdit dans la copie temporaire : ' + file);
+      return true;
+    }};
+    for (const entry of await fs.readdir(source)) await fs.cp(path.join(source, entry), path.join(snapshot, entry), options);
+  }
+  const result = copyImports
+    ? await publishPreview(project, snapshot, libraryRoot)
+    : await publishCampaign(project, snapshot, libraryRoot);
+  return {path:result.path,gameRoot:snapshot,dispose,sourceStamp};
  }catch(error){await dispose();throw error;}
 }
 
@@ -103,4 +115,75 @@ export async function importPreview(executable:string,gameRoot:string):Promise<v
   child.once('error',error=>{clearTimeout(timer);reject(error);});
   child.once('close',code=>{clearTimeout(timer);if(code===0&&!/SCRIPT ERROR:/.test(output))resolve();else reject(Error('La préparation du jeu de test a échoué.\n'+output));});
  });
+}
+
+type Preview = Awaited<ReturnType<typeof prepareLevelPreview>>;
+interface IdlePreview {
+  preview: Preview;
+  key: string;
+  stamp: string;
+}
+
+/** One idle runtime per Studio session. A running game owns its directory exclusively. */
+export class LevelPreviewCache {
+  private idle?: IdlePreview;
+  private closed = false;
+
+  constructor(
+    private readonly folder: string,
+    private readonly importGame = importPreview,
+  ) {}
+
+  async prepare(project: GameProject, gameRoot: string, libraryRoot: string, executable: string) {
+    const source = await validGameRoot(gameRoot);
+    if (!source) throw Error('Projet Godot Lunaria introuvable.');
+    const engine = await fs.realpath(executable);
+    const stat = await fs.stat(engine, { bigint: true });
+    const key = JSON.stringify([source, libraryRoot, engine, String(stat.mtimeNs), String(stat.ctimeNs), String(stat.size)]);
+    const idle = this.idle;
+    this.idle = undefined;
+    let preview = idle?.preview;
+    let needsImport = true;
+    try {
+      if (preview && idle) {
+        const reusable = idle.key === key &&
+          await fs.realpath(preview.gameRoot).catch(() => null) === preview.gameRoot &&
+          (await inspectPreviewTree(source)).stamp === preview.sourceStamp &&
+          await inspectPreviewTree(preview.gameRoot, true).then(tree => tree.stamp === idle.stamp, () => false);
+        if (!reusable) {
+          await preview.dispose();
+          preview = undefined;
+        }
+      }
+      if (!preview) {
+        preview = await prepareLevelPreview(project, source, libraryRoot, this.folder);
+      } else {
+        // Always publish the current draft. JSON-only edits need no Godot editor pass.
+        needsImport = (await publishPreview(project, preview.gameRoot, libraryRoot)).mediaChanged;
+      }
+      if (needsImport) await this.importGame(engine, preview.gameRoot);
+      const stamp = (await inspectPreviewTree(preview.gameRoot, true)).stamp;
+      const ready = preview;
+      let released = false;
+      return {
+        ...ready,
+        release: async () => {
+          if (released) return;
+          released = true;
+          if (this.closed || this.idle) await ready.dispose();
+          else this.idle = { preview: ready, key, stamp };
+        },
+      };
+    } catch (error) {
+      await preview?.dispose();
+      throw error;
+    }
+  }
+
+  async close() {
+    this.closed = true;
+    const idle = this.idle;
+    this.idle = undefined;
+    await idle?.preview.dispose();
+  }
 }

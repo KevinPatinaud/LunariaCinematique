@@ -25,13 +25,14 @@ import {
 import { LevelRewardsOverview } from "./LevelRewardsOverview.js";
 import { LevelLunaEditor } from "./LevelLunaEditor.js";
 import { LevelObjectiveEditor } from "./LevelObjectiveEditor.js";
+import { LevelCalibration } from "./LevelCalibration.js";
 import { WaveEditor } from "./WaveEditor.js";
 import { EventEditor } from "./EventEditor.js";
 import { ImagePicker } from "../presentation/ImagePicker.js";
 import { Num } from "./BalanceEditor.js";
 import { api } from "../browserBridge.js";
 
-export type LevelDetailTab = "settings" | "waves" | "plants" | "events" | "lunas";
+export type LevelDetailTab = "settings" | "waves" | "plants" | "events" | "lunas" | "calibration";
 
 interface LevelsWorkspaceProps {
   project: GameProject;
@@ -367,6 +368,7 @@ export function LevelsWorkspace({
             {(
               [
                 ["settings", "Paramètres"],
+                ["calibration", "Calibrage"],
                 ["waves", "Vagues & ennemis"],
                 ["plants", "Plantes disponibles"],
                 ["events", "Événements"],
@@ -382,6 +384,9 @@ export function LevelsWorkspace({
               </button>
             ))}
           </nav>
+          <LevelCalibration key={project.id+":"+level.id} project={project} level={level}
+            open={detail==="calibration"} active={active} valid={!hasErrors} show={()=>setDetail("calibration")}
+            update={updateLevel} apply={levelChange}/>
           {detail === "settings" && (
             <>
               <div className="gd-form-grid">

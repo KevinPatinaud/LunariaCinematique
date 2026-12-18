@@ -1,4 +1,5 @@
 import { STAGE, copy, upgradeCinematicFormat, type Actor, type Box, type Bubble, type Cinematic, type Shot } from './model.js';
+import { composedLayout } from './bubbleComposition.js';
 import { graphemes } from './textSegments.js';
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 export const smooth = (t: number) => { const v = clamp(t, 0, 1); return v * v * (3 - 2 * v); };
@@ -47,6 +48,7 @@ export function wrapText(text: string, maxWidth: number, fontSize: number,
   return lines.length ? lines : [''];
 }
 export function bubbleLayout(bubble: Bubble) {
+  if (bubble.layoutMode) return composedLayout(bubble);
   const textured = bubble.style === 'simple' || bubble.style === 'ornate';
   const width = bubble.width * STAGE.width;
   const paper = bubble.kind === 'thought' && bubble.style === 'parchment';
@@ -74,11 +76,90 @@ export function bubbleLayout(bubble: Bubble) {
       else high = size - 1;
     }
   }
-  return { width, height, ...text, paddingX, paddingY, overflow: !fits(text) };
+  return { width, height, ...text, paddingX, paddingY, splitRecommended:false, overflow: !fits(text) };
 }
+
+// Keep the frame still during playback. Sample heads across the shot instead
+// of chasing the speaker every frame, which would move the text while reading.
+function placeComposed(shot: Shot, b: Bubble, width: number, height: number) {
+  if (b.kind === 'narration') return { x:(1600 - width) / 2, y:864 - height };
+  const maxX = 1536 - width, maxY = 864 - height;
+  const target = bubbleTarget(b, shot, shot.dialogueStart, true);
+  const x = clamp(b.x * 1600 + (b.width * 1600 - width) / 2, 64, maxX);
+  const y = clamp(b.y * 900 + (b.y * 900 < target.y ? b.height * 900 - height : 0), 36, maxY);
+  const times = [shot.dialogueStart, (shot.duration + shot.dialogueStart) / 2, shot.duration];
+  const targets = b.tail.mode === 'none' ? [] : b.tail.mode === 'manual' ? [target]
+    : [bubbleTarget(b,shot,0,false), ...times.map(t => bubbleTarget(b,shot,t,true))];
+  const heads: Box[] = [];
+  for (const actor of shot.actors) {
+    if (actor.role === 'prop' || !actor.opacity) continue;
+    for (const t of [-1, ...times]) {
+      const cam = cameraTransform(shot, Math.max(0,t));
+      const pose = t < 0 ? null : actorPose(actor,t);
+      if (pose && pose.opacity < .1) continue;
+      const center = actorAnchor(actor, t, t >= 0, .5, .22);
+      const scale = (pose?.scale ?? 1) * cam.zoom;
+      const w = actor.width * 1600 * scale * .55, h = actor.height * 900 * scale * .39;
+      heads.push({x:center.x * cam.zoom + cam.x - w/2, y:center.y * cam.zoom + cam.y - h/2, width:w, height:h});
+      if (!actor.movement?.enabled && !actor.motion && actor.entry.preset === 'none' && !actor.exit && shot.camera.preset === 'fixed') break;
+    }
+  }
+  let best = { x, y }, bestScore = Infinity;
+  function consider(left: number, top: number) {
+    left = clamp(left, 64, maxX);
+    top = clamp(top, 36, maxY);
+    let score = Math.hypot(left - x, top - y);
+    for (const p of targets) {
+      const gap = Math.hypot(Math.max(left - p.x, p.x - left - width, 0), Math.max(top - p.y, p.y - top - height, 0));
+      score += Math.max(0, 30 - gap) * 10000 + Math.max(0, gap - 90) * 1.6;
+    }
+    for (const head of heads) {
+      const dx = Math.min(left + width, head.x + head.width) - Math.max(left,head.x);
+      const dy = Math.min(top + height, head.y + head.height) - Math.max(top,head.y);
+      if (dx > 0 && dy > 0) score += 2000 + 50000 * dx * dy / (head.width * head.height);
+    }
+    if (score < bestScore) { bestScore = score; best = { x:left, y:top }; }
+  }
+  consider(x,y);
+  if (bestScore === 0) return best;
+  const xs = [x, 64, maxX, target.x-width/2, target.x-width-44, target.x+44, target.x-width+40, target.x-40];
+  const ys = [y, 36, maxY, target.y-height-44, target.y+44, target.y-height/2];
+  for (const left of xs) for (const top of ys) consider(left,top);
+  for (const head of heads) {
+    for (const left of xs) {
+      consider(left,head.y-height-8);
+      consider(left,head.y+head.height+8);
+    }
+    for (const top of ys) {
+      consider(head.x-width-8,top);
+      consider(head.x+head.width+8,top);
+    }
+  }
+  return best;
+}
+
+/** Commit derived coordinates together with the text, including on undoable edits. */
+export function composeShot(shot: Shot) {
+  for (const b of shot.bubbles) {
+    if (!b.layoutMode) continue;
+    const layout = composedLayout(b);
+    if (b.layoutMode === 'auto') {
+      const {x,y} = placeComposed(shot,b,layout.width,layout.height);
+      // Quantise subpixels so editing and republishing are byte-stable.
+      b.x = Math.round(x * 1000) / (STAGE.width * 1000);
+      b.y = Math.round(y * 1000) / (STAGE.height * 1000);
+      b.width = layout.width / STAGE.width;
+      b.height = layout.height / STAGE.height;
+    }
+    b.autoHeight = false;
+    b.lines = layout.lines.slice();
+  }
+}
+
 export function prepareCinematic(input: Cinematic): Cinematic {
   const cinematic = copy(input);
   upgradeCinematicFormat(cinematic);
+  cinematic.shots.forEach(composeShot);
   for (const shot of cinematic.shots) for (const bubble of shot.bubbles) {
     const layout = bubbleLayout(bubble);
     bubble.lines = layout.lines;

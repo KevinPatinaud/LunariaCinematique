@@ -72,8 +72,16 @@ contextBridge.exposeInMainWorld('lunariaGame', {
   backup:(project:unknown)=>ipcRenderer.invoke('game:backup',project),
   recover:(project:unknown,context:unknown)=>ipcRenderer.invoke('game:recover',project,context),clearRecovery:()=>ipcRenderer.invoke('game:clear-recovery'),
   testAbility:(project:unknown,sourceId:string,abilityId:string,targetId:string)=>ipcRenderer.invoke('game:test-ability',project,sourceId,abilityId,targetId),
+  calibrate:(project:unknown,levelId:string,options:unknown)=>ipcRenderer.invoke('game:calibrate',project,levelId,options),
+  stopCalibration:(id:string)=>ipcRenderer.invoke('game:stop-calibration',id),
+  onCalibrationProgress:(notify:(p:unknown)=>void)=>{
+    const listener=(_event:Electron.IpcRendererEvent,p:unknown)=>notify(p);
+    ipcRenderer.on('game:calibration-progress',listener);
+    return ()=>{ipcRenderer.removeListener('game:calibration-progress',listener);};
+  },
   playLevel:(project:unknown,levelId:string)=>ipcRenderer.invoke('game:play-level',project,levelId),
   build:(project:unknown,target:'windows'|'android')=>ipcRenderer.invoke('game:build',project,target),
+  importPlayAccount:()=>ipcRenderer.invoke('game:play-store-account'),
   preparePlayStoreRelease:(project:unknown)=>ipcRenderer.invoke('game:play-store-prepare',project),
   buildPlayStoreRelease:(project:unknown,request:PlayStoreReleaseRequest)=>ipcRenderer.invoke('game:play-store-build',project,request),
   onPlayStoreReleaseProgress:(callback:(progress:PlayStoreReleaseProgressEvent)=>void)=>{
@@ -98,7 +106,6 @@ contextBridge.exposeInMainWorld('lunariaGame', {
     ipcRenderer.on('game:publish-progress',listener);
     return()=>ipcRenderer.removeListener('game:publish-progress',listener);
   },
-  publishWeb:(project:unknown)=>ipcRenderer.invoke('game:publish-web',project),
   checkCampaign:(project:unknown)=>ipcRenderer.invoke('campaign:check',project),
   inspectMissingAssets:(refs:unknown)=>ipcRenderer.invoke('game:inspect-missing-assets',refs),
   restoreMissingAssets:(refs:unknown)=>ipcRenderer.invoke('game:restore-missing-assets',refs)

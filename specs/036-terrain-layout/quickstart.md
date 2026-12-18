@@ -1,0 +1,1 @@
+Dans Niveaux, ouvrir le générateur et comparer les grilles, bords et états. Exécuter npm run build, npm test et npm run test:e2e:built -- tests/e2e/terrain-generation.spec.ts dans le Studio. Dans le jeu, exécuter node tools/test.mjs --suite terrain_cleanup_visual puis la suite terrain_cleanup_smoke.

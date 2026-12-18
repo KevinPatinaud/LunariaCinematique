@@ -1,3 +1,7 @@
+import { PlayAccountStore } from './playAccount.js';
+import { PlayPublisher } from './playPublisher.js';
+import { PLAY_PRODUCTION_PACKAGE } from '../shared/game/types.js';
+import {CalibrationRunner,runOptions} from './levelCalibration.js';
 import {prepareCapabilityWorkshop,launchCapabilityWorkshop} from './capabilityWorkshop.js';
 import { app, BrowserWindow, dialog, ipcMain, protocol, net, session, nativeImage, safeStorage, shell, type IpcMainInvokeEvent } from 'electron';
 import { promises as fs, constants as fsConstants, watch, type FSWatcher } from 'node:fs';
@@ -11,10 +15,10 @@ import { GameDocuments } from './gameDocuments.js';
 import { createCampaignBackup, campaignBackupLibrary } from './campaignBackup.js';
 import { applyCampaignPlan, planCampaign, publishCampaign, type CampaignPlan } from './campaignPublisher.js';
 import { inspectRecoverableAssets, restoreAssetsFromGame } from './libraryRecovery.js';
-import { discoverGodot, installedGodotExecutables, launchGodotLevel, prepareLevelPreview, importPreview, loadGamePreviewSettings, saveGamePreviewSettings, validGameRoot, resolveSelectedGameRoot, validGodotExecutable, type GamePreviewSettings } from './gamePreview.js';
+import { discoverGodot, installedGodotExecutables, launchGodotLevel, LevelPreviewCache, importPreview, loadGamePreviewSettings, saveGamePreviewSettings, validGameRoot, resolveSelectedGameRoot, validGodotExecutable, type GamePreviewSettings } from './gamePreview.js';
 import { runGameBuild, simulateGameBuild, type GameBuildTarget } from './gameBuild.js';
 import {
-  PLAY_CONSOLE_URL,
+  playConsoleLink,
   playStorePaths,
   preparePlayStoreReleaseState,
   readAndroidPresetVersion,
@@ -24,7 +28,6 @@ import {
   validatePlayStoreVersionCode,
   validatePlayStoreVersionName,
 } from './playStoreRelease.js';
-import { firstWebLevel, publishFirstWebLevel, validWebsite } from './webPublication.js';
 import { runAndroidDeployment, type AdbCommand } from './androidDeployment.js';
 import { parseGameProject, parseGameDraft } from '../shared/game/validation.js';
 import { setContentArchived } from '../shared/game/contentArchives.js';
@@ -102,6 +105,9 @@ const jpgExports = new JpgExports();
 const appRoot = () => app.getAppPath();
 const rendererRoot = () => path.join(appRoot(), 'dist', 'renderer');
 const dataFile = (name: string) => path.join(app.getPath('userData'), name);
+const playAccount = new PlayAccountStore(dataFile('play-publisher.encrypted.json'), safeStorage);
+const calibration = new CalibrationRunner();
+const levelPreviews = new LevelPreviewCache(dataFile('level-previews'), e2e ? async () => {} : importPreview);
 const imageTaskQueue = new ImageTaskQueue();
 const aiSettings = new AiSettingsStore(
   dataFile('ai-settings.json'),
@@ -158,6 +164,7 @@ const backgroundCorrections = new BackgroundCorrections({
   },
 });
 const terrainGenerations = new TerrainGenerations({
+  compositionPath: path.join(appRoot(), 'resources', 'terrain-composition.png'),
   queue: imageTaskQueue,
   jobsRoot: dataFile('terrain-generations'), generatedRoot: codexImagesRoot(),
   generate: async task => {
@@ -478,41 +485,23 @@ function setupIpc() {
     await rememberPreview({gameRoot});
     return published;
   }));
-  handle('game:publish-web', value => withDeliveryOperation(async () => {
-    firstWebLevel(value);
-    const gameRoot = await choosePreviewGameRoot(await previewSettings());
-    if (!gameRoot) return null;
-    const executable = await chooseGodot(await previewSettings());
-    if (!executable) return null;
-    const settingsPath = dataFile('web-publication.json');
-    const saved = await readJson(settingsPath).catch(() => null) as { website?: string } | null;
-    let website = await validWebsite(typeof saved?.website === 'string' ? saved.website : '');
-    if (!website && !e2e) website = await validWebsite(path.resolve(gameRoot, '..', '..', 'LunariaWebsite'));
-    if (!website) {
-      const selection = await dialog.showOpenDialog(window!, { title: 'Choisir le dossier LunariaWebsite', properties: ['openDirectory'] });
-      if (selection.canceled || !selection.filePaths[0]) return null;
-      website = await validWebsite(selection.filePaths[0]);
-      if (!website) throw Error('Choisis le dépôt LunariaWebsite avec les outils d’export et de publication Web.');
-    }
-    // The desktop tests may only execute tools inside their own profile.
-    if (e2e && !isWithin(await fs.realpath(app.getPath('userData')), website)) throw Error('Le site de test doit être dans le profil isolé.');
-    await atomicJson(settingsPath, { website });
-    return publishFirstWebLevel(value, {
-      website, gameRoot, libraryRoot: root, godot: executable, work: dataFile('web-publications'), allowLive: !e2e,
-      confirm: async (title, destination, canPublishLive) => {
-        const { response } = await dialog.showMessageBox(window!, {
-          type: 'question', title: 'Publier le premier niveau sur le Web',
-          message: `« ${title} » est prêt. Où veux-tu le publier ?`,
-          detail: `Site local : ${destination}.\n${canPublishLive
-            ? 'La mise en ligne remplace la démo jouable sur savelunaria.com.'
-            : 'Pour publier en ligne, le lecteur Godot Web et sa configuration Nginx doivent être installés sur savelunaria.com.'}`,
-          buttons: ['Annuler', 'Mettre à jour le site local', ...(canPublishLive ? ['Publier sur savelunaria.com'] : [])],
-          cancelId: 0, defaultId: 0, noLink: true,
-        });
-        return response === 1 ? 'local' : response === 2 && canPublishLive ? 'live' : null;
-      },
+  handle('game:stop-calibration',id=>{
+    if(typeof id==='string' && id) calibration.stop(id);
+  });
+  handle('game:calibrate',async(value,levelId,rawOptions)=>{
+    if(typeof levelId!=='string')throw Error('Niveau à analyser invalide.');
+    const options=runOptions(rawOptions);
+    const {preview}=previewProject(value,levelId);
+    return calibration.run(preview,levelId,options,async()=>{
+      const settings=await previewSettings();
+      const root=options.automatic?await resolveConfiguredGameRoot():await choosePreviewGameRoot(settings);
+      if(!root)return null;
+      const executable=options.automatic?await detectGodotExecutable(settings):await chooseGodot(await previewSettings());
+      return executable?{root,executable}:null;
+    },dataFile('calibration'),progress=>{
+      if(window&&!window.isDestroyed())window.webContents.send('game:calibration-progress',progress);
     });
-  }));
+  });
   handle('game:test-ability',async(value,sourceId,abilityId,targetId)=>{
     if(typeof sourceId!=='string'||typeof abilityId!=='string'||typeof targetId!=='string'||[sourceId,abilityId,targetId].some(id=>!id||id.length>100))throw Error('Choix de capacité invalide.');
     const gameRoot=await choosePreviewGameRoot(await previewSettings());if(!gameRoot)return null;
@@ -526,11 +515,12 @@ function setupIpc() {
     const {preview,level}=previewProject(value,rawLevelId),settings=await previewSettings();
     const gameRoot=await choosePreviewGameRoot(settings);if(!gameRoot)return null;
     const executable=await chooseGodot(await previewSettings());if(!executable)return null;
-    const staged=await prepareLevelPreview(preview,gameRoot,root,dataFile('level-previews'));
+    const staged=await levelPreviews.prepare(preview,gameRoot,root,executable);
     try{
       if(!e2e){
-        await importPreview(executable,staged.gameRoot);
-        await launchGodotLevel(executable,staged.gameRoot,level.id,undefined,()=>{void staged.dispose().catch(()=>undefined);});
+        await launchGodotLevel(executable, staged.gameRoot, level.id, undefined, code => {
+          void (code === 0 ? staged.release() : staged.dispose()).catch(() => undefined);
+        });
       }
       return{path:staged.path,levelId:level.id,title:level.title,gameRoot:staged.gameRoot,executable,simulated:e2e};
     }catch(error){await staged.dispose();throw error;}
@@ -542,6 +532,16 @@ function setupIpc() {
     const executable=await chooseGodot(await previewSettings());if(!executable)return null;
     await publishCampaign(project,gameRoot,root);
     return e2e?simulateGameBuild(gameRoot,target):runGameBuild(gameRoot,executable,target);
+  }));
+  handle('game:play-store-account',()=>withDeliveryOperation(async()=>{
+    if(e2e)return 'studio@simulation.iam.gserviceaccount.com';
+    if(process.platform!=='win32')throw Error('La publication Google Play nécessite Windows.');
+    const selection=await dialog.showOpenDialog(window!,{
+      title:'Importer la clé du compte de service Google Play',
+      properties:['openFile'],filters:[{name:'Clé JSON Google Cloud',extensions:['json']}],
+    });
+    if(selection.canceled||!selection.filePaths[0])return null;
+    return playAccount.importFile(selection.filePaths[0]);
   }));
   handle('game:play-store-prepare',async value=>{
     const project=parseGameProject(value),libraryRoot=root,settings=await previewSettings();
@@ -555,16 +555,19 @@ function setupIpc() {
       gameRoot:preparation.gameRoot,
       createdAt:Date.now(),
     });
-    return {planId,...preparation};
+    const publisherEmail=e2e?undefined:await playAccount.load().then(account=>account.client_email,()=>undefined);
+    return {planId,...preparation,publisherEmail};
   });
   handle('game:play-store-build',(value,rawRequest)=>withDeliveryOperation(async()=>{
     if(!rawRequest||typeof rawRequest!=='object')throw Error('Requête Google Play invalide.');
     const req=rawRequest as {
       planId?:unknown;requestId?:unknown;versionCode?:unknown;versionName?:unknown;
-      releaseNotes?:unknown;updatePresetVersion?:unknown;pruneOrphans?:unknown;
+      releaseNotes?:unknown;updatePresetVersion?:unknown;pruneOrphans?:unknown;publishToProduction?:unknown;
     };
     if(typeof req.planId!=='string'||!req.planId)throw Error('Plan de publication invalide.');
     if(typeof req.requestId!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(req.requestId))throw Error('Identifiant de requête invalide.');
+    if(req.publishToProduction!==undefined&&typeof req.publishToProduction!=='boolean')throw Error('Option de publication invalide.');
+    const production=req.publishToProduction===true;
     const versionCode=validatePlayStoreVersionCode(req.versionCode);
     const versionName=validatePlayStoreVersionName(req.versionName);
     const releaseNotes=typeof req.releaseNotes==='string'?req.releaseNotes.slice(0,500):'';
@@ -592,12 +595,23 @@ function setupIpc() {
     const executable=e2e?'simulated-godot':await chooseGodot(await previewSettings());
     if(!executable)throw Error('Exécutable Godot introuvable.');
 
+    const {packageName}=await readAndroidPresetVersion(playStorePaths(gameRoot).presetsPath);
+    const expected={packageName,versionCode,versionName};
+    let publisher:PlayPublisher|undefined;
+    if(production){
+      if(packageName!==PLAY_PRODUCTION_PACKAGE)throw Error('Seul le jeu '+PLAY_PRODUCTION_PACKAGE+' peut être publié.');
+      emit({phase:'play-access',message:'Vérification de l’accès et des versions Google Play…'});
+      if(!e2e){
+        if(process.platform!=='win32')throw Error('La publication Google Play nécessite Windows.');
+        publisher=new PlayPublisher(await playAccount.load());
+        await publisher.checkAccess(expected);
+      }
+    }
     emit({phase:'publish',message:'Synchronisation de la campagne et des médias dans le jeu…'});
     const published=await applyCampaignPlan(plan,gameRoot,{pruneOrphans});
     await rememberPreview({gameRoot});
 
-    const {packageName}=await readAndroidPresetVersion(playStorePaths(gameRoot).presetsPath);
-    return e2e
+    const build=await (e2e
       ? simulatePlayStoreBuild({
           gameRoot,versionCode,versionName,packageName,releaseNotes,
           levels:published.levels,films:published.films,steps:published.steps,
@@ -606,7 +620,13 @@ function setupIpc() {
       : runPlayStoreBuild({
           gameRoot,godotExecutable:executable,versionCode,versionName,packageName,
           releaseNotes,updatePresetVersion,onProgress:emit,
-        });
+        }));
+    if(publisher){
+      build.publication=await publisher.publish(build,expected,emit);
+    }else if(production&&e2e){
+      build.publication={status:'simulated',message:'Simulation de publication en production. Aucun envoi à Google.'};
+    }
+    return build;
   }));
   handle('game:play-store-reveal',async filePath=>{
     const gameRoot=await resolveConfiguredGameRoot();
@@ -615,7 +635,9 @@ function setupIpc() {
     if(!e2e)shell.showItemInFolder(safeFile);
   });
   handle('game:play-store-console',async()=>{
-    if(!e2e)await shell.openExternal(PLAY_CONSOLE_URL);
+    if(e2e)return;
+    const account=await readJson(dataFile('play-console-account.json'),1024).catch(()=>undefined);
+    await shell.openExternal(playConsoleLink(account));
   });
   handle('game:deploy-android',async(value,requestId)=>withDeliveryOperation(async()=>{
     if(typeof requestId!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(requestId))throw Error('Requête de déploiement invalide.');
@@ -938,7 +960,8 @@ function createWindow() {
     webPreferences: { preload: path.join(appRoot(), 'dist', 'preload', 'index.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true } });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
-  window.webContents.on('render-process-gone', () => { rendererAlive = false; });
+  window.webContents.on('render-process-gone', () => { calibration.stop(); rendererAlive = false; });
+  window.on('closed',()=>calibration.stop());
   window.on('close', event => {
     if (allowClose || !rendererAlive) return;
     // Always give the renderer a chance to flush an edit/debounced recovery, even in the same frame.
@@ -965,4 +988,4 @@ else {
     createWindow();
   }).catch(error => { console.error(error); app.quit(); });
 }
-app.on('window-all-closed', () => { watcher?.close(); clearTimeout(changeTimer); void Promise.all([backgroundCorrections.close(), terrainGenerations.close(), poseGenerations.close(), animationGenerations.close(), gifAdaptations.close()]).finally(() => app.quit()); });
+app.on('window-all-closed', () => { watcher?.close(); clearTimeout(changeTimer); void Promise.all([levelPreviews.close().catch(() => undefined), backgroundCorrections.close(), terrainGenerations.close(), poseGenerations.close(), animationGenerations.close(), gifAdaptations.close()]).finally(() => app.quit()); });

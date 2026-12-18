@@ -2,6 +2,8 @@ import React, { useMemo } from "react";
 import { musicRange } from "../../shared/cinematicAudio.js";
 import type { Asset, Cinematic, Shot } from "../../shared/model.js";
 import type { ShotTemplate } from "../../shared/studio.js";
+import type { measureCinematic } from "../../shared/playback.js";
+import { durationLabel, timingHint, PlaybackTiming } from "../components/PlaybackTiming.js";
 import { Icon } from "../components/Icon.js";
 
 interface StoryboardStripProps {
@@ -10,7 +12,7 @@ interface StoryboardStripProps {
   selectedShot: Shot;
   selectedShotIndex: number;
   selectedShotNumber: string;
-  totalSeconds: number;
+  timing: ReturnType<typeof measureCinematic>;
   assets: Asset[];
   playing: boolean;
   locked: boolean;
@@ -28,7 +30,7 @@ export function StoryboardStrip({
   selectedShot,
   selectedShotIndex,
   selectedShotNumber,
-  totalSeconds,
+  timing,
   assets,
   playing,
   locked,
@@ -48,13 +50,10 @@ export function StoryboardStrip({
   return (
     <section className="storyboard">
       <div className="storyboard-heading">
-        <div>
+        <div className="storyboard-timing">
           <Icon name="layers" size={15} />
-          <strong>LES PLANS</strong>
-          <span>
-            {doc.shots.length} plan{doc.shots.length > 1 ? "s" : ""} ·{" "}
-            {totalSeconds.toFixed(0)} s minimum
-          </span>
+          <strong>{doc.shots.length} PLAN{doc.shots.length > 1 ? "S" : ""}</strong>
+          <PlaybackTiming value={timing.total} compact />
         </div>
         <div
           className="shot-order-controls"
@@ -133,6 +132,7 @@ export function StoryboardStrip({
           }}
         >
           {doc.shots.map((s, index) => {
+            const duration = timing.shots[index];
             const backgroundAsset = s.background.asset
               ? assetByRef.get(s.background.asset)
               : undefined;
@@ -151,6 +151,7 @@ export function StoryboardStrip({
                 disabled={disabled}
                 data-testid={`shot-card-${index}`}
                 data-shot-id={s.id}
+                title={timingHint(duration)}
                 onClick={() => onSelectShot(s.id)}
                 onDragStart={(e) => {
                   e.dataTransfer.setData("application/x-lunaria-shot", s.id);
@@ -183,7 +184,10 @@ export function StoryboardStrip({
                   <span className="shot-number">
                     {String(index + 1).padStart(2, "0")}
                   </span>
-                  <span className="shot-duration">{s.duration} s</span>
+                  <span className="shot-duration">
+                    <span>Min. {durationLabel(duration.minimum)}</span>
+                    <span>Auto {durationLabel(duration.automatic)}</span>
+                  </span>
                   {hasAudio && (
                     <span
                       className="shot-audio-badge"

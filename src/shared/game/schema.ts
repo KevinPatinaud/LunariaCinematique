@@ -42,8 +42,8 @@ export const GAME_SCHEMA: Rule = {
       "properties": {
         "plants": {
           "type": "array",
-          "minItems": 27,
-          "maxItems": 28,
+          "minItems": 25,
+          "maxItems": 26,
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -83,12 +83,10 @@ export const GAME_SCHEMA: Rule = {
                   "nettle",
                   "acacia",
                   "baobab",
-                  "aloe",
                   "papyrus",
                   "hibiscus",
                   "lavender",
                   "bamboo",
-                  "lotus",
                   "ginger",
                   "chrysanthemum",
                   "mangrove",
@@ -448,7 +446,7 @@ export const GAME_SCHEMA: Rule = {
           "allowedPlants": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 28,
+            "maxItems": 26,
             "items": {
               "type": "string",
               "maxLength": 100,

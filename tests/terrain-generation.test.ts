@@ -6,7 +6,9 @@ import os from 'node:os';
 import { newCinematic, newShot } from '../src/shared/model.js';
 import { seedProject } from './fixtures/seed40.js';
 import { precedingTerrainReferences, terrainGenerationPrompt, type TerrainGenerationRequest } from '../src/shared/terrainGeneration.js';
-import { TerrainGenerations, type TerrainGenerator } from '../src/main/terrainGenerations.js';
+import { terrainRatio } from '../src/shared/terrainLayout.js';
+import { busyTerrainLanes, terrainGuide } from "../src/main/terrainGuide.js";
+import { TerrainGenerations, terrainInputs, type TerrainGenerator } from '../src/main/terrainGenerations.js';
 
 test('terrain references follow campaign order and the last decorated shot, excluding archived films', () => {
   const project = seedProject(), first = newCinematic(), previous = newCinematic(), archived = newCinematic();
@@ -42,17 +44,42 @@ test('a preceding empty or unintegrated film does not borrow an older unrelated 
 const request: TerrainGenerationRequest = { ref: 'library://source.webp', levelTitle: 'La serre', instructions: 'Garder les dalles.', codexModel: 'test-model' };
 test('terrain prompt requests a new playable image with the supplied author context', () => {
   const prompt = terrainGenerationPrompt(request);
-  assert.match(prompt, /5 allées horizontales et 8 colonnes/); assert.match(prompt, /16:9/);
+  assert.match(prompt, /5 allées horizontales et 8 colonnes/); assert.match(prompt, /19,5:9/);
   assert.match(prompt, /Aucun personnage/); assert.match(prompt, /Garder les dalles/); assert.match(prompt, /image_gen/);
-  assert.match(prompt,/1672 × 941/);assert.match(prompt,/moins de 1 %/);
+  assert.match(prompt,/1848 × 851/);assert.match(prompt,/moins de 1 %/);
+  assert.match(prompt,/Lumière douce/);
+  assert.match(prompt,/ombres diffuses/);
+  assert.doesNotMatch(prompt,/sol vide|fins liserés/);
+  assert.match(terrainGenerationPrompt(request,'restored'), /grain fin/);
+});
+test('panoramic and legacy terrain sizes allow only native pixel rounding', () => {
+  for (const [width, height] of [[1848,851],[1847,851],[1600,720],[1680,720],[1672,941]]) {
+    assert.ok(terrainRatio({width, height}));
+  }
+  assert.equal(terrainRatio({width: 1024, height: 768}), undefined);
+  assert.equal(terrainRatio({width: 1536, height: 1024}), undefined);
+});
+test('the 21:9 generation guide centers the same board and keeps the entrance clear', async () => {
+  const sharp = (await import('sharp')).default;
+  const {data,info} = await sharp(await terrainGuide(true)).greyscale().raw().toBuffer({resolveWithObject:true});
+  assert.equal(info.width, 1680);
+  assert.equal(data[150*info.width + 296],255);
+  assert.ok(data[150*info.width + 295] < 100);
+  const prompt = terrainGenerationPrompt({...request,aiProvider:'gemini'});
+  assert.match(prompt,/21:9/);
+  assert.match(prompt,/x=296–1412, y=130–580/);
 });
 async function fixture(run: (context: { base: string; library: string; source: string; create: (generate?: TerrainGenerator) => TerrainGenerations }) => Promise<void>) {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), 'lunaria-terrain-')), library = path.join(base, 'library'), source = path.join(library, 'source.webp');
   await fs.mkdir(library); await fs.writeFile(source, 'original');
+  const compositionPath = path.join(base, 'composition.png');
+  await fs.writeFile(compositionPath, 'composition');
   const services: TerrainGenerations[] = [];
   const create = (generate: TerrainGenerator = async task => { const output = path.join(task.folder, 'generated.png'); await fs.writeFile(output, task.state === 'polluted' ? 'terrain' : 'restored'); return output; }) => { const service = new TerrainGenerations({
-    jobsRoot: path.join(base, 'jobs'), generatedRoot: path.join(base, 'codex-images'), generate,
-    inspect: bytes => bytes.toString() === 'square' ? { width: 900, height: 900 } : { width: 1600, height: 900 }, png: bytes => bytes, finalize: bytes => bytes,
+    compositionPath, jobsRoot: path.join(base, 'jobs'), generatedRoot: path.join(base, 'codex-images'), generate,
+    inspect: bytes => bytes.toString() === 'square' ? { width: 900, height: 900 }
+      : bytes.toString() === 'wide' ? { width: 1848, height: 851 } : { width: 1600, height: 900 },
+    png: bytes => bytes, finalize: bytes => bytes,
   }); services.push(service); return service; };
   try { await run({ base, library, source, create }); } finally { await Promise.all(services.map(service => service.close())); await fs.rm(base, { recursive: true, force: true }); }
 }
@@ -92,6 +119,17 @@ test('source copies, outside paths and wrong aspect ratios cannot become terrain
     assert.equal((await finished(service, start.id)).status, 'failed', kind);
     await assert.rejects(service.apply(library, start.id), /pas prêt/);
   }
+}));
+test('cleaning cannot stretch a 16:9 result onto the panoramic terrain', () => fixture(async ({library,create}) => {
+  const service = create(async task => {
+    const file = path.join(task.folder, 'output.png');
+    await fs.writeFile(file, task.state === 'polluted' ? 'wide' : 'restored');
+    return file;
+  });
+  const job = await finished(service,(await service.start(library,request)).id);
+  assert.equal(job.status,'failed');
+  assert.match(job.message,/même cadrage/);
+  assert.deepEqual(await fs.readdir(library),['source.webp']);
 }));
 test('cancellation wins against a late generator completion', () => fixture(async ({ library, create }) => {
   let release!: () => void; let done!: () => void;
@@ -167,3 +205,73 @@ test('cancelling the cleaning step prevents a late complete pair from becoming r
  assert.equal(service.get(job.id).status,'cancelled');assert.equal(service.get(job.id).restoredCandidateUrl,undefined);
  await assert.rejects(service.apply(library,job.id),/pas prêt/);assert.deepEqual(await fs.readdir(library),['source.webp']);
 }));
+
+test('the two passes keep lane ends clear and only the initial pass stages a guide', () =>
+  fixture(async ({ create, library }) => {
+    const sharp = (await import('sharp')).default;
+    const service = create(async task => {
+      if (task.state === 'polluted') {
+        assert.ok(task.guidePath && task.compositionPath);
+        assert.deepEqual(terrainInputs(task),[task.compositionPath,task.inputPath,task.guidePath]);
+        assert.equal(await fs.readFile(task.compositionPath,'utf8'),'composition');
+        const {data, info} = await sharp(task.guidePath).greyscale().raw().toBuffer({resolveWithObject:true});
+        assert.equal(info.width,1560);
+        assert.equal(info.height,720);
+        const pixel = (x:number,y:number) => data[y * info.width + x];
+        for (const y of [130,191,273,355,437,519,579]) {
+          assert.equal(pixel(236,y),255);
+          assert.equal(pixel(1351,y),255);
+          assert.ok(pixel(235,y)<100);
+          assert.ok(pixel(1352,y)<100);
+        }
+        assert.ok(pixel(650,129)<100 && pixel(650,580)<100);
+      } else {
+        assert.equal(task.guidePath, undefined);
+        assert.equal(task.compositionPath, undefined);
+        assert.equal(terrainInputs(task),task.inputPath);
+        assert.equal(await fs.readFile(task.inputPath, 'utf8'),'polluted');
+      }
+      const result = path.join(task.folder, 'result.png');
+      await fs.writeFile(result, task.state);
+      return result;
+    });
+    const job=await finished(service,(await service.start(library,request)).id);
+    assert.equal(job.status,'ready',job.message);
+    for(const state of ['polluted','restored'] as const) {
+      const prompt=terrainGenerationPrompt(request,state);
+      assert.match(prompt,/x=324–1252, y=150–560/);
+      assert.match(prompt,/x=236–1352, y=130–580/);
+      assert.match(prompt,/matière|matériau/);
+    }
+    assert.match(terrainGenerationPrompt(request),/image 3 en noir et blanc/);
+  }));
+
+test('a provider returning a copy of the layout cannot offer it as a terrain', () =>
+  fixture(async ({create, library}) => {
+    const service=create(async task=>{
+      const output=path.join(task.folder,'result.png');
+      await fs.copyFile(task.guidePath!,output);
+      return output;
+    });
+    const job=await finished(service,(await service.start(library,request)).id);
+    assert.equal(job.status,'failed');
+    assert.match(job.message,/gabarit/);
+  }));
+
+test('terrain review separates the lane edges from peripheral decoration', async () => {
+  const sharp = (await import('sharp')).default;
+  const width=1280, height=720;
+  const pixels=Buffer.alloc(width*height,100);
+  const review = async () => busyTerrainLanes(await sharp(pixels,{raw:{width,height,channels:1}}).png().toBuffer());
+  function stripes(left:number,top:number) {
+    for(let y=top;y<top+50;y++)for(let x=left;x<left+50;x++) pixels[y*width+x]=x%2*255;
+  }
+  // Soft soil grain alone must not trigger the same warning as a sharp obstruction.
+  for (let y=250;y<300;y++) for (let x=445;x<475;x++) pixels[y*width+x] = x%2 ? 90 : 110;
+  stripes(200,40);
+  assert.deepEqual(await review(),[]);
+  stripes(110,165); stripes(545,330); stripes(1150,497);
+  assert.deepEqual(await review(),[1,3,5]);
+  for (let y=250;y<310;y++) for (let x=445;x<515;x++) pixels[y*width+x] = x%2 ? 90 : 110;
+  assert.deepEqual(await review(),[1,2,3,5]);
+});
