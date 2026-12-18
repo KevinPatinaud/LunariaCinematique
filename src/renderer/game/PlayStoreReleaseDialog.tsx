@@ -6,7 +6,8 @@ import {
   formatPlayStoreReleaseNotes,
   type PlayStoreReleaseNoteTone,
 } from '../../shared/game/playStoreReleaseNotes.js';
-import { PLAY_PRODUCTION_PACKAGE } from '../../shared/game/types.js';
+import { PLAY_PRODUCTION_PACKAGE, type PlayPublication, type PlayStoreReleaseResult } from '../../shared/game/types.js';
+import { Icon } from '../components/Icon.js';
 import { StudioDialog } from '../components/StudioDialog.js';
 import type { PlayStoreDialogState } from './ProjectDelivery.js';
 import './playStoreReleaseDialog.css';
@@ -36,6 +37,50 @@ const PRODUCTION_STEPS = [
   ['play-submit', 'Production'],
   ['play-status', 'État'],
 ] as const;
+
+const PUBLICATION_TITLES: Record<PlayPublication['status'], string> = {
+  review: 'Google Play examine ta version',
+  published: 'Version publiée sur Google Play',
+  submitted: 'Version envoyée à Google Play',
+  action: 'Vérifie la version dans la Play Console',
+  unknown: 'Envoi à Google Play non confirmé',
+  failed: 'Envoi à Google Play interrompu',
+  simulated: 'Simulation de déploiement',
+};
+
+function BundleDetails({ result }: { result: PlayStoreReleaseResult }) {
+  return (
+    <div className="gd-ps-bundle">
+      <code className="gd-ps-artifact" title={result.artifact}>
+        {result.artifact}
+      </code>
+      <div className="gd-ps-badges" aria-label="Contrôles de conformité Google Play">
+        <span className="ok">Signature ✓</span>
+        <span className="ok">API cible {result.targetSdk} ✓</span>
+        <span className="ok">
+          {result.pageAlignment === 'PAGE_ALIGNMENT_16K' ? 'Pages 16 Ko ✓' : result.pageAlignment}
+        </span>
+        <span className="ok">
+          {result.permissions.length === 0
+            ? '0 permission ✓'
+            : `${result.permissions.length} permission(s)`}
+        </span>
+        <span>
+          {result.levels} niveau{result.levels > 1 ? 'x' : ''} · {result.films} film
+          {result.films > 1 ? 's' : ''}
+        </span>
+      </div>
+      <p className="gd-ps-sha">
+        SHA-256 : <code>{result.sha256}</code>
+      </p>
+      {result.releaseNotes && (
+        <div className="gd-ps-notes-preview" aria-label="Aperçu des notes de version">
+          {result.releaseNotes}
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface PlayStoreReleaseDialogProps {
   onImportAccount: () => void;
@@ -84,10 +129,19 @@ export function PlayStoreReleaseDialog({
   const busy = state.status === 'preparing' || state.status === 'running' || Boolean(state.importingAccount);
   const production = state.publishToProduction;
   const steps = production ? PRODUCTION_STEPS : RELEASE_STEPS;
-  const publication = state.result?.publication;
-  const attention = publication && ['unknown', 'action', 'failed'].includes(publication.status);
   const prep = state.preparation;
-  const result = state.result;
+  const result = state.status === 'success' ? state.result : null;
+  // A missing receipt after an automatic submission must never invite a second upload.
+  const publication: PlayPublication | undefined = result?.publication ?? (production && result ? {
+    status: 'unknown',
+    message: 'Vérifie le statut de cette version dans la Play Console avant tout nouvel envoi.',
+  } : undefined);
+  const attention = publication && ['unknown', 'action', 'failed'].includes(publication.status);
+  const pending = publication?.status === 'review' || publication?.status === 'submitted';
+  const modeTitle = production ? 'Déploiement automatique sur Google Play' : 'Déploiement manuel sur Google Play';
+  const title = publication ? PUBLICATION_TITLES[publication.status]
+    : result ? 'Fichier prêt pour Google Play Console'
+    : state.status === 'preparing' ? 'Préparation pour Google Play…' : modeTitle;
   const orphanTotal = prep
     ? prep.campaignDiff.orphanFilms + prep.campaignDiff.orphanVersionedAssets
     : 0;
@@ -136,10 +190,10 @@ export function PlayStoreReleaseDialog({
 
   return (
     <StudioDialog
-      title="Préparer pour Google Play (.aab)"
+      title={title}
       onClose={onClose}
       disabled={busy}
-      wide
+      wide={!publication}
     >
       <div className="gd-play-store-dialog">
         {state.status === 'preparing' && (
@@ -157,7 +211,7 @@ export function PlayStoreReleaseDialog({
                 {Math.floor(elapsed / 60)} min {String(elapsed % 60).padStart(2, '0')} s
               </span>
             </div>
-            <ol className="gd-ps-steps" aria-label="Étapes de création du bundle Google Play">
+            <ol className="gd-ps-steps" aria-label={modeTitle}>
               {steps.map(([phase, label], index) => (
                 <li
                   key={phase}
@@ -187,81 +241,53 @@ export function PlayStoreReleaseDialog({
           </div>
         )}
 
-        {state.status === 'success' && result && (
-          <div className="gd-ps-success" role="status">
-            <div className="gd-ps-success-head">
-              <strong>Bundle Google Play signé et vérifié</strong>
-              <span>
-                v{result.versionName} (code {result.versionCode}) ·{' '}
-                {(result.bytes / 1048576).toFixed(1)} Mo
-              </span>
-            </div>
-            <code className="gd-ps-artifact" title={result.artifact}>
-              {result.artifact}
-            </code>
-            <div className="gd-ps-badges" aria-label="Contrôles de conformité Google Play">
-              <span className="ok">Signature ✓</span>
-              <span className="ok">API cible {result.targetSdk} ✓</span>
-              <span className="ok">
-                {result.pageAlignment === 'PAGE_ALIGNMENT_16K' ? 'Pages 16 Ko ✓' : result.pageAlignment}
-              </span>
-              <span className="ok">
-                {result.permissions.length === 0
-                  ? '0 permission ✓'
-                  : `${result.permissions.length} permission(s)`}
-              </span>
-              <span>
-                {result.levels} niveau{result.levels > 1 ? 'x' : ''} · {result.films} film
-                {result.films > 1 ? 's' : ''}
-              </span>
-            </div>
-            <p className="gd-ps-sha">
-              SHA-256 : <code>{result.sha256}</code>
-            </p>
-            <div className="gd-ps-next-step">
-              {publication ? (
-                <div className={attention ? 'gd-ps-error' : 'gd-ps-receipt'} role={attention ? 'alert' : 'status'}>
-                  <strong>{publication.status === 'failed' ? 'Publication interrompue · AAB conservé' : 'Google Play · Production'}</strong>
-                  <p>{publication.message}</p>
+        {result && (
+          <>
+            <section
+              className="gd-ps-receipt"
+              data-status={publication?.status ?? 'manual'}
+              role={attention ? 'alert' : 'status'}
+            >
+              <Icon name={attention ? 'warning' : pending ? 'clock' : publication ? 'check' : 'file'} size={24} />
+              <div>
+                <div className="gd-ps-receipt-head">
+                  <strong>{publication ? 'Déploiement automatique · Production' : 'Déploiement manuel'}</strong>
+                  <span>v{result.versionName} (code {result.versionCode})</span>
                 </div>
-              ) : (
-                <>
-                  <h3>Fichier prêt pour Google Play Console</h3>
-                  <p>Tu peux importer ce fichier <code>.aab</code> dans la Console et y coller tes notes de version.</p>
-                </>
-              )}
-              {Boolean(result.releaseNotes) && (
-                <div className="gd-ps-notes-preview" aria-label="Aperçu des notes de version">
-                  {result.releaseNotes}
-                </div>
-              )}
-              <div className="gd-ps-next-actions">
-                <button
-                  type="button"
-                  className="button primary"
-                  onClick={onRevealArtifact}
-                >
-                  Ouvrir le dossier du .aab
-                </button>
-                <button
-                  type="button"
-                  className="button subtle"
-                  onClick={onOpenConsole}
-                >
-                  Ouvrir Google Play Console
-                </button>
-                {Boolean(result.releaseNotes) && (
-                  <button
-                    type="button"
-                    className="button subtle"
-                    onClick={() => void copyNotes()}
-                  >
-                    {copiedNotes ? 'Notes copiées ✓' : 'Copier les notes de version'}
-                  </button>
+                {publication ? (
+                  <>
+                    <p>{publication.message}</p>
+                    {pending && <p>Tu peux fermer cette fenêtre. Aucun fichier à importer.</p>}
+                    {publication.status === 'failed' && <p>Le fichier signé est conservé sur ton ordinateur.</p>}
+                  </>
+                ) : (
+                  <p>
+                    Le Studio n’a rien envoyé à Google. Importe le fichier <code>.aab</code> signé dans la Play Console
+                    {result.releaseNotes ? ', puis colle les notes de version.' : '.'}
+                  </p>
                 )}
               </div>
-            </div>
-          </div>
+            </section>
+            {publication ? (
+              <details className="gd-ps-details">
+                <summary>Détails du fichier{result.releaseNotes && ' et notes de version'} · {(result.bytes / 1048576).toFixed(1)} Mo</summary>
+                <BundleDetails result={result} />
+                {publication.status === 'failed' && (
+                  <button type="button" className="button subtle" onClick={onRevealArtifact}>
+                    Ouvrir le dossier du .aab
+                  </button>
+                )}
+              </details>
+            ) : (
+              <section className="gd-ps-manual">
+                <div className="gd-ps-receipt-head">
+                  <strong>Bundle Google Play signé et vérifié</strong>
+                  <span>{(result.bytes / 1048576).toFixed(1)} Mo</span>
+                </div>
+                <BundleDetails result={result} />
+              </section>
+            )}
+          </>
         )}
 
         {prep && (state.status === 'ready' || state.status === 'error') && (
@@ -458,6 +484,7 @@ export function PlayStoreReleaseDialog({
                   onChange={event => onFieldChange({ publishToProduction: event.target.checked })} />
                 <strong>Publier sur Google Play</strong>
               </label>
+              {!production && <p>Le Studio crée uniquement le fichier signé. Tu l’importeras toi-même dans la Play Console.</p>}
               {production && (
                 <>
                   <p>Production · 100 % des joueurs. Le Studio enverra automatiquement la version {state.versionName} (code {state.versionCode}) et ses notes après vérification. Google peut examiner la mise à jour avant sa diffusion.</p>
@@ -483,9 +510,26 @@ export function PlayStoreReleaseDialog({
         )}
 
         <footer className="gd-ps-actions">
+          {result && !publication && (
+            <>
+              <button type="button" className="button primary" onClick={onRevealArtifact}>
+                Ouvrir le dossier du .aab
+              </button>
+              {result.releaseNotes && (
+                <button type="button" className="button subtle" onClick={() => void copyNotes()}>
+                  {copiedNotes ? 'Notes copiées ✓' : 'Copier les notes de version'}
+                </button>
+              )}
+            </>
+          )}
+          {result && (
+            <button type="button" className={attention ? 'button primary' : 'button subtle'} onClick={onOpenConsole}>
+              Ouvrir Google Play Console
+            </button>
+          )}
           <button
             type="button"
-            className="button subtle"
+            className={publication && !attention ? 'button primary' : 'button subtle'}
             disabled={busy}
             onClick={onClose}
           >

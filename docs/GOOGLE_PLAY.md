@@ -1,8 +1,11 @@
 # Publier Lunaria depuis le Studio sous Windows
 
-Dans **Niveaux → Publier → Préparer pour Google Play (.aab)**, vérifie la version et les notes destinées aux joueurs. Sans cocher la nouvelle option, le Studio construit uniquement le fichier signé. Ce choix revient à chaque ouverture.
+Dans **Niveaux → Publier → Préparer pour Google Play (.aab)**, vérifie la version et les notes destinées aux joueurs. La fenêtre s’ouvre toujours en mode manuel.
 
-Coche **Publier sur Google Play**, puis clique sur **Construire et publier en production**. Ce clic autorise l’envoi immédiat de cette version en production pour tous les joueurs éligibles. Il n’y a ni canal intermédiaire ni autre confirmation. Laisse le Studio ouvert pendant l’opération.
+- **Déploiement manuel** — Laisse **Publier sur Google Play** décoché. Le Studio crée le fichier signé. À la fin, ouvre son dossier, copie les notes et importe le fichier dans la Play Console.
+- **Déploiement automatique** — Coche **Publier sur Google Play**, puis clique sur **Construire et publier en production**. Ce clic autorise l’envoi immédiat de cette version en production pour tous les joueurs éligibles. Il n’y a ni canal intermédiaire ni autre confirmation. Laisse le Studio ouvert pendant l’opération.
+
+Après un envoi automatique, le titre indique le dernier état connu. Si Google examine la version, tu peux fermer la fenêtre sans importer de fichier. Pour suivre l’examen ou effectuer une action demandée par Google, ouvre la Play Console. Déplie les détails pour consulter le fichier signé et les notes de version.
 
 ## Préparer l’accès une fois
 

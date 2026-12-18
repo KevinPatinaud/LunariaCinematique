@@ -1,5 +1,6 @@
 .gd-play-store-dialog {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 
@@ -322,21 +323,72 @@
   overflow: auto;
 }
 
-.gd-ps-success {
-  padding: 14px;
+.gd-ps-receipt {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 16px;
   border-radius: 9px;
   border: 1px solid #6b9e6c;
   background: #1c3123;
-  display: grid;
-  gap: 10px;
+  color: #c7f7cc;
 }
 
-.gd-ps-success-head {
+.gd-ps-receipt[data-status="review"],
+.gd-ps-receipt[data-status="submitted"] {
+  border-color: #9c8958;
+  background: #302d1f;
+  color: #f5d894;
+}
+
+.gd-ps-receipt[role="alert"] {
+  border-color: #b38061;
+  background: #40261e;
+  color: #ffcab2;
+}
+
+.gd-ps-receipt-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  color: #ebffec;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+}
+
+.gd-ps-receipt-head span {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-dialog .gd-ps-receipt p {
+  margin: 6px 0 0;
+  color: #f0f1e7;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.gd-ps-details summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: #c0d0b4;
+  padding: 5px 0;
+}
+
+.gd-ps-details[open] summary {
+  margin-bottom: 10px;
+}
+
+.gd-ps-details button {
+  margin-top: 10px;
+}
+
+.gd-ps-manual,
+.gd-ps-bundle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
 }
 
 .gd-ps-artifact {
@@ -376,24 +428,6 @@
   overflow-wrap: anywhere;
 }
 
-.gd-ps-next-step {
-  padding-top: 10px;
-  border-top: 1px solid #35543e;
-  display: grid;
-  gap: 8px;
-}
-
-.gd-ps-next-step h3 {
-  margin: 0;
-  font-size: 13px;
-  color: #f4e6b8;
-}
-
-.gd-ps-next-step p {
-  margin: 0;
-  color: #cde2d0;
-}
-
 .gd-ps-notes-preview {
   padding: 10px 12px;
   border-radius: 7px;
@@ -404,12 +438,6 @@
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.gd-ps-next-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .gd-ps-note {
@@ -460,18 +488,13 @@
   flex: 1 1 280px;
 }
 
-.gd-ps-production [role="alert"],
-.gd-ps-next-step .gd-ps-error p {
+.gd-ps-production [role="alert"] {
   color: #ffcab2;
-}
-
-.gd-ps-receipt {
-  display: grid;
-  gap: 5px;
 }
 
 .gd-ps-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
   padding-top: 4px;

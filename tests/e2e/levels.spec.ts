@@ -324,7 +324,7 @@ test('publication native choisit le projet Godot et ne modifie que le contenu de
  expect(document.title).toBe('Campagne publiée');expect(await fs.readFile(path.join(game,'art.png'),'utf8')).toBe('sentinel');
  expect(JSON.parse(await fs.readFile(path.join(game,'content/design/game_content.json.bak'),'utf8')).title).toBe(seedProject().title);
 });
-test('Play Store release dialog syncs campaign, updates export_presets and builds verified AAB',async()=>{
+async function preparePlayStoreFixture() {
  const repository=path.join(temp,'play-store-repo'),game=path.join(repository,'game');
  const outDir=path.join(repository,'build','android','play-store');
  for(const folder of ['content/design','app/controllers','domain/logic','domain/presentation'])await fs.mkdir(path.join(game,folder),{recursive:true});
@@ -336,16 +336,30 @@ test('Play Store release dialog syncs campaign, updates export_presets and build
  await fs.writeFile(path.join(outDir,'Lunaria-17-verification.json'),JSON.stringify({manifest:{versionName:'7.2.0'},signatureVerified:true}));
  await app.evaluate(({dialog},game)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[game]});},game);
 
+ return outDir;
+}
+
+async function openPlayStoreDialog() {
  await page.locator('.gd-delivery > summary').click();
  await page.getByRole('button',{name:'Préparer pour Google Play (.aab)',exact:true}).click();
- const dialog=page.getByRole('dialog',{name:'Préparer pour Google Play (.aab)'});
- await expect(dialog).toBeVisible();
+ const dialog=page.getByRole('dialog').filter({has:page.locator('.gd-play-store-dialog')});
+ await expect(dialog).toHaveAccessibleName('Déploiement manuel sur Google Play');
+ await expect(dialog.getByRole('checkbox',{name:'Publier sur Google Play'})).not.toBeChecked();
+ return dialog;
+}
+
+test('Play Store release dialog syncs campaign, updates export_presets and builds verified AAB',async()=>{
+ const outDir=await preparePlayStoreFixture();
+ const dialog=await openPlayStoreDialog();
  await expect(dialog).toContainText('com.savelunaria.game');
  await expect(dialog).toContainText('Dernier bundle local : code 17 (7.2.0)');
  await expect(dialog.getByLabel('Code de version (versionCode)')).toHaveValue('18');
  await expect(dialog.getByLabel('Nom de version affiché (versionName)')).toHaveValue('7.2.1');
  const publish=dialog.getByRole('checkbox',{name:'Publier sur Google Play'});
- await expect(publish).not.toBeChecked();
+ await publish.check();
+ await expect(dialog).toHaveAccessibleName('Déploiement automatique sur Google Play');
+ await publish.uncheck();
+ await expect(dialog).toHaveAccessibleName('Déploiement manuel sur Google Play');
  const notesField=dialog.getByLabel('Notes de version (français · pour Play Console)');
  await expect(notesField).toHaveValue(/La serre de Lunaria continue de fleurir/);
  await expect(dialog.getByRole('button',{name:/Botanique/})).toHaveAttribute('aria-pressed','true');
@@ -355,7 +369,10 @@ test('Play Store release dialog syncs campaign, updates export_presets and build
  await dialog.getByRole('button',{name:'Synchroniser et construire le .aab signé',exact:true}).click();
 
  await expect(dialog).toContainText('Bundle Google Play signé et vérifié');
- await expect(dialog).toContainText('Fichier prêt pour Google Play Console');
+ await expect(dialog).toHaveAccessibleName('Fichier prêt pour Google Play Console');
+ await expect(dialog).toContainText('Le Studio n’a rien envoyé à Google.');
+ await expect(dialog.getByRole('button',{name:'Copier les notes de version'})).toBeVisible();
+ await dialog.screenshot({path:test.info().outputPath('play-manual.png')});
  await expect(dialog).not.toContainText('Simulation de publication');
  await expect(dialog.getByLabel('Aperçu des notes de version')).toContainText('Journal de la serre');
  await expect(dialog).toContainText('Signature ✓');
@@ -368,16 +385,11 @@ test('Play Store release dialog syncs campaign, updates export_presets and build
 
  const aab=path.join(outDir,'Lunaria-Founder-Edition-18.aab');
  expect((await fs.stat(aab)).size).toBeGreaterThan(0);
- const presets=await fs.readFile(path.join(game,'export_presets.cfg'),'utf8');
+ const presets=await fs.readFile(path.join(temp,'play-store-repo','game','export_presets.cfg'),'utf8');
  expect(presets).toContain('version/code=18');
  expect(presets).toContain('version/name="7.2.1"');
 
- const reopen=async()=>{
-   await page.locator('.gd-delivery > summary').click();
-   await page.getByRole('button',{name:'Préparer pour Google Play (.aab)',exact:true}).click();
-   await expect(publish).not.toBeChecked();
- };
- await reopen();
+ await openPlayStoreDialog();
  await publish.check();
  const submit=dialog.getByRole('button',{name:'Construire et publier en production'});
  await expect(submit).toBeDisabled();
@@ -389,10 +401,55 @@ test('Play Store release dialog syncs campaign, updates export_presets and build
  await dialog.screenshot({path:test.info().outputPath('play-production.png')});
  await submit.click();
  await expect(dialog).toContainText('Simulation de publication en production. Aucun envoi à Google.');
+ await expect(dialog).toHaveAccessibleName('Simulation de déploiement');
+ await expect(dialog.getByRole('button',{name:/Ouvrir le dossier|Copier les notes/})).toHaveCount(0);
+ await dialog.locator('summary').click();
  await expect(dialog.getByLabel('Aperçu des notes de version')).toHaveText('Nouveaux niveaux dans la serre.');
  await expect(dialog).not.toContainText('Fichier prêt pour Google Play Console');
  expect((await fs.stat(path.join(outDir,'Lunaria-Founder-Edition-19.aab'))).size).toBeGreaterThan(0);
  await dialog.locator('footer').getByRole('button',{name:'Fermer',exact:true}).click();
- await reopen();
+ await openPlayStoreDialog();
  await expect(dialog.getByRole('button',{name:'Synchroniser et construire le .aab signé'})).toBeEnabled();
+});
+
+test('Play Store displays the production status without asking for another upload', async () => {
+  await preparePlayStoreFixture();
+  const cases = [
+    ['review', 'Google Play examine ta version', 'Version soumise en production et en cours d’examen par Google.'],
+    ['published', 'Version publiée sur Google Play', 'Google Play confirme la publication en production.'],
+    ['submitted', 'Version envoyée à Google Play', 'La disponibilité publique reste à confirmer par Google.'],
+    ['action', 'Vérifie la version dans la Play Console', 'Version approuvée. La mise en ligne attend ta validation dans la Play Console.'],
+    ['unknown', 'Envoi à Google Play non confirmé', 'Vérifie la Play Console avant tout nouvel envoi.'],
+    ['failed', 'Envoi à Google Play interrompu', 'Envoi refusé par Google.'],
+    ['missing', 'Envoi à Google Play non confirmé', 'Vérifie le statut de cette version'],
+  ] as const;
+  for (const [status, title, message] of cases) {
+    await app.evaluate(({ ipcMain }, { status, message }) => {
+      ipcMain.removeHandler('game:play-store-build');
+      ipcMain.handle('game:play-store-build', (_event, _project, request) => ({
+        ...request, artifact: 'Lunaria.aab', bytes: 122305922, targetSdk: 36, permissions: [],
+        pageAlignment: 'PAGE_ALIGNMENT_16K', levels: 11, films: 12, sha256: 'a'.repeat(64),
+        publication: status === 'missing' ? undefined : { status, message },
+      }));
+    }, { status, message });
+    const dialog = await openPlayStoreDialog();
+    await dialog.getByRole('checkbox', { name: 'Publier sur Google Play' }).check();
+    await dialog.getByRole('button', { name: 'Importer la clé JSON' }).click();
+    await dialog.getByRole('button', { name: 'Construire et publier en production' }).click();
+    await expect(dialog).toHaveAccessibleName(title);
+    const attention = ['action', 'failed', 'unknown', 'missing'].includes(status);
+    await expect(dialog.getByRole(attention ? 'alert' : 'status')).toContainText(message);
+    await expect(dialog).toContainText('v7.2.1 (code 18)');
+    await expect(dialog.locator('footer .primary')).toHaveText(attention ? 'Ouvrir Google Play Console' : 'Fermer');
+    await expect(dialog.getByRole('button', { name: /Ouvrir le dossier|Copier les notes/ })).toHaveCount(0);
+    await expect(dialog.getByLabel('Aperçu des notes de version')).toBeHidden();
+    if (status === 'review' || status === 'submitted') {
+      await expect(dialog).toContainText('Tu peux fermer cette fenêtre.');
+    }
+    await dialog.screenshot({ path: test.info().outputPath('play-' + status + '.png') });
+    await dialog.locator('summary').click();
+    await expect(dialog.getByLabel('Aperçu des notes de version')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Ouvrir le dossier du .aab' })).toHaveCount(status === 'failed' ? 1 : 0);
+    await dialog.locator('footer').getByRole('button', { name: 'Fermer' }).click();
+  }
 });
