@@ -34,6 +34,8 @@ async function openProjectFilm(film=fixture(),projectFile=path.join(temp,'effect
   await app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});},projectFile);
   await page.getByRole('button',{name:'Actions du fichier projet'}).click();await page.getByRole('button',{name:'Ouvrir un projet…',exact:true}).click();
   await expect(page.getByLabel('Nom du plan',{exact:true})).toHaveValue('Plan de test');
+  // The shot renders before the project unlocks its keyboard shortcuts.
+  await expect(page.getByRole('button',{name:'Enregistrer le projet',exact:true})).toBeEnabled();
 }
 async function saveProjectFilm():Promise<Cinematic> {
   await page.getByRole('button',{name:'Enregistrer le projet',exact:true}).click();
