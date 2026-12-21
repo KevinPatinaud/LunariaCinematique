@@ -40,6 +40,30 @@ async function save(){
  await expect(page.locator('.gd-message')).toContainText('enregistrés');
  return JSON.parse(await fs.readFile(target,'utf8'));
 }
+test('balanced lane preview resamples without writing the illustrated lanes', async()=>{
+ await page.getByRole('button',{name:'Vagues & ennemis',exact:true}).click();
+ const lane=page.getByLabel('Allée du groupe 1',{exact:true});
+ await expect(lane.getByRole('option',{name:'Aléatoire équilibré',exact:true})).toHaveCount(1);
+ await lane.selectOption('-1');
+ const count=page.getByLabel('Nombre du groupe 1',{exact:true});
+ await count.fill('20');
+ await count.press('Tab');
+ const preview=page.getByRole('img',{name:'Planning d’apparition sur les cinq allées'});
+ // The other groups still have their authored lanes and interleave with these arrivals.
+ const rows=()=>preview.locator('g').filter({hasText:'(exemple)'}).locator('circle').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('cy')));
+ await expect.poll(async()=>(await rows()).length).toBe(20);
+ const before=await rows();
+ expect(new Set(before.slice(0,5)).size).toBe(5);
+ await page.getByRole('button',{name:'Autre tirage',exact:true}).click();
+ await expect.poll(rows).not.toEqual(before);
+ const after=await rows();
+ for(let i=0;i<20;i+=5)expect(new Set(after.slice(i,i+5)).size).toBe(5);
+ await page.getByLabel('Temps de l’aperçu des arrivées').press('End');
+ expect(await rows()).toEqual(after);
+ const data=await save();
+ expect(data.levels[0].waves[0].groups[0]).toMatchObject({lane:-1,count:20});
+ expect(JSON.stringify(data)).not.toContain('previewLane');
+});
 test('choisir une image de terrain différente pour chaque niveau',async()=>{
  await page.getByRole('button',{name:'Paramètres',exact:true}).click();
  const terrain=page.getByRole('region',{name:'Terrain du niveau'});
@@ -295,10 +319,21 @@ test('Desktop and Android builds sync the project and produce their artifacts',a
  await fs.writeFile(path.join(game,'content/design/game_content.json'),'{}');
  await app.evaluate(({dialog},game)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[game]});},game);
  await page.locator('.gd-delivery > summary').click();await page.getByRole('button',{name:'Exporter pour PC',exact:true}).click();
+ const preview=page.getByRole('dialog',{name:'Exporter sur PC'});
+ await expect(preview).toContainText('Jeu local à actualiser');
+ await expect(preview).toContainText(await fs.realpath(game));
+ await expect(preview).toContainText('Aucun envoi vers Google Play');
+ await preview.getByRole('button',{name:'Annuler'}).click();
+ expect(await fs.readFile(path.join(game,'content/design/game_content.json'),'utf8')).toBe('{}');
+ await expect(fs.stat(path.join(repository,'build/windows/Lunaria.exe'))).rejects.toThrow();
+ await page.locator('.gd-delivery > summary').click();await page.getByRole('button',{name:'Exporter pour PC',exact:true}).click();
+ await preview.getByRole('button',{name:'Synchroniser et exporter sur PC'}).click();
  await expect(page.locator('.gd-message')).toContainText('Export PC terminé');
+ const before=(await fs.stat(path.join(game,'content/design/game_content.json'))).mtimeMs;
  await expect.poll(()=>fs.stat(path.join(repository,'build/windows/Lunaria.exe')).then(s=>s.size)).toBeGreaterThan(0);
  await page.locator('.gd-delivery > summary').click();await page.getByRole('button',{name:'Exporter pour Android',exact:true}).click();
  await expect(page.locator('.gd-message')).toContainText('Export Android terminé');
+ expect((await fs.stat(path.join(game,'content/design/game_content.json'))).mtimeMs).toBe(before);
  await expect.poll(()=>fs.stat(path.join(repository,'build/android/Lunaria.apk')).then(s=>s.size)).toBeGreaterThan(0);
  const published=JSON.parse(await fs.readFile(path.join(game,'content/design/game_content.json'),'utf8'));
  expect(published.title).toBe(seedProject().title);

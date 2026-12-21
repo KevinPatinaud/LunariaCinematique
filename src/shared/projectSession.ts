@@ -34,6 +34,7 @@ export type ProjectLocation = {
   mode: "cinematics" | "levels";
   filmId?: string;
   shotId?: string;
+  selectionIds?: string[];
   section?: string;
   levelId?: string;
   species?: string;
@@ -92,7 +93,7 @@ export class ProjectSession {
   private closing = false;
   private draftFlusher?: () => void;
   private listeners = new Set<() => void>();
-  private locations = new WeakMap<object, ProjectLocation>();
+  private locations = new WeakMap<object, { before: ProjectLocation; after: ProjectLocation }>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private recoveryQueue: Promise<unknown> = Promise.resolve();
   private bootPromise: Promise<void> | undefined;
@@ -151,7 +152,12 @@ export class ProjectSession {
     this.location = location;
   }
   locationOf(command: object) {
-    return this.locations.get(command);
+    return this.locations.get(command)?.before;
+  }
+  recordFilmResult(command: object, shotId: string, selectionIds: string[]) {
+    const positions = this.locations.get(command);
+    if (positions?.before.mode === "cinematics")
+      positions.after = { ...positions.after, shotId, selectionIds: [...selectionIds] };
   }
   boundary() {
     this.pendingBoundary = false;
@@ -177,9 +183,12 @@ export class ProjectSession {
     const history = historyReducer(before, action);
     if (history === before) return;
     this.pendingBoundary = false;
-    if (action.type === "commit" || action.type === "execute")
-      this.locations.set(history.undoCommands.at(-1)!, { ...location });
-    const navigate = target && this.locations.get(target);
+    if (action.type === "commit" || action.type === "execute") {
+      const command = history.undoCommands.at(-1)!;
+      this.locations.set(command, { before: { ...location }, after: { ...location } });
+    }
+    const positions = target && this.locations.get(target);
+    const navigate = action.type === "redo" ? positions?.after : positions?.before;
     this.patch({
       history,
       dirty: JSON.stringify(history.present) !== this.saved,

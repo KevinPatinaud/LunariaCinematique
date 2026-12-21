@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { Actor, Asset } from '../../shared/model.js';
-import { enemyChoices, newId, type GameProject } from '../../shared/game/types.js';
+import { speciesChoices, newId, type GameProject } from '../../shared/game/types.js';
 import { type ActorAnimation } from '../../shared/presentation/types.js';
 import { animationOwnerId, isCinematicAnimation } from '../../shared/presentation/ownership.js';
 import { newAnimation } from '../../shared/presentation/factories.js';
@@ -33,17 +33,14 @@ export function CharacterAnimationWorkshopDialog({
   onClose: () => void;
 }) {
   const catalog = project.presentation!;
-  const allSpecies = useMemo(
-    () => [...project.balance.plants, ...enemyChoices(project.balance.enemies, initialSpeciesId)],
-    [project.balance.plants, project.balance.enemies, initialSpeciesId],
-  );
   const initialClip = catalog.animations.find(clip => clip.id === initialAnimationId && isCinematicAnimation(clip));
-  const requestedOwner = (initialClip && animationOwnerId(project, initialClip)) || initialSpeciesId;
-  const inferred = requestedOwner
-    ? allSpecies.find(item => item.id === requestedOwner)
-    : actor
-      ? inferActorSpecies(actor, project)
-      : allSpecies[0];
+  const requestedOwner = (initialClip && animationOwnerId(project, initialClip)) || initialSpeciesId || actor?.animation?.speciesId;
+  const allSpecies = useMemo(
+    () => speciesChoices(project.balance, requestedOwner),
+    [project.balance, requestedOwner],
+  );
+  const inferredId = requestedOwner || (actor && inferActorSpecies(actor, project)?.id);
+  const inferred = allSpecies.find(item => item.id === inferredId);
 
   const [speciesId, setSpeciesId] = useState(inferred?.id ?? allSpecies[0]?.id ?? '');
   const owner = species(project, speciesId) ?? allSpecies[0];

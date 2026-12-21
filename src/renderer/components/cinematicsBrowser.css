@@ -1,3 +1,27 @@
+.cinematics-browser-row .dialogue-match {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(118px, auto) 1fr auto;
+  gap: 12px;
+  align-items: center;
+  text-align: left;
+  padding: 10px 12px;
+  margin: 0 0 6px 42px;
+  border: 1px solid #40563e;
+  border-radius: 6px;
+  background: #19251d;
+  color: #e8ebde;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.dialogue-match strong, .dialogue-match b { color: #c4dca8; font-size: 12px; }
+.dialogue-match mark { background: #e5cd8e; color: #162317; border-radius: 2px; }
+.cinematics-browser-row .dialogue-match:is(:hover, :focus-visible) {
+  background: #33452e;
+  border-color: #b6d38e;
+}
+
 dialog.studio-dialog[open]:has(> .cinematics-browser) {
   display: flex;
   flex-direction: column;

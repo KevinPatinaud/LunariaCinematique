@@ -161,6 +161,12 @@ Fragment ajouté à un acteur :
 
 Les nouveaux presets de `motion` gardent exactement les bornes, pivots et délais existants. Le recul respecte le miroir de l’image. Les calculs sont déterministes et n’emploient aucun générateur aléatoire par image. Sources : `textSegments.ts`, `textAnimation.ts`, `motion.ts`, et leurs ports dans l’addon. Exemple complet : `examples/animations_texte.cinematic.json`.
 
+### Dernier souffle
+
+Le préréglage associe `bubbleEntry.preset = "lastBreath"` (0,8 s) et `textAnimation.reveal = "fade"` (1,2 s). Le cadre, la pointe et le texte se posent sur sept pixels logiques et apparaissent ensemble. La durée du fondu du texte règle le premier mot. Les suivants se fondent progressivement, avec une respiration après une virgule ou une fin de phrase. Le passage à la ligne seul ne change pas le rythme. Choisir un autre mode de révélation conserve l’animation du cadre.
+
+En automatique, le temps de lecture commence après l’apparition complète. Le fondu de sortie a la même durée que l’entrée et s’ajoute à la lecture. En manuel la bulle reste visible jusqu’à l’avance. La réduction des animations dans Godot supprime la descente.
+
 ## Effets d’acteur supplémentaires — 2 octobre 2026
 
 Ces valeurs complètent les préréglages précédents pour les personnages, ennemis et objets et exigent `schemaVersion: 3` au minimum. Elles transforment l’image entière, y compris lorsqu’une animation de catalogue fournit l’image courante. Elles n’exigent aucun nouvel asset et conservent les réglages de durée, délai, intensité, sens et répétition existants.
@@ -186,7 +192,7 @@ Les copies du schéma et du lecteur doivent inclure ces nouvelles valeurs ; une 
 
 ## Extensions courantes : bulles, fin de plan, audio et catalogue v4
 
-`bubbles[].bubbleEntry` contient un `preset` parmi none/pop/left/right/burst/shake/bounce et une `duration`, distincts de `textAnimation`. Sa présence relève de l’extension v3. Sans réglage, les anciennes bulles gardent l’entrée douce par défaut du lecteur.
+`bubbles[].bubbleEntry` contient un `preset` parmi none/pop/left/right/burst/shake/bounce/lastBreath et une `duration`, distincts de `textAnimation`. Sa présence relève de l’extension v3. Sans réglage, les anciennes bulles gardent l’entrée douce par défaut du lecteur.
 
 `shot.endAdvance` est conservé dans le schéma pour compatibilité de lecture ; les plans s'enchaînent désormais toujours automatiquement lorsque la durée minimale et les dialogues sont terminés. La sortie visuelle `exitTransition` et les fondus sonores sont pris en compte avant de changer de plan.
 

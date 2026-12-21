@@ -58,7 +58,7 @@ test("old documents and recovery drafts gain rules at import, while an incomplet
   assert.ok(parseGameProject(p).balance.enemies.every((e) => e.rules));
   assert.ok(parseGameDraft(p).balance.enemies.every((e) => e.rules));
 });
-for (const id of ["poubelle", "plaque", "cigarette", "thorn_knot", "collector"])
+for (const id of ["poubelle", "plaque", "cigarette", "thorn_knot", "collector", "newspaper"])
   test(
     "duplicated " +
       id +

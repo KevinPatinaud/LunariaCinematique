@@ -848,7 +848,7 @@ func _draw_background(canvas: CanvasItem, shot: Dictionary, bounds: Rect2, elaps
 		var visible_size: Vector2 = bounds.size / ratio
 		canvas.draw_texture_rect_region(texture, bounds, Rect2((dimensions - visible_size) / 2.0, visible_size))
 
-func _draw_frame(canvas: CanvasItem, style: String, texture: Texture2D, rect: Rect2) -> void:
+func _draw_frame(canvas: CanvasItem, style: String, texture: Texture2D, rect: Rect2, opacity: float) -> void:
 	var s: Dictionary = FRAME_SPECS[style]
 	var factor: float = minf(s["scale"], minf(rect.size.x / (s["left"] + s["right"] + 100.0), rect.size.y / (s["top"] + s["bottom"] + 100.0)))
 	var dx: Array = [0.0, s["left"] * factor, rect.size.x - s["right"] * factor, rect.size.x]
@@ -867,7 +867,7 @@ func _draw_frame(canvas: CanvasItem, style: String, texture: Texture2D, rect: Re
 				source_dimensions *= Vector2.ONE + bleed / dimensions
 			var target := Rect2(rect.position + Vector2(dx[col], dy[row]), dimensions + bleed)
 			var source := Rect2(Vector2(source_x, sy[row]), source_dimensions)
-			canvas.draw_texture_rect_region(texture, target, source)
+			canvas.draw_texture_rect_region(texture, target, source, Color(1.0, 1.0, 1.0, opacity))
 
 func _bubble_target(bubble: Dictionary, shot: Dictionary, camera: Dictionary, elapsed: float) -> Vector2:
 	if bubble["tail"]["mode"] == "auto":
@@ -896,7 +896,7 @@ func _draw_tail(canvas: CanvasItem, rect: Rect2, target: Vector2, fill: Color, b
 	points.append(points[0])
 	canvas.draw_polyline(points, border, 4.0, true)
 
-func _draw_thought_trail(canvas: CanvasItem, rect: Rect2, target: Vector2) -> void:
+func _draw_thought_trail(canvas: CanvasItem, rect: Rect2, target: Vector2, opacity: float) -> void:
 	var center := rect.get_center()
 	var delta := target - center
 	var relative_distance := 2.0 * maxf(absf(delta.x / rect.size.x), absf(delta.y / rect.size.y))
@@ -910,6 +910,8 @@ func _draw_thought_trail(canvas: CanvasItem, rect: Rect2, target: Vector2) -> vo
 	var radius_scale := minf(1.0, trail_length / 72.0)
 	var fill := Color("f5eedc")
 	var border := Color("b9914e")
+	fill.a = opacity
+	border.a = opacity
 	for dot: Vector2 in [Vector2(0.18, 10.0), Vector2(0.46, 6.5), Vector2(0.71, 4.0)]:
 		var dot_center := center + delta * (edge_distance + trail_length * dot.x) / distance
 		var radius := dot.y * radius_scale
@@ -926,9 +928,12 @@ func _draw_bubble(canvas: CanvasItem, bubble: Dictionary, shot: Dictionary, came
 	var center: Vector2 = rect.get_center()
 	var entry_offset: Vector2 = Vector2(float(entry["dx"]), float(entry["dy"]))
 	canvas.draw_set_transform(origin + (center + entry_offset - (center * entry_scale).rotated(entry_rotation)) * factor, entry_rotation, Vector2.ONE * factor * entry_scale)
+	var opacity := 1.0 if text_completed else TextAnimation.bubble_opacity(bubble, dialogue_elapsed, _automatic(bubble))
 	var plain: bool = bubble["style"] == "plain"
 	var fill: Color = Color("fffdf6") if plain else Color("f0e1bf")
 	var border: Color = Color("353b33") if plain else Color("ad8b4b")
+	fill.a = opacity
+	border.a = opacity
 	var textured: bool = bubble["style"] in ["simple", "ornate"] and _textures.has(bubble["frameAsset"])
 	var kind: String = bubble["kind"]
 	var paper: bool = kind == "thought" and bubble["style"] == "parchment"
@@ -937,13 +942,13 @@ func _draw_bubble(canvas: CanvasItem, bubble: Dictionary, shot: Dictionary, came
 	if kind != "narration" and bubble["tail"]["mode"] != "none":
 		var target := _bubble_target(bubble, shot, camera, elapsed)
 		if kind == "thought":
-			_draw_thought_trail(canvas, rect, target)
+			_draw_thought_trail(canvas, rect, target, opacity)
 		else:
 			_draw_tail(canvas, rect, target, fill, border)
 	if textured:
-		_draw_frame(canvas, str(bubble["style"]), _textures[bubble["frameAsset"]], rect)
+		_draw_frame(canvas, str(bubble["style"]), _textures[bubble["frameAsset"]], rect, opacity)
 	elif paper:
-		_draw_frame(canvas, "thought", ThoughtPaper, rect)
+		_draw_frame(canvas, "thought", ThoughtPaper, rect, opacity)
 	else:
 		var box_key: String = str(bubble["style"]) + ":" + str(bubble["kind"])
 		if not _style_boxes.has(box_key):
@@ -960,7 +965,7 @@ func _draw_bubble(canvas: CanvasItem, bubble: Dictionary, shot: Dictionary, came
 				_style_boxes[inner_key] = StyleBoxFlat.new()
 			var inner: StyleBoxFlat = _style_boxes[inner_key]
 			inner.bg_color = Color.TRANSPARENT
-			inner.border_color = Color("bba677")
+			inner.border_color = Color(Color("bba677"), opacity)
 			inner.set_border_width_all(1)
 			inner.set_corner_radius_all(6 if kind == "narration" else 20)
 			canvas.draw_style_box(inner, rect.grow(-7.0))
@@ -971,7 +976,7 @@ func _draw_bubble(canvas: CanvasItem, bubble: Dictionary, shot: Dictionary, came
 	var line_height: float = float(text_layout["line_height"])
 	var lines: Array = text_layout["lines"]
 	if bubble.has("textAnimation"):
-		_draw_animated_text(canvas, bubble, rect, font, text_layout, padding, center, entry_offset, entry_scale, entry_rotation, dialogue_elapsed, text_completed)
+		_draw_animated_text(canvas, bubble, rect, font, text_layout, padding, center, entry_offset, entry_scale, entry_rotation, dialogue_elapsed, text_completed, opacity)
 		if show_advance_hint and not _paused and _exit_elapsed < 0.0 and not _automatic(bubble) and not TextAnimation.needs_completion(bubble, _dialogue_elapsed, _text_completed_at):
 			_draw_advance_hint(rect, padding)
 		canvas.draw_set_transform(origin, 0.0, Vector2.ONE * factor)
@@ -981,7 +986,7 @@ func _draw_bubble(canvas: CanvasItem, bubble: Dictionary, shot: Dictionary, came
 		if baseline > rect.size.y - padding.y + 7.0:
 			break
 		var line_start: float = float(text_layout["line_starts"][index])
-		canvas.draw_string(font, rect.position + Vector2(padding.x + line_start, baseline), str(lines[index]), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - padding.x * 2.0 - line_start, font_size, text_layout["ink"])
+		canvas.draw_string(font, rect.position + Vector2(padding.x + line_start, baseline), str(lines[index]), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - padding.x * 2.0 - line_start, font_size, Color(text_layout["ink"], opacity))
 	if show_advance_hint and not _paused and _exit_elapsed < 0.0 and not _automatic(bubble):
 		_draw_advance_hint(rect, padding)
 	canvas.draw_set_transform(origin, 0.0, Vector2.ONE * factor)
@@ -1102,7 +1107,7 @@ func _draw_burst_rays(canvas: CanvasItem, rect: Rect2, strength: float) -> void:
 		canvas.draw_line(ray_start, ray_end, outline, 13.0, true)
 		canvas.draw_line(ray_start, ray_end, ink, 7.0, true)
 
-func _draw_animated_text(canvas: CanvasItem, bubble: Dictionary, rect: Rect2, font: Font, text_layout: Dictionary, padding: Vector2, bubble_center: Vector2, entry_offset: Vector2, entry_scale: float, entry_rotation: float, dialogue_elapsed: float, text_completed: bool) -> void:
+func _draw_animated_text(canvas: CanvasItem, bubble: Dictionary, rect: Rect2, font: Font, text_layout: Dictionary, padding: Vector2, bubble_center: Vector2, entry_offset: Vector2, entry_scale: float, entry_rotation: float, dialogue_elapsed: float, text_completed: bool, opacity: float) -> void:
 	var text_units: Array = text_layout["units"]
 	var font_size: int = int(text_layout["font_size"])
 	var line_height: float = float(text_layout["line_height"])
@@ -1142,7 +1147,7 @@ func _draw_animated_text(canvas: CanvasItem, bubble: Dictionary, rect: Rect2, fo
 		var animated_origin: Vector2 = bubble_center + entry_offset + ((glyph_origin - bubble_center) * entry_scale).rotated(entry_rotation)
 		canvas.draw_set_transform(origin + animated_origin * factor, entry_rotation + deg_to_rad(float(pose["rotation"])), Vector2.ONE * factor * entry_scale * float(pose["scale"]))
 		var ink: Color = text_layout["ink"]
-		ink.a = float(pose["opacity"])
+		ink.a = opacity * float(pose["opacity"])
 		canvas.draw_string(font, Vector2(-float(m["width"]) / 2.0, float(font_size) * 0.35), str(unit["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ink)
 	canvas.draw_set_transform(origin, 0.0, Vector2.ONE * factor)
 

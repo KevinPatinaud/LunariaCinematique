@@ -1,4 +1,5 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
+import { shotCaption } from "../../shared/storyboard.js";
 import { measureCinematic } from "../../shared/playback.js";
 import { flushSync } from "react-dom";
 import type { GameProject } from "../../shared/game/types.js";
@@ -266,6 +267,7 @@ export function CinematicWorkspace({
   onOpenCampaignStepFromContinuity,
 }: CinematicWorkspaceProps) {
   const { playback, mode: playbackMode, readyShot, advance, setMode } = preview;
+  const [focusScene, setFocusScene] = useState(false);
   const timing = useMemo(() => measureCinematic(doc), [doc]);
   const shotTiming = timing.shots[playback?.shotIndex ?? selectedShotIndex] ?? timing.shots[selectedShotIndex];
   const previewEnd = playbackMode === "auto" ? shotTiming.automatic : shotTiming.minimum;
@@ -331,7 +333,7 @@ export function CinematicWorkspace({
             <Icon name="music" size={16} /> Son
           </button>
           <button
-            className="button primary"
+            className="button primary film-management"
             disabled={!!playback || locked}
             onClick={onCreateDocument}
           >
@@ -348,7 +350,7 @@ export function CinematicWorkspace({
             </span>
           </button>
           <button
-            className="button subtle"
+            className="button subtle film-management"
             disabled={!!playback || locked || !desktop}
             title={
               desktop
@@ -385,7 +387,7 @@ export function CinematicWorkspace({
                 disabled={locked}
                 aria-label="Lire depuis ce plan"
                 aria-keyshortcuts="Shift+Space"
-                title={`Lire à partir du plan ${selectedShotNumber} — ${selectedShot.name}, puis les suivants (Maj+Espace)`}
+                title={`Lire à partir du plan ${selectedShotNumber} — ${shotCaption(selectedShot)}, puis les suivants (Maj+Espace)`}
                 onClick={() => onStartPlayback(selectedShot.id)}
               >
                 <Icon name="play" size={16} />
@@ -407,7 +409,7 @@ export function CinematicWorkspace({
         </div>
       </header>
       <main
-        className="workspace"
+        className={`workspace${focusScene ? " scene-focused" : ""}`}
         style={
           {
             "--library-width": `${libraryLayout.width}px`,
@@ -433,7 +435,7 @@ export function CinematicWorkspace({
             <div className="scene-path">
               <span>{playback ? "APERÇU" : "SCÈNE"}</span>
               <Icon name="chevron" size={12} />
-              <strong>{shot.name}</strong>
+              <strong title={shotCaption(shot)}>{shotCaption(shot)}</strong>
               <CinematicContinuityBar
                 project={presentationProject}
                 documentId={doc.id}
@@ -448,6 +450,7 @@ export function CinematicWorkspace({
                 className="button text"
                 disabled={!!playback || locked}
                 onClick={() => {
+                  setFocusScene(false);
                   setTab("character");
                   notify(
                     "Glisse un PNG depuis la bibliothèque, ou double-clique sur un personnage.",
@@ -463,6 +466,7 @@ export function CinematicWorkspace({
                 title="Ajouter un ennemi"
                 disabled={!!playback || locked}
                 onClick={() => {
+                  setFocusScene(false);
                   setTab("enemy");
                   notify(
                     "Choisis un ennemi dans 03_enemies, ou glisse son image dans la scène.",
@@ -477,6 +481,7 @@ export function CinematicWorkspace({
                 aria-label="Ajouter un objet de décoration"
                 disabled={!!playback || locked}
                 onClick={() => {
+                  setFocusScene(false);
                   setTab("prop");
                   notify("Choisis un objet ou glisse son image dans la scène.");
                 }}
@@ -515,12 +520,31 @@ export function CinematicWorkspace({
             onPointerDownCapture={() => flushSync(commitFocusedInput)}
           >
             <div className="canvas-topline">
-              <span>
-                <span className="tiny-dot" />{" "}
-                {playback
-                  ? `Lecture · Plan ${String(playback.shotIndex + 1).padStart(2, "0")} / ${doc.shots.length}`
-                  : "Composition du plan"}
-              </span>
+              {playback ? (
+                <span>Lecture · Plan {String(playback.shotIndex + 1).padStart(2, "0")} / {doc.shots.length}</span>
+              ) : (
+                <div className="shot-navigation" role="group" aria-label="Parcourir les plans">
+                  <button type="button" aria-label="Plan précédent" title="Plan précédent"
+                    disabled={locked || selectedShotIndex === 0}
+                    onClick={() => onSelectShot(doc.shots[selectedShotIndex - 1].id)}>
+                    <Icon name="chevron" size={15} />
+                  </button>
+                  <strong aria-live="polite">Plan {selectedShotNumber} / {doc.shots.length}</strong>
+                  <button type="button" aria-label="Plan suivant" title="Plan suivant"
+                    disabled={locked || selectedShotIndex === doc.shots.length - 1}
+                    onClick={() => onSelectShot(doc.shots[selectedShotIndex + 1].id)}>
+                    <Icon name="chevron" size={15} />
+                  </button>
+                </div>
+              )}
+              <button type="button" className="button subtle focus-scene"
+                aria-pressed={focusScene}
+                aria-label={focusScene ? "Afficher la bibliothèque" : "Agrandir la scène"}
+                title={focusScene ? "Afficher la bibliothèque" : "Agrandir la scène et replier la bibliothèque"}
+                onClick={() => setFocusScene(value => !value)}>
+                <Icon name={focusScene ? "layers" : "expand"} size={14} />
+                <span>{focusScene ? "Bibliothèque" : "Agrandir"}</span>
+              </button>
               <button
                 className="button subtle background-correction-trigger"
                 disabled={
@@ -958,7 +982,6 @@ export function CinematicWorkspace({
             shot={shot}
             selectedShot={selectedShot}
             selectedShotIndex={selectedShotIndex}
-            selectedShotNumber={selectedShotNumber}
             timing={timing}
             assets={assets}
             playing={!!playback}
@@ -967,7 +990,7 @@ export function CinematicWorkspace({
             onMoveShotToIndex={onMoveShotToIndex}
             onReorderShot={onReorderShot}
             onContinueShot={onFromTemplate}
-            onPlayFromCurrent={() => onStartPlayback(selectedShot.id)}
+            project={presentationProject}
             onAddShot={onAddShot}
           />
         </section>

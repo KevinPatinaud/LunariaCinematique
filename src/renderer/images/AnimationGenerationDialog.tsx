@@ -14,7 +14,7 @@ import {
 import type { AnimationScope } from '../../shared/presentation/types.js';
 import { imageTaskLabels, type ImageTask } from '../../shared/imageTasks.js';
 import { inferActorSpecies } from '../../shared/presentation/cinematicMotion.js';
-import { enemyChoices } from '../../shared/game/types.js';
+import { speciesChoices } from '../../shared/game/types.js';
 import { api } from '../browserBridge.js';
 import { StudioDialog } from '../components/StudioDialog.js';
 import { NumberInput } from '../components/NumberInput.js';
@@ -205,7 +205,7 @@ export function AnimationGenerationDialog({
   const { tasks, refresh } = useImageTasks();
   const library = services?.library ?? null;
   const assets = library?.assets ?? [];
-  const allSpecies = [...project.balance.plants, ...enemyChoices(project.balance.enemies, target?.speciesId)];
+  const allSpecies = speciesChoices(project.balance, target?.speciesId ?? target?.actor?.animation?.speciesId);
 
   const scope: AnimationScope = target?.scope ?? (target?.actor || target?.documentId ? 'cinematic' : 'game');
   const historyOnly = target?.historyOnly === true;
@@ -213,7 +213,7 @@ export function AnimationGenerationDialog({
   const inferred = target?.speciesId
     ? allSpecies.find(item => item.id === target.speciesId)
     : target?.actor
-      ? actorSpecies
+      ? allSpecies.find(item => item.id === actorSpecies?.id)
       : allSpecies[0];
 
   const [speciesId, setSpeciesId] = useState(

@@ -111,6 +111,7 @@ test('missing library assets block delivery from Cinématiques mode, open the af
     await page.locator('.gd-delivery > summary').click();
     await expect(page.getByRole('button', { name: DEPLOY_BUTTON, exact: true })).toBeEnabled();
     await page.getByRole('button', { name: DEPLOY_BUTTON, exact: true }).click();
+    await page.getByRole('button', { name: 'Synchroniser et déployer sur le téléphone' }).click();
     await expect(page.getByRole('region', { name: 'Suivi du déploiement Android' })).toContainText('Lunaria installé et lancé');
 
     // Live deletion outside the Studio triggers immediate detection and disables delivery again.

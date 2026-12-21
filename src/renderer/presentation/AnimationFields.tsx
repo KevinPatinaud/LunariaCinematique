@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import type { Asset } from "../../shared/model.js";
-import { enemyChoices, newId, type GameProject } from "../../shared/game/types.js";
+import { speciesChoices, newId, type GameProject } from "../../shared/game/types.js";
 import { duration } from "../../shared/presentation/runtime.js";
 import {
   MOTIONS,
@@ -73,7 +73,7 @@ export function AnimationFields({
       existingSheet ? "sheet" : "files",
     ),
     [previewSpecies, setPreviewSpecies] = useState(
-      previewSpeciesId ?? project.balance.plants[0].id,
+      previewSpeciesId ?? speciesChoices(project.balance)[0]?.id ?? "",
     ),
     [fps, setFps] = useState(12),
     [advanced, setAdvanced] = useState(false);
@@ -84,13 +84,7 @@ export function AnimationFields({
     status: existingSheet ? "saved" : "loading",
   }));
   const selected = a.frames[frameIndex],
-    all = [
-      ...project.balance.plants,
-      ...enemyChoices(
-        project.balance.enemies,
-        previewSpeciesId ?? previewSpecies,
-      ),
-    ],
+    all = speciesChoices(project.balance, previewSpeciesId ?? previewSpecies),
     visual = all.find((x) => x.id === previewSpecies)?.visual,
     atlasAsset = assets.find((x) => x.ref === atlas),
     atlasSize = useImageSize(atlasAsset?.url ?? "");

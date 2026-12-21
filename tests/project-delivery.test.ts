@@ -150,7 +150,26 @@ for (const action of actions) test(`${action.kind}${action.kind === 'build' ? ':
     assert.equal(f.delivery.getPublishSnapshot()?.status, 'ready');
     assert.equal(f.delivery.getPublishSnapshot()?.pruneOrphans, true);
   }
-  if (action.kind === 'deployAndroid') { assert.equal(f.delivery.getSnapshot()?.status, 'success'); assert.equal(f.events.size, 0); }
+  if (action.kind === 'build' || action.kind === 'deployAndroid') {
+    assert.equal(f.calls[0].kind, 'preparePublish');
+    assert.deepEqual(f.delivery.getPublishSnapshot()?.localExport, action);
+    await f.delivery.confirmPublish();
+    assert.deepEqual(f.calls.map(c=>c.kind), ['preparePublish', action.kind]);
+    if (action.kind === 'deployAndroid') assert.equal(f.delivery.getSnapshot()?.status, 'success');
+    assert.equal(f.events.size, 0);
+  }
+});
+
+test('comparison inspects the draft without saving or executing any plan', async t => {
+  const f = await fixture(t);
+  const dirty = f.session.getSnapshot().dirty;
+  await f.delivery.execute({kind:'compare'});
+  assert.equal(f.delivery.getPublishSnapshot()?.comparing, true);
+  await f.delivery.confirmPublish();
+  f.delivery.closePublishDialog();
+  assert.equal(f.session.getSnapshot().dirty, dirty);
+  assert.equal(f.saves.length, 0);
+  assert.deepEqual(f.calls.map(c=>c.kind), ['preparePublish']);
 });
 
 test('publish dialog supports changing target folder, toggling options, streaming progress and confirming once', async t => {
@@ -243,7 +262,7 @@ test('canceling the publish dialog clears state and reports cancellation', async
   assert.equal(f.delivery.getPublishSnapshot()?.status, 'ready');
   f.delivery.closePublishDialog();
   assert.equal(f.delivery.getPublishSnapshot(), null);
-  assert.equal(f.session.getSnapshot().message, 'Publication annulée.');
+  assert.match(f.session.getSnapshot().message, /annulée.*inchangé/);
 });
 
 test('canceling the save prevents every delivery action', async t => {
@@ -292,6 +311,7 @@ test('double requests share the existing lock and save/deliver only once', async
 
 test('old progress cannot alter a newer deployment and listeners are removed after completion', async t => {
   const f = await fixture(t); assert.equal(f.events.size, 0);
+  f.api.preparePublish = async () => ({ ...samplePreview, upToDate: true });
   await f.delivery.execute({ kind: 'deployAndroid' }); const oldId = String(f.calls[0].argument);
   const pending = deferred<AndroidDeploymentResult | null>();
   f.api.deployAndroid = async (project, requestId) => { f.calls.push({ kind: 'deployAndroid', project, argument: requestId }); return pending.promise; };
@@ -307,6 +327,7 @@ test('old progress cannot alter a newer deployment and listeners are removed aft
 test('opening a project clears the previous completed Android status and publish dialog', async t => {
   const f = await fixture(t);
   await f.delivery.execute({ kind: 'deployAndroid' });
+  await f.delivery.confirmPublish();
   await f.delivery.execute({ kind: 'publish' });
   assert.equal(f.delivery.getSnapshot()?.status, 'success');
   assert.equal(f.delivery.getPublishSnapshot()?.status, 'ready');
@@ -318,6 +339,7 @@ test('opening a project clears the previous completed Android status and publish
 
 test('native error or cancellation leaves no subscription and a later attempt can succeed', async t => {
   const f = await fixture(t);
+  f.api.preparePublish = async () => ({ ...samplePreview, upToDate: true });
   f.api.deployAndroid = async () => { throw Error('Phone unavailable'); };
   await f.delivery.execute({ kind: 'deployAndroid' });
   assert.equal(f.events.size, 0); assert.equal(f.delivery.getSnapshot()?.status, 'error');

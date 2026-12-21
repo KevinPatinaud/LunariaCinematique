@@ -1,0 +1,1 @@
+- [x] Résultats visibles, cas limites, critères de test et périmètre relus. Aucun point bloquant.

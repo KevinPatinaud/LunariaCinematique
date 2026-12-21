@@ -1,0 +1,1 @@
+Décision — Réutiliser la capacité de contact avec son marqueur, le ralentissement et un état de vol conditionnel. Une deuxième attaque serait redondante. Les dessins proviennent des planches de la maquette. La rotation dépend du trajet et non du temps.

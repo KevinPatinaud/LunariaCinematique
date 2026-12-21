@@ -1,0 +1,2 @@
+- [x] Résultat visible, trois plans et exclusions identifiés.
+- [x] Modes de lecture, sensibilité au mouvement et accord des lecteurs vérifiables.

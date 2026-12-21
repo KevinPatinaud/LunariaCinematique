@@ -1,3 +1,4 @@
+import { CampaignChanges } from './CampaignChanges.js';
 import React, { useEffect, useState } from 'react';
 import {
   PLAY_STORE_RELEASE_NOTES_MAX_LENGTH,
@@ -306,13 +307,19 @@ export function PlayStoreReleaseDialog({
                 </strong>
               </div>
               <div>
-                <span className="gd-ps-label">Campagne synchronisée</span>
+                <span className="gd-ps-label">Campagne du projet</span>
                 <strong>
                   {prep.campaignLevels} niveaux · {prep.campaignFilms} films · {prep.campaignAssets}{' '}
                   ressources
                 </strong>
               </div>
             </section>
+
+            <div className="gd-publish-target"><div>
+              <span className="gd-publish-label">Dossier Godot cible</span>
+              <code>{prep.gameRoot}</code>
+            </div></div>
+            <CampaignChanges diff={prep.campaignDiff} prune={state.pruneOrphans} />
 
             {!prep.preflightPassed && (
               <section className="gd-ps-blockers" role="alert" aria-label="Prérequis manquants">

@@ -2,6 +2,8 @@ import React, { useMemo, useState } from "react";
 import type { Asset, AssetRef } from "../../shared/model.js";
 import {
   activeEnemies,
+  activePlants,
+  plantChoices,
   CONTINENTS,
   isConquest,
   totalEnemies,
@@ -112,6 +114,7 @@ export function LevelsWorkspace({
   onOpenLunaEconomy,
   onOpenTerrainGenerator,
 }: LevelsWorkspaceProps) {
+  const availablePlants = plantChoices(project.balance.plants, level?.allowedPlants);
   const [archiveFilter, setArchiveFilter] = useState<ArchiveFilter>("all");
   const [archivesOpen, setArchivesOpen] = useState(false);
   const archived = !!level && isContentArchived(project, "levels", level.id);
@@ -232,7 +235,8 @@ export function LevelsWorkspace({
             className="gd-primary"
             disabled={
               project.levels.length >= 200 ||
-              !activeEnemies(project.balance.enemies).length
+              !activeEnemies(project.balance.enemies).length ||
+              !activePlants(project.balance.plants).length
             }
             onClick={() => {
               addLevel();
@@ -568,7 +572,7 @@ export function LevelsWorkspace({
                   <button
                     onClick={() =>
                       updateLevel({
-                        allowedPlants: project.balance.plants.map((p) => p.id),
+                        allowedPlants: availablePlants.map((p) => p.id),
                       })
                     }
                   >
@@ -577,7 +581,7 @@ export function LevelsWorkspace({
                 </div>
               </div>
               <div className="gd-plant-picker">
-                {project.balance.plants.map((p) => (
+                {availablePlants.map((p) => (
                   <label
                     key={p.id}
                     className={
@@ -597,7 +601,7 @@ export function LevelsWorkspace({
                       }
                     />
                     <span>
-                      <b>{p.name}</b>
+                      <b>{p.name}{p.archived && " (archivée)"}</b>
                       <small>{p.role}</small>
                       <small>
                         {p.cost} graines · {p.max_hp} PV · {p.damage} dégâts

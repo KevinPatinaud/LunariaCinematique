@@ -40,6 +40,7 @@ import React, {
 import { type HistoryAction } from "../../shared/history.js";
 import {
   activeEnemies,
+  activePlants,
   type CampaignFilm,
   type GameProject,
   type LevelDefinition,
@@ -301,7 +302,7 @@ export const GameEditor = forwardRef<GameEditorHandle, Props>(
       setTerrainTarget(null);
       setCompareRewards(false);
       setLevelId(session.project.levels[0]?.id ?? "");
-      setSpecies(session.project.balance.plants[0].id);
+      setSpecies(activePlants(session.project.balance.plants)[0]?.id ?? "");
       setSection("campaign");
       setQuery("");
       setContinent(-1);
@@ -399,7 +400,7 @@ export const GameEditor = forwardRef<GameEditorHandle, Props>(
       setSpecies(
         next === "enemies"
           ? (activeEnemies(project.balance.enemies)[0]?.id ?? "")
-          : project.balance.plants[0].id,
+          : (activePlants(project.balance.plants)[0]?.id ?? ""),
       );
       if (next === "plants" || next === "enemies") {
         setSpeciesTab("details");

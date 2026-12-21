@@ -3,6 +3,15 @@
   gap: 14px;
 }
 
+.gd-publish-count { color: #d7edbc; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gd-publish-films { display: grid; gap: 5px; max-height: 122px; overflow-y: auto; }
+.gd-publish-films > div {
+  display: flex; flex-wrap: wrap; gap: 5px 16px; justify-content: space-between;
+  background: #253623; color: #e9f2d8; border-left: 3px solid #9ab782;
+  padding: 8px 10px; font-size: 13px; overflow-wrap: anywhere;
+}
+.gd-publish-purpose { font-size: 13px; margin: 0; color: #daeac5; }
+
 .gd-publish-target {
   display: flex;
   align-items: center;

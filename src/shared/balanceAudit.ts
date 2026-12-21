@@ -13,6 +13,7 @@ import {
 } from "./game/types.js";
 
 export interface PlantAuditRow {
+  archived: boolean;
   id: string;
   name: string;
   role: string;
@@ -76,6 +77,7 @@ export interface BalanceAuditSummary {
   playableSteps: number;
   usedPlantCount: number;
   totalPlantCount: number;
+  activePlantCount: number;
   usedEnemyCount: number;
   activeEnemyCount: number;
   playableCinematicsCount: number;
@@ -273,6 +275,7 @@ export function buildBalanceAudit(project: GameProject): BalanceAudit {
 
     return {
       id: plant.id,
+      archived: !!plant.archived,
       name: plant.name,
       role: plant.role,
       ability: plant.ability,
@@ -367,7 +370,8 @@ export function buildBalanceAudit(project: GameProject): BalanceAudit {
       totalLevels: levels.length,
       playableSteps: cinematics.playableSteps,
       usedPlantCount,
-      totalPlantCount: project.balance.plants.length,
+      totalPlantCount: plants.length,
+      activePlantCount: plants.filter((plant) => !plant.archived).length,
       usedEnemyCount: playableEnemyIds.size,
       activeEnemyCount: activeEnemies(project.balance.enemies).length,
       playableCinematicsCount: cinematics.playableCinematicsCount,

@@ -2,15 +2,27 @@ import type { GameProject, DamageType } from './types.js';
 import { damageAfterProtection } from './types.js';
 import { effectAmount, abilityInterval, abilityRange, type AbilityDefinition } from './combat.js';
 export interface PreviewRow {at:number;label:string;raw:number;effective:number;hp:number}
-export interface AbilityPreview {rows:PreviewRow[];interval:number;range:number;maxHp:number;remainingHp:number;notes:string[]}
+export interface AbilityPreview {rows:PreviewRow[];interval:number;range:number;maxHp:number;initialHp:number;remainingHp:number;notes:string[]}
 /** Single-target algebraic probe, NOT a second game simulator or win predictor. */
 export function previewAbility(p:GameProject,ability:AbilityDefinition,sourceId:string,targetId:string):AbilityPreview{
  const source=p.balance.plants.find(x=>x.id===sourceId)??p.balance.enemies.find(x=>x.id===sourceId);
  const target=p.balance.plants.find(x=>x.id===targetId)??p.balance.enemies.find(x=>x.id===targetId);
  if(!source||!target)throw Error('Choisis une espèce du catalogue.');
  const stats={attack:'damage' in source?source.damage:source.attack,strength:'effect_strength' in source?source.effect_strength:1,rate:'rate' in source?source.rate:1,range:'range' in source?source.range:source.reach};
- const maxHp='max_hp' in target?target.max_hp:target.hp;let hp=maxHp,brokenUntil=0;
+ const maxHp='max_hp' in target?target.max_hp:target.hp;const interval=abilityInterval(ability,stats);
+ const mist=ability.id==='ab_lavender'&&ability.target==='ally'&&ability.selection==='all'&&ability.priority==='wounded'&&ability.effects.length===1
+  ?p.combat?.effects.find(x=>x.id===ability.effects[0]&&x.id==='fx_lavender_mist'&&x.kind==='regeneration'):undefined;
+ const initialHp=mist?Math.max(1,Math.floor(maxHp/2)):maxHp;
+ let hp=initialHp,brokenUntil=0;
  const notes:string[]=[],events:{at:number;order:number;label:string;amount:number;type:DamageType;kind:string;duration:number}[]=[];
+ if(mist && mist.tickInterval>0 && interval>0){
+  const fr=(value:number)=>value.toLocaleString('fr-FR',{maximumFractionDigits:2});
+  const amount=effectAmount(mist,stats);
+  const total=amount*Math.floor(mist.duration/mist.tickInterval+1e-8);
+  notes.push(fr(total)+' PV par brume, soit '+fr(total/interval)+' PV/s en moyenne pour une Lavande seule sur une cible qui reste blessée.');
+  notes.push('Sur une plante commune, deux Lavandes cherchent un décalage de '+fr(interval/2)+' s. Leurs brumes se relaient sans cumul, avec au maximum '+fr(amount)+' PV '+(mist.tickInterval===1?'par seconde':'toutes les '+fr(mist.tickInterval)+' s')+'.');
+  notes.push('Seule une brume libérée peut modifier le rythme du groupe. Elle se poursuit après le compostage.');
+ }
  for(const [order,id] of ability.effects.entries()){
   const e=p.combat?.effects.find(x=>x.id===id);if(!e){notes.push('Effet absent : '+id);continue;}
   const amount=effectAmount(e,stats),type=e.damageType==='inherit'?source.damage_type:e.damageType;
@@ -32,5 +44,5 @@ export function previewAbility(p:GameProject,ability:AbilityDefinition,sourceId:
   const healing=['heal','regeneration'].includes(e.kind);const actual=healing?Math.min(maxHp-hp,e.amount):Math.min(hp,damageAfterProtection(e.amount,e.type,target,e.at<brokenUntil));
   hp=Math.min(maxHp,Math.max(0,hp+(healing?actual:-actual)));rows.push({at:e.at,label:e.label,raw:e.amount,effective:actual,hp});
  }
- return {rows,interval:abilityInterval(ability,stats),range:abilityRange(ability,stats),maxHp,remainingHp:hp,notes};
+ return {rows,initialHp,interval,range:abilityRange(ability,stats),maxHp,remainingHp:hp,notes};
 }

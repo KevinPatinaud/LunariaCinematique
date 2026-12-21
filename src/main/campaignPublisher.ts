@@ -19,7 +19,7 @@ import type {
 } from '../shared/game/types.js';
 import { walkRule, type GameIssue } from '../shared/game/validation.js';
 import { hashFileCached, hashFileFresh, invalidateHashCache, sha256Text } from './fileHashCache.js';
-import { atomicJson, isWithin, replaceWithRetry, resolveAsset } from './files.js';
+import { atomicJson, isWithin, readJson, replaceWithRetry, resolveAsset } from './files.js';
 import { validatePresentationRegions } from './presentationAssets.js';
 
 const MAX_ASSET = 100 * 1024 * 1024;
@@ -39,6 +39,7 @@ export interface PlannedFile {
   relative: string;
   hash: string;
   action: PlannedFileAction;
+  previousHash?: string | null;
   source?: string;
   text?: string;
 }
@@ -46,6 +47,7 @@ export interface PlannedFile {
 export interface PlannedOrphan {
   relative: string;
   kind: 'film' | 'versioned_asset';
+  previousHash?: string | null;
 }
 
 export interface CampaignPlan {
@@ -57,12 +59,14 @@ export interface CampaignPlan {
   upToDate: boolean;
   contentText: string;
   contentHash: string;
+  previousContentHash?: string | null;
   libraryRoot: string;
   gameRoot?: string;
   createdAt: number;
 }
 
 export interface PublishCampaignOptions {
+  reviewed?: boolean;
   pruneOrphans?: boolean;
   onProgress?: (progress: CampaignPublishProgress) => void;
 }
@@ -200,6 +204,7 @@ async function collectOrphans(
     }
   }
 
+  for (const orphan of orphans) orphan.previousHash = await existingFileHash(gameRoot, orphan.relative);
   return orphans.sort((a, b) => a.relative.localeCompare(b.relative));
 }
 
@@ -229,14 +234,14 @@ async function inspectExistingContent(
   gameRoot: string,
   nextProject: GameProject,
   nextContentText: string,
-): Promise<{ contentChanged: boolean; startupScreenChanged: boolean }> {
+): Promise<{ contentChanged: boolean; startupScreenChanged: boolean; previousContentHash: string | null }> {
   const contentPath = await target(gameRoot, 'content/design/game_content.json');
   const existingText = await fs.readFile(contentPath, 'utf8').catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return null;
     throw error;
   });
   if (existingText === null) {
-    return { contentChanged: true, startupScreenChanged: Boolean(nextProject.startupScreen) };
+    return { contentChanged: true, startupScreenChanged: Boolean(nextProject.startupScreen), previousContentHash: null };
   }
   const contentChanged = existingText !== nextContentText;
   let startupScreenChanged = false;
@@ -248,7 +253,7 @@ async function inspectExistingContent(
   } catch {
     startupScreenChanged = Boolean(nextProject.startupScreen);
   }
-  return { contentChanged, startupScreenChanged };
+  return { contentChanged, startupScreenChanged, previousContentHash: sha256Text(existingText) };
 }
 
 /** Preflight performs no writes. Computes the compiled project, exact media/film diff and orphan list. */
@@ -323,13 +328,11 @@ export async function planCampaign(
       continue;
     }
 
-    let action: PlannedFileAction = 'add';
-    if (resolvedGameRoot) {
-      const existing = await existingFileHash(resolvedGameRoot, destination);
-      action = existing === null ? 'add' : existing === digest ? 'unchanged' : 'update';
-    }
+    const existing = resolvedGameRoot ? await existingFileHash(resolvedGameRoot, destination) : null;
+    const action = existing === null ? 'add' : existing === digest ? 'unchanged' : 'update';
     const planned: PlannedFile = {
       kind: 'asset',
+      previousHash: existing,
       relative: destination,
       hash: digest,
       action,
@@ -348,15 +351,31 @@ export async function planCampaign(
     await validatePresentationRegions(compiled.project, libraryRoot);
   }
 
+  const filmChanges: NonNullable<CampaignPublishDiff['filmChanges']> = [];
   for (const movie of compiled.movies) {
     const digest = sha256Text(movie.text);
-    let action: PlannedFileAction = 'add';
-    if (resolvedGameRoot) {
-      const existing = await existingFileHash(resolvedGameRoot, movie.relative);
-      action = existing === null ? 'add' : existing === digest ? 'unchanged' : 'update';
+    const existing = resolvedGameRoot ? await existingFileHash(resolvedGameRoot, movie.relative) : null;
+    const action = existing === null ? 'add' : existing === digest ? 'unchanged' : 'update';
+    if (action !== 'unchanged') {
+      const current = movie.doc.shots.map(s => s.id);
+      let prior: string[] | null = existing === null ? [] : null;
+      if (existing !== null && resolvedGameRoot) {
+        const old = await readJson(await target(resolvedGameRoot, movie.relative), 32 * 1024 * 1024)
+          .catch(() => null) as {shots?: {id:string}[]} | null;
+        if (Array.isArray(old?.shots) && old.shots.every(s => typeof s?.id === 'string'))
+          prior = old.shots.map(s => s.id);
+      }
+      const positions = (ids: string[], other: string[]) =>
+        ids.flatMap((id, i) => other.includes(id) ? [] : [i + 1]);
+      filmChanges.push({
+        title: movie.doc.title, before: prior?.length ?? null, after: current.length,
+        added: prior?.length ? positions(current, prior) : [],
+        removed: prior ? positions(prior, current) : [],
+      });
     }
     const planned: PlannedFile = {
       kind: 'film',
+      previousHash: existing,
       relative: movie.relative,
       hash: digest,
       action,
@@ -375,9 +394,9 @@ export async function planCampaign(
 
   const activeLower = new Set(files.map((file) => file.relative.toLowerCase()));
   const orphans = resolvedGameRoot ? await collectOrphans(resolvedGameRoot, activeLower) : [];
-  const { contentChanged, startupScreenChanged } = resolvedGameRoot
+  const { contentChanged, startupScreenChanged, previousContentHash } = resolvedGameRoot
     ? await inspectExistingContent(resolvedGameRoot, compiled.project, contentText)
-    : { contentChanged: true, startupScreenChanged: Boolean(compiled.project.startupScreen) };
+    : { contentChanged: true, startupScreenChanged: Boolean(compiled.project.startupScreen), previousContentHash: null };
 
   let assetsAdded = 0;
   let assetsUpdated = 0;
@@ -409,6 +428,7 @@ export async function planCampaign(
   const orphanVersionedAssets = orphans.filter((item) => item.kind === 'versioned_asset').length;
 
   const diff: CampaignPublishDiff = {
+    filmChanges,
     assetsAdded,
     assetsUpdated,
     assetsUnchanged,
@@ -448,6 +468,7 @@ export async function planCampaign(
     upToDate,
     contentText,
     contentHash,
+    previousContentHash,
     libraryRoot,
     gameRoot: resolvedGameRoot,
     createdAt: Date.now(),
@@ -521,6 +542,24 @@ export async function applyCampaignPlan(
     throw Error('Le dossier Godot cible a changé depuis la préparation. Relance la publication.');
   }
 
+  const verifyReview = async () => {
+    const changed = () => Error('Les fichiers ont changé depuis l’aperçu. Relance la vérification avant de continuer.');
+    const content = await inspectExistingContent(root, plan.project, plan.contentText);
+    if (content.previousContentHash !== plan.previousContentHash) throw changed();
+    const active = new Set(plan.files.map(file => file.relative.toLowerCase()));
+    if (JSON.stringify(await collectOrphans(root, active)) !== JSON.stringify(plan.orphans)) throw changed();
+    for (const file of plan.files) {
+      if (await existingFileHash(root, file.relative) !== file.previousHash) throw changed();
+      if (file.source && (await hashFileCached(file.source)).sha256 !== file.hash) throw changed();
+    }
+  };
+  if (options.reviewed && plan.upToDate) {
+    await validateTargetSchema(root, plan.project);
+    await verifyReview();
+    return { ...plan.check, path: await target(root, 'content/design/game_content.json'),
+      gameRoot: root, diff: plan.diff, cleanedOrphans: 0, importedGodot: false };
+  }
+
   const lock = path.join(root, '.lunaria-campaign-publish.lock');
   const handle = await fs.open(lock, 'wx').catch(() => {
     throw Error(
@@ -538,6 +577,7 @@ export async function applyCampaignPlan(
   try {
     await validateTargetSchema(root, plan.project);
     const content = await target(root, 'content/design/game_content.json');
+    if (options.reviewed) await verifyReview();
 
     // Re-check destinations under lock using the stat cache so stale plans cannot skip writes.
     const pending: { file: PlannedFile; mode: 'add' | 'update' }[] = [];
@@ -607,8 +647,10 @@ export async function applyCampaignPlan(
       message: 'Mise à jour atomique de game_content.json…',
     });
     await target(root, 'content/design/game_content.json');
-    await atomicJson(content, plan.project, true);
-    invalidateHashCache(content);
+    if (!options.reviewed || plan.diff.contentChanged) {
+      await atomicJson(content, plan.project, true);
+      invalidateHashCache(content);
+    }
     committed = true;
 
     let cleanedOrphans = 0;

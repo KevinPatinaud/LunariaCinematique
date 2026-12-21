@@ -341,6 +341,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 /* V1.5 — expressions stay in the contextual inspector, not a new timeline. */
 .animation-presets {display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0 16px;}
 .animation-presets button {padding:9px 6px;border:1px solid #4c6045;border-radius:7px;background:#243023;color:#dbdecf;font-size:12px;cursor:pointer;}
+.animation-presets button:last-child {grid-column:1 / -1;}
 .animation-presets button:hover {background:#344831;border-color:#a6bf87;}
 .animation-presets .shout-preset {color:#f4d197;border-color:#8b7650;}
 .animation-presets button:focus-visible {outline:2px solid #bdd49e;outline-offset:2px;}

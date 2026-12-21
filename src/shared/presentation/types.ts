@@ -1,7 +1,7 @@
 import type { AssetRef } from '../model.js';
 import type { AnimatedElement, ElementPlayback } from './animatedElements.js';
 export const BASE_SLOTS=['idle','move','attack','hit','death','spawn','victory'] as const;
-export const SLOT_LABELS:Record<string,string>={idle:'Attente',move:'Déplacement',talk:'Parole',run:'Course',jump:'Saut',happy:'Joie',surprised:'Surprise',scared:'Peur',attack:'Attaque',hit:'Touché',death:'Mort',spawn:'Apparition',victory:'Victoire',counter:'Esquive et riposte',stunned:'Étourdissement',phase_transition:'Transition de phase',attached:'Plante enveloppée',suffocate:'Resserrement'};
+export const SLOT_LABELS:Record<string,string>={idle:'Attente',move:'Déplacement',talk:'Parole',run:'Course',jump:'Saut',happy:'Joie',surprised:'Surprise',scared:'Peur',attack:'Attaque',hit:'Touché',death:'Mort',spawn:'Apparition',victory:'Victoire',counter:'Esquive et riposte',stunned:'Étourdissement',phase_transition:'Transition de phase',attached:'Plante enveloppée',suffocate:'Resserrement',gust:'Rafale',soak:'Papier mouillé',roll:'Roulement',headbutt:'Coup de tête',dry:'Séchage'};
 export const MOTIONS=['none','breath','sway','bounce','shake','recoil','spin','pulse','fade_in','fade_out','roll','press','walk'] as const;
 export type Attachment='center'|'feet'|'head'|'launch';
 export type PresentationEvent='spawn'|'start'|'release'|'impact'|'death'|'phase_transition';

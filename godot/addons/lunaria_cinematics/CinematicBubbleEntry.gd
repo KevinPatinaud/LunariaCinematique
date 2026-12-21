@@ -14,7 +14,9 @@ static func pose(bubble: Dictionary, elapsed: float, completed: bool = false) ->
 	var t: float = clampf(maxf(0.0, elapsed) / float(entry["duration"]), 0.0, 1.0)
 	if t >= 1.0:
 		return result
-	if entry["preset"] == "pop":
+	if entry["preset"] == "lastBreath":
+		result["dy"] = -7.0 * (1.0 - _smooth(t))
+	elif entry["preset"] == "pop":
 		result["scale"] = 0.82 + 0.23 * _smooth(t / 0.7) if t < 0.7 else 1.05 - 0.05 * _smooth((t - 0.7) / 0.3)
 	elif entry["preset"] in ["left", "right"]:
 		result["dx"] = (-36.0 if entry["preset"] == "left" else 36.0) * (1.0 - _smooth(t))

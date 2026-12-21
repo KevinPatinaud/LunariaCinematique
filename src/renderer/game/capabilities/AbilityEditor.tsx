@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import type { Asset } from "../../../shared/model.js";
-import type { GameProject } from "../../../shared/game/types.js";
+import { speciesChoices, type GameProject } from "../../../shared/game/types.js";
 import type { Change } from "../../presentation/PresentationEditor.js";
 import {
   AbilityPresentationFields,
@@ -20,7 +20,6 @@ import {
   type EffectDefinition,
 } from "../../../shared/game/combat.js";
 import {
-  combatOwner,
   hasSharedDependencies,
   ownerStats,
   personalizeAbility,
@@ -56,25 +55,20 @@ export function AbilityEditor({
     setShared(false);
     setStatus("");
   }, [id, ownerId]);
-  const owners = [...project.balance.plants, ...project.balance.enemies];
+  const owners = speciesChoices(project.balance, ownerId);
   const [testSource, setTestSource] = useState(
     ownerId ??
       owners.find((x) => x.ability_ids?.includes(id))?.id ??
-      owners[0].id,
+      owners[0]?.id ?? "",
   );
-  const source = combatOwner(project, ownerId ?? testSource),
-    stats = ownerStats(source);
-  const [targetId, setTargetId] = useState(project.balance.enemies[0].id);
-  const targetPool =
-    a.target === "self"
-      ? [source]
-      : a.target === "ally"
-        ? "damage" in source
-          ? project.balance.plants
-          : project.balance.enemies
-        : "damage" in source
-          ? project.balance.enemies
-          : project.balance.plants;
+  const [targetId, setTargetId] = useState("");
+  const source = owners.find((x) => x.id === (ownerId ?? testSource)) ?? owners[0];
+  if (!source) return <p>Restaure un personnage pour essayer cette capacité.</p>;
+  const stats = ownerStats(source);
+  const targetIsPlant = (a.target === "ally") === ("damage" in source);
+  const targetPool = a.target === "self"
+    ? [source]
+    : owners.filter((x) => !x.archived && ("damage" in x) === targetIsPlant);
   const target = targetPool.find((x) => x.id === targetId) ?? targetPool[0];
   const refs = combatReferences(project, "abilities", a.id);
   const linked = hasSharedDependencies(project, id, ownerId);
@@ -147,7 +141,7 @@ export function AbilityEditor({
         </div>
         <button
           className="gd-primary"
-          disabled={testing}
+          disabled={testing || !target}
           onClick={() => void test()}
         >
           {testing ? "Ouverture…" : "▶ Tester cette capacité"}
@@ -667,20 +661,20 @@ export function AbilityEditor({
               change={setTestSource}
             />
           )}
-          <Choice
+          {target && <Choice
             label="Cible d’essai"
             value={target.id}
             options={targetPool.map((x) => [x.id, x.name])}
             change={setTargetId}
-          />
+          />}
         </div>
-        <CombatProbe
+        {target ? <CombatProbe
           key={source.id + ":" + target.id}
           project={project}
           ability={a}
           sourceId={source.id}
           targetId={target.id}
-        />
+        /> : <p>Restaure une cible dans le catalogue pour tester cette capacité.</p>}
       </details>
     </article>
   );

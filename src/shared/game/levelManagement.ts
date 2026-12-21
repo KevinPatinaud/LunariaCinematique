@@ -1,5 +1,6 @@
 import {
   activeEnemies,
+  activePlants,
   cloneLevel,
   newId,
   newLevel,
@@ -118,8 +119,11 @@ export function createProjectLevel(
   const enemy = activeEnemies(project.balance.enemies)[0];
   if (!enemy)
     throw Error("Restaure un ennemi archivé avant de créer un niveau.");
+  const plants = activePlants(project.balance.plants);
+  if (!plants.length)
+    throw Error("Restaure une plante archivée avant de créer un niveau.");
   const level = newLevel(
-    project.balance.plants.map((p) => p.id),
+    plants.map((p) => p.id),
     enemy.id,
   );
   level.waves[0].groups[0]=groupForEnemy(level.waves[0].groups[0],enemy);

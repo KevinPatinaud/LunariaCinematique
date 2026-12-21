@@ -1,4 +1,6 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { gameAPI } from "./bridge.js";
+import type { CombatMeasurement, CombatMeasurements } from "../../shared/game/calibration.js";
 import { PlaybackTiming } from "../components/PlaybackTiming.js";
 import { buildBalanceAudit } from "../../shared/balanceAudit.js";
 import type { GameProject } from "../../shared/game/types.js";
@@ -7,23 +9,52 @@ import "./balanceAudit.css";
 interface Props {
   project: GameProject;
   openPlant: (plantId: string) => void;
-  openLevel: (levelId: string, tab: "waves" | "settings") => void;
+  openLevel: (levelId: string, tab: "waves" | "settings" | "calibration") => void;
 }
 
 function formatNumber(value: number): string {
   return value.toLocaleString("fr-FR");
 }
 
+function Measurement({ value }: { value?: CombatMeasurement }) {
+  if (!value) return <>À mesurer</>;
+  if (value.state !== "valid")
+    return <span className="gd-audit-incomplete">{value.state === "stale" ? "Mesure périmée" : "Mesure à vérifier"}</span>;
+  return <>
+    <strong className={value.losses.length ? "gd-audit-loss" : ""}>
+      {value.wins} / {value.total} victoires
+    </strong>
+    <span className="gd-audit-subtext">
+      {value.trials} tirage{value.trials > 1 ? "s" : ""} · {new Date(value.measuredAt).toLocaleDateString("fr-FR")}
+    </span>
+    {value.losses.map(({ wave, count, lanes }) => <span className="gd-audit-subtext" key={wave}>
+      {count} défaite{count > 1 ? "s" : ""} · {wave ? "vague " + wave : "avant la vague 1"}
+      {lanes.length > 0 && " · allée" + (lanes.length > 1 ? "s " : " ") + lanes.join(", ")}
+    </span>)}
+  </>;
+}
+
 export function BalanceAuditView({ project, openPlant, openLevel }: Props) {
+  const [history, setHistory] = useState<{ project: GameProject; data?: CombatMeasurements }>();
+  const current = history?.project === project;
+  const data = current ? history.data : undefined;
+  useEffect(() => {
+    let active = true;
+    gameAPI.combatMeasurements(project).then(
+      data => { if (active) setHistory({ project, data }); },
+      () => { if (active) setHistory({ project }); },
+    );
+    return () => { active = false; };
+  }, [project]);
   const [plantFilter, setPlantFilter] = useState<"active" | "all">("active");
   const [levelFilter, setLevelFilter] = useState<"playable" | "all">("playable");
 
   const audit = useMemo(() => buildBalanceAudit(project), [project]);
 
   const visiblePlants = useMemo(() => {
-    const active = audit.plants.filter((plant) => plant.usedInPlayableLevels > 0);
-    if (plantFilter === "active" && active.length > 0) return active;
-    return audit.plants;
+    return plantFilter === "active"
+      ? audit.plants.filter((plant) => !plant.archived)
+      : audit.plants;
   }, [audit.plants, plantFilter]);
 
   const visibleLevels = useMemo(() => {
@@ -37,6 +68,11 @@ export function BalanceAuditView({ project, openPlant, openLevel }: Props) {
     [visibleLevels],
   );
 
+  const tests = visibleLevels.flatMap(row => {
+    const sample = data?.[row.id];
+    return sample?.state === "valid" && sample.losses.length ? [{ row, sample }] : [];
+  }).sort((a,b) => a.sample.wins / a.sample.total - b.sample.wins / b.sample.total);
+  const measured = visibleLevels.filter(row => data?.[row.id]?.state === "valid").length;
   return (
     <main className="gd-scroll gd-audit" aria-label="Audit d’équilibrage du projet">
       <div className="gd-audit-header">
@@ -63,9 +99,9 @@ export function BalanceAuditView({ project, openPlant, openLevel }: Props) {
         <div className="gd-audit-kpi">
           <div className="gd-audit-kpi-label">Plantes alliées actives</div>
           <div className="gd-audit-kpi-value">
-            {audit.summary.usedPlantCount} / {audit.summary.totalPlantCount}
+            {audit.summary.activePlantCount} / {audit.summary.totalPlantCount}
           </div>
-          <div className="gd-audit-kpi-sub">utilisées dans le parcours jouable</div>
+          <div className="gd-audit-kpi-sub">{audit.summary.usedPlantCount} utilisées dans le parcours jouable</div>
         </div>
         <div className="gd-audit-kpi">
           <div className="gd-audit-kpi-label">Ennemis actifs</div>
@@ -87,9 +123,24 @@ export function BalanceAuditView({ project, openPlant, openLevel }: Props) {
         </div>
       </section>
 
+      <section className="gd-combat-summary" aria-label="Simulations Godot">
+        <h2>Simulations Godot <span>{data ? measured + " / " + visibleLevels.length + " niveaux mesurés" :
+          current ? "Historique indisponible" : "Lecture de l’historique…"}</span></h2>
+        <p>Les cinq stratégies simulées aident à choisir les combats à tester. Leurs victoires ne prédisent pas celles des joueurs.</p>
+        {tests.length > 0 && <div>
+          <strong>À tester en jeu</strong>
+          {tests.map(({row, sample}) =>
+            <button key={row.id} onClick={() => openLevel(row.id, "calibration")}>
+              {row.title} · {sample.wins} / {sample.total} victoires
+            </button>)}
+        </div>}
+        {visibleLevels.some(row => data?.[row.id]?.state === "unavailable") &&
+          <p>Ouvre Calibrage pour vérifier le dossier du jeu et l’exécutable Godot.</p>}
+      </section>
+
       {audit.alerts.length > 0 && (
         <section className="gd-audit-alerts" aria-label="Points d’attention détectés">
-          <h2>Points d’attention détectés ({audit.alerts.length})</h2>
+          <h2>Points d’attention détectés ({audit.alerts.length}) · Paramètres du projet</h2>
           <ul>
             {audit.alerts.map((alert) => (
               <li key={alert.id}>
@@ -121,7 +172,7 @@ export function BalanceAuditView({ project, openPlant, openLevel }: Props) {
               className={plantFilter === "active" ? "active" : ""}
               onClick={() => setPlantFilter("active")}
             >
-              Actives ({audit.summary.usedPlantCount})
+              Actives ({audit.summary.activePlantCount})
             </button>
             <button
               className={plantFilter === "all" ? "active" : ""}
@@ -154,7 +205,7 @@ export function BalanceAuditView({ project, openPlant, openLevel }: Props) {
               {visiblePlants.map((plant) => (
                 <tr key={plant.id}>
                   <th scope="row">
-                    {plant.name}
+                    {plant.name}{plant.archived && " (archivée)"}
                     <small>{plant.ability || plant.id}</small>
                   </th>
                   <td className="gd-audit-num">{plant.cost}</td>
@@ -230,6 +281,7 @@ export function BalanceAuditView({ project, openPlant, openLevel }: Props) {
               <thead>
                 <tr>
                   <th>Niveau</th>
+                  <th>Dernière simulation Godot</th>
                   <th>Objectif</th>
                   <th className="gd-audit-num">Graines départ</th>
                   <th className="gd-audit-num">Primes (vagues + kills)</th>
@@ -258,6 +310,12 @@ export function BalanceAuditView({ project, openPlant, openLevel }: Props) {
                               : `Niveau ${row.positionNumber} · étape ${row.stepIndex + 1}`}
                         </small>
                       </th>
+                      <td className="gd-combat-result">
+                        {data ? <Measurement value={data[row.id]} /> : current ? "Indisponible" : "…"}
+                        <button aria-label={"Calibrage de " + row.title} onClick={() => openLevel(row.id, "calibration")}>
+                          Calibrage
+                        </button>
+                      </td>
                       <td>
                         {row.objectiveLabel}
                         {row.laneCaptureReward !== null && row.laneCaptureReward > 0 && (
@@ -286,7 +344,7 @@ export function BalanceAuditView({ project, openPlant, openLevel }: Props) {
                           <div className="gd-audit-hp-fill" style={{ width: `${pct}%` }} />
                         </div>
                       </td>
-                      <td>
+                      <td className="gd-audit-roster">
                         <strong>{row.allowedPlantIds.length}</strong>
                         <span className="gd-audit-subtext">
                           {row.allowedPlantNames.join(", ") || "Aucune"}

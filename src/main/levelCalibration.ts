@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { compilePublishedCampaign } from "../shared/game/publishCompiler.js";
+import { combatRevision } from "../shared/game/combatRevision.js";
 import {
   CalibrationHistory,
   profilesFor,
@@ -73,14 +74,14 @@ export class CalibrationRunner {
         throw Error("Le catalogue de test dépasse la limite de 5 Mo de Godot.");
       let version: string;
       try {
-        version = await simulationKey(root, executable, source, index);
+        version = await simulationKey(root, executable, combatRevision(game, game.levels[index]), index);
       } catch {
         throw Error(
           "Godot ou l’outil de calibrage est illisible. Vérifie la configuration du jeu.",
         );
       }
       if (signal.aborted) return null;
-      const history = new CalibrationHistory(folder, version, game.levels[index]);
+      const history = new CalibrationHistory(folder, version, game.levels[index], game.id);
       const saved = await history.find(opts);
       if (signal.aborted) return null;
       if (saved) return saved;

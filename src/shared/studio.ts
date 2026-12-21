@@ -156,7 +156,7 @@ export function createTemplate(source: Shot, template: ShotTemplate, speakerIds:
   const sourceIndices = speakerIds.map(id=>source.actors.findIndex(a=>a.id===id)).filter(i=>i>=0);
   const speakers = sourceIndices.length ? sourceIndices.map(i=>shot.actors[i]) : shot.actors.filter(a=>a.role!=='prop').slice(0,2);
   if (template === 'continue') {
-    shot.name=(source.name+' — suite').slice(0,180);
+    shot.name=(source.name.replace(/( — suite)+$/, '').slice(0,172)+' — suite');
     const end = Math.max(source.duration, source.bubbles.length ? source.dialogueStart + source.bubbles.reduce((sum,b)=>sum+autoDialogueDuration(b),0) : 0);
     shot.actors = shot.actors.filter((actor,index)=>{
       const previous=source.actors[index];

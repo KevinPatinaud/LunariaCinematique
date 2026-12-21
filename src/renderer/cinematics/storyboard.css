@@ -1,0 +1,112 @@
+/* Keep the inspector and the library state when the canvas takes priority. */
+.workspace.scene-focused { grid-template-columns: minmax(0, 1fr) clamp(245px, 22vw, 288px); }
+.workspace.scene-focused > .library { display: none; }
+.workspace .workbench { container: editing / inline-size; }
+.workspace .canvas-topline { gap: 6px; margin-bottom: 7px; }
+.canvas-topline .focus-scene { padding: 5px 8px; font-size: 11px; }
+.focus-scene[aria-pressed=true] { border-color: #9ab782; color: #daedbd; }
+.shot-navigation {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #526448;
+  border-radius: 6px;
+  background: #202c20;
+  color: #e3eed5;
+}
+.shot-navigation strong { font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; padding: 0 5px; }
+.shot-navigation button {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 27px;
+  border-radius: 5px;
+}
+.shot-navigation button:hover:enabled { background: #405c36; }
+.shot-navigation button:first-child svg { transform: rotate(180deg); }
+.inspector[data-selection]:not([data-selection=shot]) .audio-summary { display: none; }
+.inspector[data-selection] .inspector-title { margin-bottom: 12px; }
+.inspector[data-selection] .inspector-title h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inspector .audio-summary { display: flex; align-items: center; padding: 6px 10px; margin: 0; gap: 8px; border-radius: 0; }
+.inspector .audio-summary small { margin: 0; font-size: 10px; }
+.inspector .audio-summary button { padding: 5px 7px; font-size: 10px; }
+.toast.compact-notice { bottom: 1px; min-width: 0; padding: 0 3px 0 10px; gap: 6px; font-size: 11px; }
+.toast.compact-notice .icon-button { height: 23px; width: 23px; }
+
+.workbench .storyboard { min-height: 0; padding: 0 12px; }
+.storyboard .storyboard-heading { column-gap: 8px; }
+.storyboard .storyboard-heading .shot-order-controls > span {
+  display: inline;
+  margin: 0 2px 0 0;
+  color: #c5d5b6;
+  letter-spacing: 0;
+}
+.storyboard .storyboard-heading .continue-shot { margin: 0; white-space: nowrap; }
+.storyboard .shot-strip { gap: 8px; padding-bottom: 3px; scrollbar-width: thin; }
+.shot-card .shot-thumbnail { height: 65px; }
+.shot-composition { width: 100%; height: 100%; display: block; pointer-events: none; }
+.shot-card .shot-name { padding: 2px 3px; font-size: 11px; line-height: 15px; }
+.shot-card .shot-duration {
+  position: static;
+  background: none;
+  display: flex;
+  justify-content: space-between;
+  padding: 0 3px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+}
+.shot-duration > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.shot-thumbnail .shot-number, .shot-thumbnail .shot-audio-badge, .shot-thumbnail .shot-bubbles {
+  font-size: 10px;
+  padding: 1px 3px;
+}
+.shot-thumbnail .shot-number { left: 2px; top: 2px; }
+.shot-thumbnail .shot-bubbles { right: 2px; bottom: 2px; }
+.shot-thumbnail .shot-audio-badge { left: 2px; bottom: 2px; }
+@container editing (max-width: 700px) {
+  .canvas-topline .phone-format { font-size: 0; gap: 0; }
+  .canvas-topline .phone-format select { font-size: 11px; }
+  .canvas-topline .background-correction-trigger { padding: 5px 7px; }
+  .storyboard .add-shot { flex-basis: 74px; }
+  .storyboard .storyboard-heading .storyboard-timing { gap: 5px; }
+  .storyboard .storyboard-heading .storyboard-timing > svg { display: none; }
+  .storyboard .storyboard-content { gap: 7px; }
+}
+@container editing (max-width: 565px) {
+  .workbench .storyboard { padding: 0 8px; }
+  .workspace .canvas-area { padding-left: 9px; padding-right: 9px; }
+  .canvas-topline .focus-scene span { display: none; }
+  .storyboard .storyboard-heading { gap: 2px 5px; padding: 3px 0; }
+  .storyboard .storyboard-heading .storyboard-timing { flex-basis: 100%; }
+  .storyboard .storyboard-timing .playback-timing { display: flex; gap: 5px; flex-wrap: wrap; }
+  .storyboard .storyboard-heading .playback-timing .timing-reason { font-size: 9px; }
+  .storyboard .storyboard-heading .continue-shot { font-size: 11px; }
+}
+@media (max-height: 820px) {
+  .shot-card .shot-thumbnail { height: 51px; }
+  .workspace .motion-preview-bar { min-height: 31px; padding-block: 1px; }
+  .workspace .scene-toolbar { min-height: 36px; padding-block: 3px; row-gap: 3px; }
+  .workspace .inspector .panel-heading { height: 34px; min-height: 34px; }
+  .workspace .layers-note { display: none; }
+  .workspace .layer-list { max-height: 112px; }
+  .workspace .canvas-area { padding-top: 5px; }
+  .app-shell:has(.scene-focused) .topbar { min-height: 45px; height: auto; padding-block: 5px; }
+  .scene-focused .scene-path { display: none; }
+  .scene-focused .scene-actions { margin: auto; }
+}
+@media (max-height: 740px) {
+  .workspace .inspector .audio-summary small { display: none; }
+  .workspace .inspector .audio-summary button { width: 100%; }
+  .workspace .scene-actions .button.text { padding-block: 4px; }
+  .workspace .canvas-bottomline { min-height: 27px; }
+}
+@media (max-width: 1159px) {
+  .app-shell:has(.scene-focused) .topbar .film-management { display: none; }
+}

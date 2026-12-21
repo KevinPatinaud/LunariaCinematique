@@ -15,6 +15,12 @@ npm start
 
 `npm run build` inclut le typecheck. `npm run dev` démarre le développement Electron ; `npm run dev:web` ne valide pas le pont natif ni l’accès aux fichiers. `npm run test:e2e:built -- <fichier>` exécute les scénarios Electron après compilation.
 
+## Vérifier le jeu local
+
+Dans **Publier → Comparer au jeu local**, le Studio compare le brouillon au dossier Godot indiqué, sans enregistrer le projet ni écrire dans le jeu. Le nombre de fichiers inclut le catalogue, les médias, les films et le nettoyage proposé. Le détail des plans suit leurs identifiants. Le menu permet ensuite de publier la campagne, de générer un exécutable PC ou un APK, ou de déployer sur téléphone.
+
+Les commandes de livraison enregistrent le projet. Si la synchronisation doit modifier des fichiers, le Studio affiche les écarts avant de les appliquer. Annuler laisse le jeu intact. Si le jeu est à jour, les exports locaux continuent directement. Google Play conserve son écran et ses choix de diffusion. **Jouer ce niveau** utilise une copie temporaire.
+
 ## Éditer Lunaria
 
 Pour analyser ou générer un combat avec Godot, consulte le [guide du calibrage des niveaux](docs/CALIBRAGE.md).
@@ -22,6 +28,10 @@ Pour analyser ou générer un combat avec Godot, consulte le [guide du calibrage
 Ouvrir **`C:/dev/Lunaria/HISTOIRE DE LUNARIA/Cinematiques studio/lunaria.game.json`**. Connecter **`C:/dev/Lunaria/LunariaArtLibrary`**, la bibliothèque source. Le projet unique conserve films complets, niveaux et catalogues. Un nouveau document démarre sans niveau ; cela ne signifie pas que la campagne existante est vide.
 
 **Vue du projet** donne accès aux cinématiques existantes, aux niveaux et à la campagne. Les boutons « Créer » ajoutent du contenu ; **Réglages et outils** regroupe l’accueil, les personnages, les images et sons et la vérification du projet.
+
+Dans **Cinématiques**, les flèches autour du numéro de plan parcourent le film. Les commandes **Déplacer** changent son ordre. **Agrandir** près du numéro replie la bibliothèque en gardant l’inspecteur. **Bibliothèque** la réaffiche. Les vignettes montrent la composition au repos et reprennent le titre choisi ou, pour un titre automatique, la première réplique ou les éléments présents.
+
+Dans **Toutes les cinématiques**, saisir quelques mots puis cliquer sur une réplique pour sélectionner sa bulle. Les filtres de catégorie et d’archivage s’appliquent aussi aux répliques. Pour retrouver les interventions d’un personnage par son nom, l’associer à la bulle dans **Qui parle ?** ou **Qui pense ?**. L’option **Bulle libre** retire cette association.
 
 Enregistrer puis utiliser **Niveaux → Publier et exporter → Publier la campagne**, vers **`C:/dev/Lunaria/game`**. Le JSON compilé `game/content/design/game_content.json` et le miroir `game/LunariaArtLibrary` sont des sorties de publication. Les médias restent des références exactes `library://...` ; tout renommage doit atteindre les projets et films concernés.
 

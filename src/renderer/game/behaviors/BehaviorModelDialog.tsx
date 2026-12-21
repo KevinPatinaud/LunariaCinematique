@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { GameProject } from "../../../shared/game/types.js";
+import { speciesChoices, type GameProject } from "../../../shared/game/types.js";
 import {
   behaviorCompatibility,
   behaviorUsers,
@@ -19,7 +19,7 @@ export function BehaviorModelDialog({
   onApply: (ownerId: string, modelId: string, shared: boolean) => void;
   onClose: () => void;
 }) {
-  const all = [...project.balance.plants, ...project.balance.enemies],
+  const all = speciesChoices(project.balance, ownerId),
     [target, setTarget] = useState(ownerId ?? ""),
     [chosen, setChosen] = useState(modelId ?? ""),
     [shared, setShared] = useState(false),

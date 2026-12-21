@@ -10,7 +10,7 @@ import { bubbleEntryPose } from '../../shared/bubbleEntry.js';
 import { isLibraryTab } from '../../shared/libraryBrowser.js';
 import React, { useCallback, useEffect, useRef, useState, useId } from 'react';
 import type { Actor, Asset, Box, Bubble, PlaybackMode, Shot } from '../../shared/model.js';
-import { textNeedsCompletion } from '../../shared/textAnimation.js';
+import { bubbleOpacity, textNeedsCompletion } from '../../shared/textAnimation.js';
 import { ASSET_MIME, ASSET_KIND_MIME, isGif } from '../../shared/assets.js';
 import { applyObjectChanges, moveObjects, selectionBounds, snapMove, objectBox, intersectionArea, type ObjectChange } from '../../shared/studio.js';
 import { copy } from '../../shared/model.js';
@@ -242,7 +242,8 @@ export function Scene(props: Props) {
         const cx = x + l.width / 2, cy = y + l.height / 2;
         const entryTransform = `translate(${cx + entry.dx},${cy + entry.dy}) rotate(${entry.rotation}) scale(${entry.scale}) translate(${-cx},${-cy})`;
           const manualClickable = playing && playbackMode === 'manual' && !props.disabled && !textNeedsCompletion(b, bubbleTime ?? 0, props.textCompleted ? 0 : undefined);
-          return <g key={b.id} data-testid={`bubble-${b.id}`} transform={entryTransform}>
+          return <g key={b.id} data-testid={`bubble-${b.id}`} transform={entryTransform}
+            opacity={bubbleTime === undefined || (playing && props.textCompleted) ? 1 : bubbleOpacity(b, bubbleTime, !playing || playbackMode !== 'manual')}>
           {entry.burst > 0 && <g data-testid={`bubble-burst-${b.id}`} pointerEvents="none" opacity={entry.burst}>
             {Array.from({length:8},(_,index)=>{
               const angle=-Math.PI/2+index*Math.PI/4, vx=Math.cos(angle), vy=Math.sin(angle);

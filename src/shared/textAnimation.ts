@@ -16,6 +16,14 @@ export function newTextAnimation(reveal: TextReveal = 'typewriter', effect: Text
     duration: effect === 'shout' ? 0.65 : effect === 'none' ? 0.6 : 1.5,
     intensity: effect === 'shout' ? 0.7 : 0.35, loop: effect === 'wave' || effect === 'shake' || effect === 'bounce' };
 }
+/** A single inspector action, with independently editable frame and text fades. */
+export function lastBreathPreset(): Required<Pick<Bubble, 'bubbleEntry' | 'textAnimation'>> {
+  return {
+    bubbleEntry: { preset: 'lastBreath', duration: 0.8 },
+    textAnimation: { ...newTextAnimation('fade'), duration: 1.2 },
+  };
+}
+
 const unitsCache = new WeakMap<Bubble, { key: string; units: TextUnit[] }>();
 export function bubbleTextUnits(bubble: Bubble): TextUnit[] {
   const key = JSON.stringify([bubble.kind, bubble.layoutMode, bubble.text, bubble.width, bubble.fontSize, bubble.style, bubble.height, bubble.autoHeight]);
@@ -25,10 +33,33 @@ export function bubbleTextUnits(bubble: Bubble): TextUnit[] {
   unitsCache.set(bubble, {key, units});
   return units;
 }
-function revealLength(a: TextAnimation, units: readonly TextUnit[]): number {
+// Word offsets are independent of line breaks. Only punctuation takes a breath.
+const breathCache = new WeakMap<readonly TextUnit[], number[]>();
+function breathOffsets(units: readonly TextUnit[]) {
+  const cached = breathCache.get(units);
+  if (cached) return cached;
+  const offsets = [0];
+  let pause = 0;
+  for (const { text, word } of units) {
+    if (word === offsets.length) {
+      offsets.push(offsets[word - 1] + (word === 1 ? 0 : 0.235) + pause);
+      pause = 0;
+    }
+    if (/[.!?…]/u.test(text)) pause = 0.72;
+    else if (/[,;:]/u.test(text)) pause = Math.max(pause, 0.23);
+  }
+  breathCache.set(units, offsets);
+  return offsets;
+}
+const wordFade = (duration: number) => Math.min(0.36, duration);
+function revealLength(bubble: Bubble, a: TextAnimation, units: readonly TextUnit[]): number {
   if (!units.some(u => /\S/u.test(u.text))) return 0;
   if (a.reveal === 'typewriter') return units.length / a.speed;
   if (a.reveal === 'words') return (Math.max(...units.map(u => u.word)) + 1) / a.speed;
+  if (a.reveal === 'fade' && bubble.bubbleEntry?.preset === 'lastBreath') {
+    const offsets = breathOffsets(units);
+    if (offsets.length > 1) return Math.max(a.duration, a.duration * 0.6 + offsets[offsets.length - 1] + wordFade(a.duration));
+  }
   if (a.reveal === 'fade') return a.duration;
   return 0;
 }
@@ -36,18 +67,30 @@ function revealLength(a: TextAnimation, units: readonly TextUnit[]): number {
 export function textIntroDuration(bubble: Bubble): number {
   const a = bubble.textAnimation, units = bubbleTextUnits(bubble);
   if (!a || !units.some(u => /\S/u.test(u.text))) return 0;
-  return a.delay + Math.max(revealLength(a, units), a.effect === 'none' ? 0 : a.duration);
+  return a.delay + Math.max(revealLength(bubble, a, units), a.effect === 'none' ? 0 : a.duration);
 }
 /** True while a text reveal or one-shot text effect is still in progress (never blocked by loops). */
 export function textNeedsCompletion(bubble: Bubble, elapsed: number, completedAt?: number): boolean {
   const a = bubble.textAnimation;
   if (!a || completedAt !== undefined || !bubble.text.trim()) return false;
-  const intro = a.delay + Math.max(revealLength(a, bubbleTextUnits(bubble)), a.effect !== 'none' && (a.effect === 'shout' || !a.loop) ? a.duration : 0);
+  const intro = a.delay + Math.max(revealLength(bubble, a, bubbleTextUnits(bubble)), a.effect !== 'none' && (a.effect === 'shout' || !a.loop) ? a.duration : 0);
   return elapsed + 1e-9 < intro;
 }
+function exitFade(bubble: Bubble) {
+  return bubble.bubbleEntry?.preset === 'lastBreath' ? bubble.bubbleEntry.duration : 0;
+}
+
+/** Manual playback holds the fully readable bubble until the player advances. */
+export function bubbleOpacity(bubble: Bubble, elapsed: number, automatic: boolean) {
+  const fade = exitFade(bubble);
+  if (!fade) return 1;
+  if (elapsed < fade) return smooth(elapsed / fade);
+  return automatic ? smooth((autoDialogueDuration(bubble) - elapsed) / fade) : 1;
+}
+
 export function autoDialogueDuration(bubble: Bubble, completedAt?: number): number {
   return Math.max(Math.min(textIntroDuration(bubble), completedAt ?? Infinity) + bubble.advance.seconds,
-    completedAt === undefined ? bubbleEntryDuration(bubble) + (bubble.bubbleEntry ? bubble.advance.seconds : 0) : 0);
+    completedAt === undefined ? bubbleEntryDuration(bubble) + (bubble.bubbleEntry ? bubble.advance.seconds : 0) : 0) + (completedAt === undefined ? exitFade(bubble) : 0);
 }
 export interface GlyphPose { opacity: number; dx: number; dy: number; rotation: number; scale: number }
 /** Coordinates x/y are centres in the text's content box; effect never moves the frame. */
@@ -61,7 +104,12 @@ export function glyphPose(bubble: Bubble, unit: TextUnit, elapsed: number, x: nu
     if (time < 0) result.opacity = 0;
     else if (a.reveal === 'typewriter') result.opacity = unit.index < Math.floor(time * a.speed + 1e-9) ? 1 : 0;
     else if (a.reveal === 'words') result.opacity = unit.word < Math.floor(time * a.speed + 1e-9) ? 1 : 0;
-    else if (a.reveal === 'fade') result.opacity = smooth(time / a.duration);
+    else if (a.reveal === 'fade') {
+      if (bubble.bubbleEntry?.preset === 'lastBreath' && unit.word > 0) {
+        const start = a.duration * 0.6 + breathOffsets(bubbleTextUnits(bubble))[unit.word];
+        result.opacity = smooth((time - start) / wordFade(a.duration));
+      } else result.opacity = smooth(time / a.duration);
+    }
   }
   if (time < 0 || a.effect === 'none' || (completed && (a.effect === 'shout' || !a.loop))) return result;
   const cycles = time / a.duration;

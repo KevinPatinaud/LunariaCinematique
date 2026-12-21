@@ -709,6 +709,9 @@
                     "maxItems": 4
                   }
                 }
+              },
+              "archived": {
+                "type": "boolean"
               }
             }
           }
@@ -1322,6 +1325,38 @@
                   },
                   "boss": {
                     "type": "boolean"
+                  },
+                  "paperFlight": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "wetSpeedFactor": {
+                        "type": "number",
+                        "minimum": 0.1,
+                        "maximum": 1
+                      },
+                      "drySeconds": {
+                        "type": "number",
+                        "minimum": 1,
+                        "maximum": 15
+                      },
+                      "gustMin": {
+                        "type": "number",
+                        "minimum": 2,
+                        "maximum": 60
+                      },
+                      "gustMax": {
+                        "type": "number",
+                        "minimum": 2,
+                        "maximum": 60
+                      }
+                    },
+                    "required": [
+                      "wetSpeedFactor",
+                      "drySeconds",
+                      "gustMin",
+                      "gustMax"
+                    ]
                   },
                   "pushing": {
                     "type": "object",
@@ -4889,7 +4924,8 @@
                               "right",
                               "burst",
                               "shake",
-                              "bounce"
+                              "bounce",
+                              "lastBreath"
                             ]
                           },
                           "duration": {

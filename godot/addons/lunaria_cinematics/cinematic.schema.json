@@ -715,7 +715,8 @@
                         "right",
                         "burst",
                         "shake",
-                        "bounce"
+                        "bounce",
+                        "lastBreath"
                       ]
                     },
                     "duration": {

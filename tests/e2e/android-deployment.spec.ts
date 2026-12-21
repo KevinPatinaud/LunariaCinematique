@@ -40,6 +40,7 @@ test('new button saves, publishes, builds, installs and launches through the nat
  await page.locator('.gd-delivery > summary').click();await expect(page.getByRole('button',{name:BUTTON,exact:true})).toBeInViewport();
  await page.screenshot({path:info.outputPath('android-menu.png')});
  await page.getByRole('button',{name:BUTTON,exact:true}).click();
+ await page.getByRole('button',{name:'Synchroniser et déployer sur le téléphone'}).click();
  await expect(page.locator('.gd-message')).toContainText('Lunaria installé et lancé sur Téléphone test');
  const status=page.getByRole('region',{name:'Suivi du déploiement Android'});
  await expect(status).toBeInViewport();await expect(status).toContainText('Lunaria installé et lancé sur Téléphone test');
@@ -58,6 +59,7 @@ test('missing and unauthorized phone show actionable errors without building or 
  for(const devices of ['', 'phone unauthorized']){
   await app.evaluate((_electron,devices)=>{process.env.LUNARIA_E2E_ANDROID_DEVICES=devices;},devices);
   await page.locator('.gd-delivery > summary').click();await page.getByRole('button',{name:BUTTON,exact:true}).click();
+  await page.getByRole('button',{name:'Synchroniser et déployer sur le téléphone'}).click();
   await expect(page.locator('.gd-message')).toContainText(devices?'Téléphone non autorisé':'Aucun téléphone Android connecté');
   await expect(page.getByRole('region',{name:'Suivi du déploiement Android'})).toContainText(devices?'Téléphone non autorisé':'Aucun téléphone Android connecté');
   expect(await fs.readFile(path.join(game,'content/design/game_content.json'),'utf8')).toBe('{}');
@@ -68,10 +70,12 @@ test('missing and unauthorized phone show actionable errors without building or 
 test('multiple devices can be selected or canceled and project errors disable deployment',async()=>{
  await app.evaluate(({dialog})=>{process.env.LUNARIA_E2E_ANDROID_DEVICES='first device model:Premier\nsecond device model:Second';dialog.showMessageBox=async()=>({response:2,checkboxChecked:false});});
  await page.locator('.gd-delivery > summary').click();await page.getByRole('button',{name:BUTTON,exact:true}).click();
+ await page.getByRole('button',{name:'Synchroniser et déployer sur le téléphone'}).click();
  await expect(page.locator('.gd-message')).toContainText('Déploiement Android annulé');
  expect(await fs.readFile(path.join(game,'content/design/game_content.json'),'utf8')).toBe('{}');
  await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1,checkboxChecked:false});});
  await page.locator('.gd-delivery > summary').click();await page.getByRole('button',{name:BUTTON,exact:true}).click();
+ await page.getByRole('button',{name:'Synchroniser et déployer sur le téléphone'}).click();
  await expect(page.locator('.gd-message')).toContainText('Lunaria installé et lancé sur Second (second)');
  await page.getByLabel('Titre du projet').fill('');await page.locator('.gd-delivery > summary').click();
  await expect(page.getByRole('button',{name:BUTTON,exact:true})).toBeDisabled();
@@ -79,6 +83,7 @@ test('multiple devices can be selected or canceled and project errors disable de
 
 test('completed deployment ignores late progress and its status is cleared when another project opens',async()=>{
  await page.locator('.gd-delivery > summary').click();await page.getByRole('button',{name:BUTTON,exact:true}).click();
+ await page.getByRole('button',{name:'Synchroniser et déployer sur le téléphone'}).click();
  const status=page.getByRole('region',{name:'Suivi du déploiement Android'});
  await expect(status).toContainText('Lunaria installé et lancé');
  await app.evaluate(({BrowserWindow})=>{

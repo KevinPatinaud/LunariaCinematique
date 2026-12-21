@@ -1,0 +1,1 @@
+Depuis la racine, exécuter npm run schema, npm run build, test Node du catalogue et essai Electron. Placer un Journal sur une allée vide puis devant Noisetier. Vérifier la déviation adjacente, le contact, la pluie pendant une rafale et le décollage trois secondes après sa fin.

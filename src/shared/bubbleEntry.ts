@@ -4,7 +4,7 @@ export const defaultBubbleEntry: BubbleEntry = { preset: 'pop', duration: 0.3 };
 export const shoutBubbleEntry: BubbleEntry = { preset: 'burst', duration: 0.65 };
 export const bubbleEntryLabels: Record<BubbleEntryPreset, string> = {
   none: 'Sans animation', pop: 'Surgissement doux', left: 'Glissement depuis la gauche', right: 'Glissement depuis la droite',
-  burst: 'Explosion de cri', shake: 'Secousse', bounce: 'Rebond'
+  burst: 'Explosion de cri', shake: 'Secousse', bounce: 'Rebond', lastBreath: 'Dernier souffle'
 };
 export const effectiveBubbleEntry = (bubble: Bubble): BubbleEntry =>
   bubble.bubbleEntry ?? (bubble.textAnimation?.effect === 'shout' ? shoutBubbleEntry : defaultBubbleEntry);
@@ -18,6 +18,7 @@ export function bubbleEntryPose(bubble: Bubble, elapsed: number, completed = fal
   if (entry.preset === 'none' || completed) return rest;
   const t = clamp((Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0) / entry.duration);
   if (t >= 1) return rest;
+  if (entry.preset === 'lastBreath') return { ...rest, dy: -7 * (1 - smooth(t)) };
   if (entry.preset === 'pop') {
     const scale = t < 0.7 ? 0.82 + 0.23 * smooth(t / 0.7) : 1.05 - 0.05 * smooth((t - 0.7) / 0.3);
     return { ...rest, scale };

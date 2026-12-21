@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('lunariaGame', {
   recover:(project:unknown,context:unknown)=>ipcRenderer.invoke('game:recover',project,context),clearRecovery:()=>ipcRenderer.invoke('game:clear-recovery'),
   testAbility:(project:unknown,sourceId:string,abilityId:string,targetId:string)=>ipcRenderer.invoke('game:test-ability',project,sourceId,abilityId,targetId),
   calibrate:(project:unknown,levelId:string,options:unknown)=>ipcRenderer.invoke('game:calibrate',project,levelId,options),
+  combatMeasurements:(project:unknown)=>ipcRenderer.invoke('game:combat-measurements',project),
   stopCalibration:(id:string)=>ipcRenderer.invoke('game:stop-calibration',id),
   onCalibrationProgress:(notify:(p:unknown)=>void)=>{
     const listener=(_event:Electron.IpcRendererEvent,p:unknown)=>notify(p);
@@ -80,7 +81,7 @@ contextBridge.exposeInMainWorld('lunariaGame', {
     return ()=>{ipcRenderer.removeListener('game:calibration-progress',listener);};
   },
   playLevel:(project:unknown,levelId:string)=>ipcRenderer.invoke('game:play-level',project,levelId),
-  build:(project:unknown,target:'windows'|'android')=>ipcRenderer.invoke('game:build',project,target),
+  build:(project:unknown,target:'windows'|'android',planId:string,prune:boolean)=>ipcRenderer.invoke('game:build',project,target,planId,prune),
   importPlayAccount:()=>ipcRenderer.invoke('game:play-store-account'),
   preparePlayStoreRelease:(project:unknown)=>ipcRenderer.invoke('game:play-store-prepare',project),
   buildPlayStoreRelease:(project:unknown,request:PlayStoreReleaseRequest)=>ipcRenderer.invoke('game:play-store-build',project,request),
@@ -91,7 +92,7 @@ contextBridge.exposeInMainWorld('lunariaGame', {
   },
   revealPlayStoreArtifact:(filePath:string)=>ipcRenderer.invoke('game:play-store-reveal',filePath),
   openPlayConsole:()=>ipcRenderer.invoke('game:play-store-console'),
-  deployAndroid:(project:unknown,requestId:string)=>ipcRenderer.invoke('game:deploy-android',project,requestId),
+  deployAndroid:(project:unknown,requestId:string,planId:string,prune:boolean)=>ipcRenderer.invoke('game:deploy-android',project,requestId,planId,prune),
   onAndroidDeploymentProgress:(callback:(progress:AndroidDeploymentEvent)=>void)=>{
     const listener=(_event:unknown,progress:AndroidDeploymentEvent)=>callback(progress);
     ipcRenderer.on('game:android-deployment-progress',listener);

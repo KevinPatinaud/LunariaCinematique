@@ -1,6 +1,7 @@
 import {IVY_ANIMATIONS,IVY_PROFILE,IVY_VISUAL} from './ivyPresentation.js';
 import { type PresentationCatalog,type SpeciesVisual } from './types.js';
 import { CIGARETTE, CIGARETTE_ANIMATIONS, CIGARETTE_PROFILE, CIGARETTE_VFX } from '../game/cigarette.js';
+import {NEWSPAPER,NEWSPAPER_ANIMATIONS,NEWSPAPER_PROFILE} from '../game/newspaper.js';
 import {PLASTIC_BAG,PLASTIC_BAG_ANIMATIONS,PLASTIC_BAG_PROFILE} from '../game/plasticBag.js';
 import {POLLUTER_ANIMATIONS,POLLUTER_PROFILES,POLLUTER_VISUALS,PLAQUE_SLIME_PRESENTATION} from './polluterAnimations.js';
 import {TRASH_BIN_ANIMATIONS,TRASH_BIN_PROFILE,TRASH_BIN_VISUAL} from './trashBinAnimations.js';
@@ -2041,8 +2042,20 @@ export const DEFAULT_PRESENTATION:PresentationCatalog={
     {
       "id": "profile_lavender",
       "name": "Profil lavender",
-      "slots": [],
-      "events": []
+      "slots": [
+        {
+          "slot": "attack",
+          "animationId": "lavender_mist"
+        }
+      ],
+      "events": [
+        {
+          "event": "release",
+          "soundId": "sound_plant",
+          "vfxId": "",
+          "attach": "center"
+        }
+      ]
     },
     {
       "id": "profile_bamboo",
@@ -2352,6 +2365,8 @@ export const DEFAULT_PRESENTATION:PresentationCatalog={
     }
   ]
 };
+DEFAULT_PRESENTATION.animations.push(...structuredClone(NEWSPAPER_ANIMATIONS));
+DEFAULT_PRESENTATION.profiles.push(structuredClone(NEWSPAPER_PROFILE));
 DEFAULT_PRESENTATION.animations.push(...structuredClone(PLASTIC_BAG_ANIMATIONS));
 DEFAULT_PRESENTATION.profiles.push(structuredClone(PLASTIC_BAG_PROFILE));
 DEFAULT_PRESENTATION.animations.push(...structuredClone(CIGARETTE_ANIMATIONS));
@@ -2367,6 +2382,7 @@ for(const profile of POLLUTER_PROFILES){
 }
 export const INITIAL_VISUALS:Record<string,SpeciesVisual>={
   cigarette:structuredClone(CIGARETTE.visual!),
+  newspaper:structuredClone(NEWSPAPER.visual!),
   plastic_bag:structuredClone(PLASTIC_BAG.visual!),
   "radish": {
     "sprite": {
@@ -2575,12 +2591,12 @@ export const INITIAL_VISUALS:Record<string,SpeciesVisual>={
   },
   "lavender": {
     "sprite": {
-      "asset": "library://combat/illustrations/plants/lavender.png",
+      "asset": "library://02_characters/lavande/poses/lavande_accueil_v03.png",
       "region": {
-        "x": 0,
+        "x": 86,
         "y": 0,
-        "width": 138,
-        "height": 252
+        "width": 852,
+        "height": 1536
       },
       "anchor": {
         "x": 0.5,
@@ -2588,11 +2604,11 @@ export const INITIAL_VISUALS:Record<string,SpeciesVisual>={
       }
     },
     "width": 88,
-    "height": 80,
+    "height": 86,
     "baseline": 32,
     "mirror": false,
     "tint": "#ffffff",
-    "note": "Image de repos existante ; attaque procédurale par défaut. Aucun PNG d’attaque spécifique fourni."
+    "note": "Lavande ouvre les bras et libère sa poudre violette. Le portrait animé reprend la pose d’accueil du refuge."
   },
   "bamboo": {
     "sprite": {
@@ -3186,3 +3202,61 @@ DEFAULT_PRESENTATION.animations.push(structuredClone(HAZEL_DEFENSE));
 applyAllyWalk(DEFAULT_PRESENTATION,INITIAL_VISUALS);
 
 DEFAULT_PRESENTATION.animations.push(...structuredClone(IVY_ANIMATIONS));
+
+DEFAULT_PRESENTATION.animations.push({
+  "id": "lavender_mist",
+  "name": "Lavande · Envol du pollen",
+  "kind": "procedural",
+  "frames": [],
+  "duration": 4.4,
+  "loop": false,
+  "anchor": {
+    "x": 0.5,
+    "y": 1
+  },
+  "transform": {
+    "x": 0,
+    "y": 0,
+    "rotation": 0,
+    "scaleX": 1,
+    "scaleY": 1,
+    "opacity": 1
+  },
+  "motion": {
+    "preset": "breath",
+    "amplitude": 1,
+    "period": 1.6
+  },
+  "attachments": [
+    {
+      "id": "center",
+      "x": 0.5,
+      "y": 0.5
+    },
+    {
+      "id": "feet",
+      "x": 0.5,
+      "y": 1
+    },
+    {
+      "id": "head",
+      "x": 0.5,
+      "y": 0.15
+    },
+    {
+      "id": "launch",
+      "x": 0.82,
+      "y": 0.4
+    }
+  ],
+  "markers": [
+    {
+      "id": "release",
+      "type": "release",
+      "at": 0.4,
+      "ref": "",
+      "attach": "launch"
+    }
+  ],
+  "ownerSpeciesId": "lavender"
+});

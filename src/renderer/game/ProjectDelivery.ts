@@ -15,6 +15,7 @@ import type {
 import { cleanIpcErrorMessage } from '../../shared/errorMessage.js';
 
 export type DeliveryAction =
+  | { kind: 'compare' }
   | { kind: 'publish' }
   | { kind: 'playLevel'; levelId: string }
   | { kind: 'build'; target: GameBuildTarget }
@@ -28,7 +29,10 @@ export interface AndroidDeploymentStatusState {
   status: 'running' | 'success' | 'error' | 'canceled';
 }
 
+type LocalExport = Extract<DeliveryAction, { kind: 'build' | 'deployAndroid' }>;
 export interface CampaignPublishDialogState {
+  comparing?: boolean;
+  localExport?: LocalExport;
   status: 'preparing' | 'ready' | 'running' | 'error';
   phase: CampaignPublishPhase;
   message: string;
@@ -163,9 +167,9 @@ export class ProjectDelivery {
   closePublishDialog = (): void => {
     if (!this.publishDialog) return;
     if (this.publishDialog.status === 'running' || this.publishDialog.status === 'preparing') return;
-    const wasReady = this.publishDialog.status === 'ready';
+    const wasReady = this.publishDialog.status === 'ready' && !this.publishDialog.comparing;
     this.setPublishDialog(null);
-    if (wasReady) this.session.message('Publication annulée.');
+    if (wasReady) this.session.message('Opération annulée. Jeu local inchangé.');
   };
 
   setPlayStoreField = (
@@ -274,6 +278,72 @@ export class ProjectDelivery {
     }
   }
 
+  private async runLocalExport(action: LocalExport, project: GameProject, planId: string,
+    pruneOrphans: boolean, current: () => boolean) {
+    this.setPublishDialog(null);
+    if (action.kind === 'deployAndroid') {
+      this.setDeployment({ phase: 'publish', status: 'running', startedAt: Date.now(),
+        message: 'Préparation du déploiement Android…' });
+    }
+    try {
+      switch (action.kind) {
+      case 'build': {
+        const label = action.target === 'windows' ? 'PC' : 'Android';
+        this.session.message(
+          `Export ${label} en cours… Préparation du jeu local.`,
+        );
+        const result = await this.api.build(project, action.target, planId, pruneOrphans);
+        if (current()) {
+          this.session.message(
+            result
+              ? `Export ${label} terminé : ${artifactInfo(result)}`
+              : `Export ${label} annulé.`,
+          );
+        }
+        break;
+      }
+      case 'deployAndroid': {
+        const requestId = globalThis.crypto.randomUUID();
+        this.session.message('Préparation du déploiement Android…');
+        const unsubscribe = this.api.onAndroidDeploymentProgress((progress) => {
+          if (
+            !current() ||
+            progress.requestId !== requestId ||
+            this.deployment?.status !== 'running'
+          ) {
+            return;
+          }
+          this.setDeployment({
+            ...this.deployment,
+            phase: progress.phase,
+            message: progress.message,
+          });
+          this.session.message(progress.message);
+        });
+        this.unsubscribeProgress = unsubscribe;
+        try {
+          const result = await this.api.deployAndroid(project, requestId, planId, pruneOrphans);
+          if (!current()) return;
+          const message = result
+            ? `Lunaria installé et lancé sur ${result.device.name} (${result.device.serial}).\nAPK : ${artifactInfo(result)}`
+            : 'Déploiement Android annulé.';
+          this.status(result ? 'success' : 'canceled', message);
+          this.session.message(message);
+        } finally {
+          unsubscribe();
+          if (this.unsubscribeProgress === unsubscribe) {
+            this.unsubscribeProgress = undefined;
+          }
+        }
+        break;
+      }
+      }
+    } catch (error) {
+      if (current() && action.kind === 'deployAndroid') this.status('error', cleanIpcErrorMessage(error));
+      throw error;
+    }
+  }
+
   execute = async (action: DeliveryAction): Promise<void> => {
     if (!this.flushDrafts()) return;
     await this.session.run(async () => {
@@ -299,7 +369,8 @@ export class ProjectDelivery {
         ) {
           throw Error('Ce niveau n’existe plus dans le projet.');
         }
-        const saved = await this.session.saveCurrent(false, project);
+        const comparing = action.kind === 'compare';
+        const saved = comparing || await this.session.saveCurrent(false, project);
         if (!current()) return;
         if (!saved) {
           if (android) {
@@ -312,7 +383,7 @@ export class ProjectDelivery {
           return;
         }
         const state = this.session.getSnapshot();
-        if (state.dirty || state.conflict || this.session.project !== project) {
+        if (!comparing && (state.dirty || state.conflict || this.session.project !== project)) {
           throw Error(
             'Le projet a changé pendant l’enregistrement. Enregistre à nouveau avant de lancer cette action.',
           );
@@ -325,8 +396,15 @@ export class ProjectDelivery {
         }
 
         switch (action.kind) {
+          case 'compare':
+          case 'build':
+          case 'deployAndroid':
           case 'publish': {
+            const localExport = action.kind === 'publish' || action.kind === 'compare' ? undefined : action;
+            if (android) this.setDeployment(null);
             this.setPublishDialog({
+              comparing,
+              localExport,
               status: 'preparing',
               phase: 'plan',
               message: 'Analyse de la campagne et des fichiers du jeu…',
@@ -342,12 +420,23 @@ export class ProjectDelivery {
               if (!current()) return;
               if (!preview) {
                 this.setPublishDialog(null);
-                this.session.message('Publication annulée.');
+                this.session.message(comparing ? 'Comparaison annulée.' : 'Publication annulée.');
+                return;
+              }
+              if (preview.upToDate && !comparing) {
+                if (localExport) {
+                  await this.runLocalExport(localExport, project, preview.planId, false, current);
+                } else {
+                  this.setPublishDialog(null);
+                  this.session.message('Jeu local déjà à jour · ' + preview.gameRoot);
+                }
                 return;
               }
               const orphanCount =
                 preview.diff.orphanFilms + preview.diff.orphanVersionedAssets;
               this.setPublishDialog({
+                comparing,
+                localExport,
                 status: 'ready',
                 phase: 'plan',
                 message: preview.upToDate
@@ -361,7 +450,11 @@ export class ProjectDelivery {
                 importGodot: false,
               });
             } catch (error) {
-              if (current()) this.setPublishDialog(null);
+              if (current()) {
+                this.setPublishDialog(null);
+                if (android && !this.deployment) this.setDeployment({ phase: 'publish', status: 'error',
+                  startedAt: Date.now(), message: cleanIpcErrorMessage(error) });
+              }
               throw error;
             }
             break;
@@ -430,56 +523,7 @@ export class ProjectDelivery {
             }
             break;
           }
-          case 'build': {
-            const label = action.target === 'windows' ? 'PC' : 'Android';
-            this.session.message(
-              `Export ${label} en cours… La campagne est synchronisée avant l’export.`,
-            );
-            const result = await this.api.build(project, action.target);
-            if (current()) {
-              this.session.message(
-                result
-                  ? `Export ${label} terminé : ${artifactInfo(result)}`
-                  : `Export ${label} annulé.`,
-              );
-            }
-            break;
-          }
-          case 'deployAndroid': {
-            const requestId = globalThis.crypto.randomUUID();
-            this.session.message('Préparation du déploiement Android…');
-            const unsubscribe = this.api.onAndroidDeploymentProgress((progress) => {
-              if (
-                !current() ||
-                progress.requestId !== requestId ||
-                this.deployment?.status !== 'running'
-              ) {
-                return;
-              }
-              this.setDeployment({
-                ...this.deployment,
-                phase: progress.phase,
-                message: progress.message,
-              });
-              this.session.message(progress.message);
-            });
-            this.unsubscribeProgress = unsubscribe;
-            try {
-              const result = await this.api.deployAndroid(project, requestId);
-              if (!current()) return;
-              const message = result
-                ? `Lunaria installé et lancé sur ${result.device.name} (${result.device.serial}).\nAPK : ${artifactInfo(result)}`
-                : 'Déploiement Android annulé.';
-              this.status(result ? 'success' : 'canceled', message);
-              this.session.message(message);
-            } finally {
-              unsubscribe();
-              if (this.unsubscribeProgress === unsubscribe) {
-                this.unsubscribeProgress = undefined;
-              }
-            }
-            break;
-          }
+
         }
       } catch (error) {
         if (!current()) return;
@@ -541,16 +585,21 @@ export class ProjectDelivery {
 
   confirmPublish = async (): Promise<void> => {
     const dialogState = this.publishDialog;
-    if (!dialogState || dialogState.status !== 'ready' || !dialogState.preview) return;
+    if (!dialogState || dialogState.comparing || dialogState.status !== 'ready' || !dialogState.preview) return;
     await this.session.run(async () => {
       const epoch = this.session.getSnapshot().epoch;
       const generation = ++this.generation;
       const current = () =>
         generation === this.generation && epoch === this.session.getSnapshot().epoch;
       const project = this.session.project;
-      if (this.session.getSnapshot().dirty || project !== dialogState.project) {
-        const saved = await this.session.saveCurrent(false, project);
-        if (!current() || !saved) return;
+      if (project !== dialogState.project || this.session.getSnapshot().dirty) {
+        this.setPublishDialog(null);
+        throw Error('Le projet a changé. Relance la vérification.');
+      }
+      if (dialogState.localExport) {
+        await this.runLocalExport(dialogState.localExport, project, dialogState.preview!.planId,
+          dialogState.pruneOrphans, current);
+        return;
       }
       const requestId = globalThis.crypto.randomUUID();
       this.setPublishDialog({

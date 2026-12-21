@@ -2,6 +2,20 @@
 
 Ouvre **Niveaux**, choisis le niveau puis **Calibrage**. Pour lancer la première analyse, sélectionne le dossier `game` du projet Lunaria et Godot 4.7.2 si le Studio les demande. Le jeu doit contenir l’outil `tools/level_calibration.gd`.
 
+## Choisir un niveau à essayer
+
+Dans **Audit**, la rubrique **Simulations Godot** classe les niveaux présentant des défaites selon la proportion de victoires simulées. Les alertes sur les paramètres restent séparées. Dans le tableau des niveaux, **Dernière simulation Godot** présente la date, le nombre de tirages et les résultats des cinq stratégies communes. Les essais spécifiques à une plante et les sondes tactiques ne gonflent pas ce total. Chaque vague de défaite indique les allées des brèches enregistrées, lorsqu’elles existent. Un seul tirage donne une piste de test, sans garantir la difficulté ressentie par un joueur.
+
+**Calibrage** ouvre le niveau concerné. **À mesurer** signale l’absence de lot complet exploitable dans l’historique local. **Mesure périmée** signale que les résultats enregistrés ne correspondent plus au combat ou au moteur. **Mesure à vérifier** signale que le Studio ne peut pas vérifier l’outil Godot. Consulter l’Audit ne lance aucune simulation. Ouvre le calibrage et utilise **Analyser** pour approfondir.
+
+Un changement de titre conserve les résultats. Modifier les PV d’un ennemi présent dans les vagues ou appelé en renfort oblige à réévaluer le combat. La consultation retient la dernière mesure valide pour la configuration actuelle. Les essais interrompus ou incomplets ne sont pas utilisés.
+
+## Vérifier la répartition des allées
+
+Dans **Niveaux → Vagues & ennemis**, les groupes mobiles réglés sur **Aléatoire équilibré** partagent un tirage par vague, dans l’ordre des arrivées. Chaque série complète de cinq utilise chaque allée une fois. Deux séries consécutives ne se rejoignent jamais sur la même allée. Les allées imposées et les placements par case ou zone restent indépendants. En conquête, les arrivées prévues sur les allées conquises sont annulées sans redistribution.
+
+**Autre tirage** change uniquement l’exemple affiché. Déplacer le curseur conserve cet exemple. Enregistrer le projet laisse le choix des allées au jeu. Les renforts déclenchés par un événement ont leur propre tirage par action. Pour évaluer les effets en combat, utilise **Analyser** avec plusieurs tirages. Les anciens résultats du moteur apparaissent comme périmés.
+
 ## Concevoir un combat
 
 1. Vérifie le type de mission dans **Paramètres**. Les sept types ont des diagnostics spécifiques. Le premier niveau de défense du parcours est protégé par défaut car son tutoriel modifie la prise en main.

@@ -1,4 +1,7 @@
-import React, { useMemo } from "react";
+import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { GameProject } from "../../shared/game/types.js";
+import { shotCaption } from "../../shared/storyboard.js";
+import { ShotThumbnail } from "./ShotThumbnail.js";
 import { musicRange } from "../../shared/cinematicAudio.js";
 import type { Asset, Cinematic, Shot } from "../../shared/model.js";
 import type { ShotTemplate } from "../../shared/studio.js";
@@ -11,7 +14,6 @@ interface StoryboardStripProps {
   shot: Shot;
   selectedShot: Shot;
   selectedShotIndex: number;
-  selectedShotNumber: string;
   timing: ReturnType<typeof measureCinematic>;
   assets: Asset[];
   playing: boolean;
@@ -20,7 +22,7 @@ interface StoryboardStripProps {
   onMoveShotToIndex: (sourceId: string, index: number) => void;
   onReorderShot: (sourceId: string, targetId: string) => void;
   onContinueShot: (template: ShotTemplate) => void;
-  onPlayFromCurrent: () => void;
+  project: GameProject;
   onAddShot: () => void;
 }
 
@@ -29,7 +31,6 @@ export function StoryboardStrip({
   shot,
   selectedShot,
   selectedShotIndex,
-  selectedShotNumber,
   timing,
   assets,
   playing,
@@ -38,7 +39,7 @@ export function StoryboardStrip({
   onMoveShotToIndex,
   onReorderShot,
   onContinueShot,
-  onPlayFromCurrent,
+  project,
   onAddShot,
 }: StoryboardStripProps) {
   const assetByRef = useMemo(
@@ -46,6 +47,41 @@ export function StoryboardStrip({
     [assets],
   );
   const disabled = playing || locked;
+  const strip = useRef<HTMLDivElement>(null);
+  const active = useRef<HTMLButtonElement>(null);
+  const [visible, setVisible] = useState<Set<string>>(new Set());
+  const order = JSON.stringify(doc.shots.map(s => s.id));
+
+  useLayoutEffect(() => {
+    const root = strip.current!;
+    const card = active.current!;
+    const reveal = () => {
+      if (!root.clientWidth) return;
+      const bounds = root.getBoundingClientRect();
+      const item = card.getBoundingClientRect();
+      if (item.left < bounds.left || item.right > bounds.right)
+        root.scrollLeft += item.left - bounds.left + (item.width - bounds.width) / 2;
+    };
+    reveal();
+    const resize = new ResizeObserver(reveal);
+    resize.observe(root);
+    return () => resize.disconnect();
+  }, [shot.id, order]);
+
+  useLayoutEffect(() => {
+    const root = strip.current!;
+    const nearby = new Set<string>();
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        const id = (entry.target as HTMLElement).dataset.shotId!;
+        if (entry.isIntersecting) nearby.add(id);
+        else nearby.delete(id);
+      }
+      setVisible(new Set(nearby));
+    }, { root, rootMargin: "0px 160px" });
+    for (const card of root.children) observer.observe(card);
+    return () => observer.disconnect();
+  }, [order]);
 
   return (
     <section className="storyboard">
@@ -60,7 +96,7 @@ export function StoryboardStrip({
           role="group"
           aria-label="Ordre des plans"
         >
-          <span>Déplacer le plan {selectedShotNumber}</span>
+          <span>Déplacer</span>
           <button
             type="button"
             aria-label="Déplacer le plan vers la gauche"
@@ -84,7 +120,6 @@ export function StoryboardStrip({
             →
           </button>
           <label>
-            Position{" "}
             <select
               aria-label="Position du plan sélectionné"
               value={selectedShotIndex + 1}
@@ -108,19 +143,11 @@ export function StoryboardStrip({
         >
           Continuer ce plan <Icon name="chevron" size={13} />
         </button>
-        <button
-          className="link-button"
-          data-testid="storyboard-play-current"
-          disabled={disabled}
-          title={`Lire à partir du plan ${selectedShotNumber}, puis les suivants (Maj+Espace)`}
-          onClick={onPlayFromCurrent}
-        >
-          <Icon name="play" size={13} /> Lire depuis ce plan
-        </button>
       </div>
       <div className="storyboard-content">
         <div
           className="shot-strip"
+          ref={strip}
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes("application/x-lunaria-shot"))
               e.preventDefault();
@@ -133,9 +160,7 @@ export function StoryboardStrip({
         >
           {doc.shots.map((s, index) => {
             const duration = timing.shots[index];
-            const backgroundAsset = s.background.asset
-              ? assetByRef.get(s.background.asset)
-              : undefined;
+            const caption = shotCaption(s);
             const hasAudio =
               !!s.audio ||
               !!s.sounds?.length ||
@@ -146,12 +171,14 @@ export function StoryboardStrip({
             return (
               <button
                 key={s.id}
+                ref={shot.id === s.id ? active : undefined}
+                aria-current={shot.id === s.id ? "step" : undefined}
                 className={`shot-card ${shot.id === s.id ? "active" : ""}`}
                 draggable={!disabled}
                 disabled={disabled}
                 data-testid={`shot-card-${index}`}
                 data-shot-id={s.id}
-                title={timingHint(duration)}
+                title={caption + " · " + timingHint(duration)}
                 onClick={() => onSelectShot(s.id)}
                 onDragStart={(e) => {
                   e.dataTransfer.setData("application/x-lunaria-shot", s.id);
@@ -172,21 +199,12 @@ export function StoryboardStrip({
                 }}
               >
                 <div className="shot-thumbnail">
-                  {backgroundAsset ? (
-                    <img
-                      src={backgroundAsset.thumbnail}
-                      alt=""
-                      loading="lazy"
-                    />
-                  ) : (
-                    <Icon name="image" size={27} />
+                  {(visible.has(s.id) || s.id === shot.id) && (
+                    <ShotThumbnail shot={s} byRef={assetByRef} assets={assets} project={project}
+                      catalogMatches={!doc.presentationCatalog || doc.presentationCatalog.projectId === project.id} />
                   )}
                   <span className="shot-number">
                     {String(index + 1).padStart(2, "0")}
-                  </span>
-                  <span className="shot-duration">
-                    <span>Min. {durationLabel(duration.minimum)}</span>
-                    <span>Auto {durationLabel(duration.automatic)}</span>
                   </span>
                   {hasAudio && (
                     <span
@@ -203,8 +221,12 @@ export function StoryboardStrip({
                     </span>
                   )}
                 </div>
-                <span className="shot-name" title={s.name}>
-                  {s.name}
+                <span className="shot-name" title={caption}>
+                  {caption}
+                </span>
+                <span className="shot-duration">
+                  <span>Min. {durationLabel(duration.minimum)}</span>
+                  <span>Auto {durationLabel(duration.automatic)}</span>
                 </span>
               </button>
             );

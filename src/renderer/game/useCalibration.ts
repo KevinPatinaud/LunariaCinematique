@@ -1,3 +1,4 @@
+import { combatRevision } from "../../shared/game/combatRevision.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   defaults,
@@ -85,14 +86,7 @@ export function useCalibration(
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const revision = useMemo(
     () =>
-      JSON.stringify([
-        level,
-        project.balance,
-        project.logic,
-        project.combat,
-        project.presentation,
-        project.campaign?.steps,
-      ]),
+      combatRevision(project, level),
     [project, level],
   );
   const preview = useMemo(() => previewDifficulty(project, level), [revision]);
@@ -363,14 +357,7 @@ export function useCalibration(
     accepted.current = JSON.stringify(c.level.waves);
     setMeasured({
       focus,
-      key: JSON.stringify([
-        c.level,
-        project.balance,
-        project.logic,
-        project.combat,
-        project.presentation,
-        project.campaign?.steps,
-      ]),
+      key: combatRevision(project, c.level),
       rows: c.results,
     });
     setOptions([]);

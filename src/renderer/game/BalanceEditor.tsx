@@ -5,7 +5,6 @@ import { SpeciesAnimations } from "../presentation/SpeciesAnimations.js";
 import type { Change } from "../presentation/PresentationEditor.js";
 import type { Asset } from "../../shared/model.js";
 import {
-  activeEnemies,
   DAMAGE_LABELS,
   DAMAGE_TYPES,
   type PlantDefinition,
@@ -69,18 +68,14 @@ export function BalanceEditor({
   useEffect(() => {
     if (plant && tab === "rules") setTab("details");
   }, [plant, tab, setTab]);
+  const selectedArchived = list.find((x) => x.id === id)?.archived === true;
   useEffect(() => {
-    if (
-      role === "enemies" &&
-      project.balance.enemies.find((x) => x.id === id)?.archived
-    )
-      setShowArchived(true);
-  }, [id, role]);
-  const archived = (species: PlantDefinition | EnemyDefinition) =>
-    "archived" in species && species.archived === true;
-  const entries = plant
-    ? list
-    : list.filter((x) => archived(x) === showArchived);
+    setShowArchived(selectedArchived);
+  }, [id, role, selectedArchived]);
+  const entries = list.filter((x) => !!x.archived === showArchived);
+  const emptyLabel = plant
+    ? (showArchived ? "Aucune plante archivée" : "Aucune plante active")
+    : (showArchived ? "Aucun ennemi archivé" : "Aucun ennemi actif");
   const item = entries.find((x) => x.id === id) ?? entries[0];
   const normalize = (value: string) =>
     value
@@ -117,32 +112,24 @@ export function BalanceEditor({
       change={(v) => set(key, v)}
     />
   );
-  const archive = () => {
-    if (!item || plant) return;
-    const id = item.id;
+  const archiveLabel = item?.archived
+    ? (plant ? "Restaurer la plante" : "Restaurer l’ennemi")
+    : (plant ? "Archiver la plante" : "Archiver l’ennemi");
+  const toggleArchive = () => {
+    if (!item) return;
+    const restore = item.archived;
     change(
       (p) => {
-        p.balance.enemies.find((x) => x.id === id)!.archived = true;
+        const species = p.balance[role].find((x) => x.id === item.id)!;
+        if (restore) delete species.archived;
+        else species.archived = true;
       },
       "",
-      "Archiver l’ennemi",
+      archiveLabel,
     );
-    select(
-      activeEnemies(project.balance.enemies).find((x) => x.id !== id)?.id ?? "",
-    );
-  };
-  const restore = () => {
-    if (!item || plant) return;
-    const id = item.id;
-    change(
-      (p) => {
-        delete p.balance.enemies.find((x) => x.id === id)!.archived;
-      },
-      "",
-      "Restaurer l’ennemi",
-    );
+    setQuery("");
     setShowArchived(false);
-    select(id);
+    select(restore ? item.id : list.find((x) => !x.archived && x.id !== item.id)?.id ?? "");
   };
   return (
     <div className="gd-balance">
@@ -164,30 +151,26 @@ export function BalanceEditor({
           <small role="status">
             {visible.length} / {entries.length} personnages
           </small>
-          {!plant && (
-            <button
-              type="button"
-              className="gd-archive-toggle"
-              aria-pressed={showArchived}
-              onClick={() => {
-                setShowArchived(!showArchived);
-                setQuery("");
-              }}
-            >
-              {showArchived
-                ? "← Ennemis actifs"
-                : `Archives (${list.filter(archived).length})`}
-            </button>
-          )}
+          <button
+            type="button"
+            className="gd-archive-toggle"
+            aria-pressed={showArchived}
+            onClick={() => {
+              setShowArchived(!showArchived);
+              setQuery("");
+            }}
+          >
+            {showArchived
+              ? (plant ? "← Plantes actives" : "← Ennemis actifs")
+              : `Archives (${list.filter((x) => x.archived).length})`}
+          </button>
         </div>
         {!visible.length && (
           <div className="gd-empty-search">
             <p>
               {entries.length
                 ? "Aucun personnage trouvé."
-                : showArchived
-                  ? "Aucun ennemi archivé."
-                  : "Aucun ennemi actif."}
+                : emptyLabel + "."}
             </p>
             {!!query && (
               <button onClick={() => setQuery("")}>Effacer la recherche</button>
@@ -210,27 +193,19 @@ export function BalanceEditor({
           {error && <p role="alert">{error}</p>}
           <div className="gd-kicker">
             CATALOGUE GLOBAL · {plant ? "PLANTE ALLIÉE" : "ENNEMI"}
-            {!plant && archived(item) ? " · ARCHIVÉ" : ""}
+            {item.archived && (plant ? " · ARCHIVÉE" : " · ARCHIVÉ")}
           </div>
           <div className="gd-section-heading">
             <h1>{item.name}</h1>
-            {!plant && (
-              <button
-                type="button"
-                className="gd-archive-action"
-                onClick={archived(item) ? restore : archive}
-              >
-                {archived(item) ? "Restaurer l’ennemi" : "Archiver l’ennemi"}
-              </button>
-            )}
+            <button type="button" className="gd-archive-action" onClick={toggleArchive}>
+              {archiveLabel}
+            </button>
           </div>
-          {!plant && (
-            <p className="gd-note">
-              {archived(item)
-                ? "Espèce masquée dans les choix futurs. Ses données et ses utilisations existantes sont conservées."
-                : "L’archivage masque cet ennemi du catalogue actif et des nouveaux choix, sans modifier les niveaux existants."}
-            </p>
-          )}
+          <p className="gd-note">
+            {item.archived
+              ? "Espèce masquée dans les choix futurs. Ses données et ses utilisations existantes sont conservées."
+              : "L’archivage masque cette espèce du catalogue actif et des nouveaux choix, sans modifier les niveaux existants."}
+          </p>
           {tab !== "capabilities" && tab !== "behavior" && tab !== "rules" && (
             <section
               className="lp-character-image lp-character-image-compact"
@@ -459,9 +434,9 @@ export function BalanceEditor({
       ) : (
         <section className="gd-scroll gd-balance-form">
           <h1>
-            {showArchived ? "Aucun ennemi archivé" : "Aucun ennemi actif"}
+            {emptyLabel}
           </h1>
-          <p>Utilise « Archives » pour retrouver et restaurer une espèce.</p>
+          {!showArchived && <p>Utilise « Archives » pour retrouver et restaurer une espèce.</p>}
         </section>
       )}
     </div>

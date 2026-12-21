@@ -15,6 +15,7 @@ import {
   type Trial,
 } from "../../shared/game/calibration.js";
 import {
+  plantChoices,
   OBJECTIVE_LABELS,
   DEFAULT_WAVE_SEED_REWARD,
   totalEnemies,
@@ -361,7 +362,7 @@ export function LevelCalibration({
             </summary>
             <small>Ce choix modifie directement la liste du niveau.</small>
             <div className="lc-checks">
-              {project.balance.plants.map((p) => (
+              {plantChoices(project.balance.plants, level.allowedPlants).map((p) => (
                 <label key={p.id}>
                   <input
                     type="checkbox"
@@ -376,7 +377,7 @@ export function LevelCalibration({
                       })
                     }
                   />
-                  {p.name} · {p.cost}
+                  {p.name}{p.archived && " (archivée)"} · {p.cost}
                 </label>
               ))}
             </div>
@@ -702,7 +703,7 @@ export function LevelCalibration({
                           }{" "}
                           ·{" "}
                           {g.lane < 0
-                            ? "allées variables"
+                            ? (g.placement ? "zone de placement" : "aléatoire équilibré")
                             : "allée " + (g.lane + 1)}{" "}
                           ·{" "}
                           {kind === "occupied_board"

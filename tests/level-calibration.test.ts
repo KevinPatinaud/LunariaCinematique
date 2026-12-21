@@ -5,13 +5,15 @@ import os from "node:os";
 import path from "node:path";
 import {
   CalibrationHistory,
+  readCombatMeasurements,
   profilesFor,
   simulationKey,
   validateTrials,
 } from "../src/main/calibrationHistory.js";
 import { compilePublishedCampaign } from "../src/shared/game/publishCompiler.js";
+import { combatRevision } from "../src/shared/game/combatRevision.js";
 import { CalibrationRunner } from "../src/main/levelCalibration.js";
-import { defaultPushingRules } from "../src/shared/game/enemyRules.js";
+import { defaultEnemyRules, defaultPushingRules } from "../src/shared/game/enemyRules.js";
 import { seedProject } from "../src/shared/game/seed.js";
 import { createProjectLevel } from "../src/shared/game/levelManagement.js";
 import {
@@ -309,6 +311,29 @@ test("Main and automatic analyses share a complete, validated profile panel", ()
   assert.throws(() => validateTrials(rows.slice(1), base, l));
 });
 
+test("combat revision ignores titles and follows indirect reinforcements without looping", () => {
+  const { p, l } = fixture();
+  const other = createProjectLevel(p, { kind: "campaign", beforeId: null });
+  const key = () => combatRevision(p, l);
+  const before = key();
+  l.title += " édition";
+  p.levels.find(x => x.id === other)!.title += " suite";
+  const runner = p.balance.enemies.find(e => e.id === "runner")!;
+  const reserve = p.balance.enemies.find(e => !l.waves.some(w => w.groups.some(g => g.enemyId === e.id)))!;
+  reserve.hp++;
+  assert.equal(key(), before);
+  runner.hp++;
+  assert.notEqual(key(), before);
+  runner.rules = { ...defaultEnemyRules(), ...runner.rules, reinforcements: { enemyId: reserve.id, interval: 5 } };
+  reserve.rules = { ...defaultEnemyRules(), ...reserve.rules, reinforcements: { enemyId: runner.id, interval: 5 } };
+  const linked = key();
+  reserve.hp++;
+  assert.notEqual(key(), linked);
+  const reordered = key();
+  l.allowedPlants.reverse();
+  assert.notEqual(key(), reordered);
+});
+
 test("Restarts restore the strongest compatible sample and reject stale or corrupt data", async () => {
   const { p, l } = fixture();
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "calibration-history-"));
@@ -321,11 +346,11 @@ test("Restarts restore the strongest compatible sample and reject stale or corru
     await fs.writeFile(executable, "A");
     await fs.writeFile(script, "B");
     const game = compilePublishedCampaign(p).project;
-    const source = JSON.stringify(game);
     const index = game.levels.findIndex((level) => level.id === l.id);
+    const source = combatRevision(game, game.levels[index]);
     const version = () => simulationKey(root, executable, source, index);
     const fingerprint = await version();
-    const cache = new CalibrationHistory(folder, fingerprint, l);
+    const cache = new CalibrationHistory(folder, fingerprint, l, p.id);
     const quick = {
       id: "automatic", automatic: true, quick: true, focus: "", trials: 1,
     };
@@ -343,6 +368,13 @@ test("Restarts restore the strongest compatible sample and reject stale or corru
     const [file] = await fs.readdir(folder);
     const saved = path.join(folder, file);
     await cache.save(quick, automatic);
+    const read = () => readCombatMeasurements(folder, p, { root, executable }, () => compilePublishedCampaign(p).project);
+    assert.equal((await read())[l.id].state, "valid");
+    l.title += " texte";
+    assert.equal((await read())[l.id].state, "valid");
+    l.startingEnergy++;
+    assert.equal((await read())[l.id].state, "stale");
+    l.startingEnergy--;
     assert.deepEqual(await new CalibrationRunner().run(
       p, l.id, quick, async () => ({ root, executable }), folder, () => {},
     ), rows);
@@ -359,6 +391,7 @@ test("Restarts restore the strongest compatible sample and reject stale or corru
     assert.notEqual(await simulationKey(root, executable, source + " ", index), fingerprint);
     assert.notEqual(await simulationKey(root, executable, source, index + 1), fingerprint);
     await fs.writeFile(script, "C");
+    assert.equal((await read())[l.id].state, "stale");
     assert.notEqual(await version(), fingerprint);
     await fs.writeFile(script, "B");
     await fs.writeFile(executable, "new engine");

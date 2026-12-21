@@ -796,6 +796,26 @@ test('The preview animates the whole bubble and saves its setting',async()=>{
   }).toBeLessThan(784);
   await page.screenshot({path:path.join(ROOT,'test-results','bubble-entry-preview.png')});
 });
+test('Last breath previews, undoes and saves both fades as one preset',async()=>{
+  const doc=fixture();
+  await openProjectFilm(doc);
+  await page.locator('.layer-row').first().click();
+  const entry=page.getByLabel('Apparition de la bulle');
+  await entry.selectOption('lastBreath');
+  await expect(page.getByLabel('Apparition du texte',{exact:true})).toHaveValue('fade');
+  await page.getByRole('button',{name:'Annuler',exact:true}).click();
+  await expect(entry).toHaveValue('pop');
+  await page.getByRole('button',{name:'Dernier souffle',exact:true}).click();
+  const saved=await saveProjectFilm();
+  expect(saved.shots[0].bubbles[0].bubbleEntry).toEqual({preset:'lastBreath',duration:.8});
+  expect(saved.shots[0].bubbles[0].textAnimation).toMatchObject({reveal:'fade',duration:1.2});
+  await page.getByRole('button',{name:'Tester la réplique',exact:true}).click();
+  const bubble=page.getByTestId(`bubble-${doc.shots[0].bubbles[0].id}`);
+  await expect.poll(async()=>Number(await bubble.getAttribute('opacity'))).toBeLessThan(1);
+  await expect(bubble.locator('[data-text-unit][data-visible="false"]').first()).toBeAttached();
+  await expect(bubble.locator('[data-text-unit][data-visible="false"]')).toHaveCount(0);
+  await expect(bubble).toHaveAttribute('opacity','1');
+});
 test('Shouting triggers and saves a visible burst around the bubble',async()=>{
   const doc=fixture(),source=path.join(temp,'shout-source.json');
   await openProjectFilm(doc,source);

@@ -94,10 +94,15 @@ test('native grouped publisher installs readable film, remembers target, shows d
  });
  await page.locator('.gd-delivery > summary').click();
  await page.getByRole('button',{name:'Publier la campagne',exact:true}).click();
- await expect(publishDialog).toBeVisible();
- await expect(publishDialog).toContainText('Déjà à jour');
- await publishDialog.getByRole('button',{name:'Annuler',exact:true}).click();
+ await expect(page.locator('.gd-message')).toContainText('Jeu local déjà à jour');
  await expect(publishDialog).toHaveCount(0);
+ await page.locator('.gd-delivery > summary').click();
+ await page.getByRole('button',{name:'Comparer au jeu local',exact:true}).click();
+ const comparison=page.getByRole('dialog',{name:'Comparer au jeu local'});
+ await expect(comparison).toContainText('Jeu local à jour');
+ await expect(comparison).toContainText('0 fichier à modifier');
+ await expect(comparison.getByRole('button',{name:'Confirmer la publication'})).toHaveCount(0);
+ await comparison.locator('footer').getByRole('button',{name:'Fermer',exact:true}).click();
 });
 
 test('publication rejects an incompatible target schema before opening confirmation',async()=>{

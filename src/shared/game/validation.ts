@@ -178,6 +178,12 @@ export function gameIssues(input: unknown): GameIssue[] {
       add(
         "La vitesse doit être positive pour entrer sur le plateau depuis son bord droit.",
       );
+    if (rules.paperFlight) {
+      if (!mobileReinforcement(enemy) || rules.pushing || rules.reinforcements || rules.contact !== 'solid')
+        add("Le vol du Journal requiert un ennemi mobile qui s’arrête au contact, sans poussée ni renforts.");
+      if (rules.paperFlight.gustMin > rules.paperFlight.gustMax)
+        add("Le délai minimal entre les rafales dépasse le délai maximal.");
+    }
     if (rules.pushing) {
       const escort = p.balance.enemies.find(e=>e.id===rules.pushing!.escortEnemyId);
       if (!rules.boss || rules.spawn.mode !== 'arrival' || rules.spawn.x > 7.8 || enemy.speed <= 0 || rules.blocksEnemies || rules.reinforcements)

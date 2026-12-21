@@ -4,6 +4,7 @@ import {
   type GameProject,
   type SpawnGroup,
 } from "./types.js";
+import { NEWSPAPER } from "./newspaper.js";
 import { animationOwnerId } from "../presentation/ownership.js";
 import { assignBehavior } from "./behaviorAuthoring.js";
 
@@ -30,6 +31,7 @@ export interface EnemyRules {
   contact: "normal" | "solid";
   boss: boolean;
   pushing?: PushingRules;
+  paperFlight?: { wetSpeedFactor: number; drySeconds: number; gustMin: number; gustMax: number };
   reinforcements?: { enemyId: string; interval: number };
 }
 export const defaultEnemyRules = (): EnemyRules => ({
@@ -51,6 +53,10 @@ export const mobileReinforcement = (enemy: EnemyDefinition) =>
 export function ensureEnemyRules(project: GameProject): void {
   for (const enemy of project.balance.enemies) {
     if (enemy.rules) continue;
+    if (enemy.id === NEWSPAPER.id) {
+      enemy.rules = structuredClone(NEWSPAPER.rules!);
+      continue;
+    }
     const rules = defaultEnemyRules();
     if (["plaque", "poubelle"].includes(enemy.id)) {
       rules.spawn = { mode: "placement", x: 6.5 };
@@ -211,6 +217,10 @@ export function enemyRulesSummary(
   }
   if (rules.boss)
     lines.push("Identifié comme boss pour la présentation du combat.");
+  if (rules.paperFlight) {
+    const f = rules.paperFlight;
+    lines.push(`Change d’allée toutes les ${f.gustMin} à ${f.gustMax} s de vol libre. Roule à ${Math.round(f.wetSpeedFactor * 100)} % de sa vitesse pendant la pluie et les ${f.drySeconds} s de séchage.`);
+  }
   if (rules.pushing) lines.push(
     `Poussées annoncées pendant ${rules.pushing.warning} s ; ${rules.pushing.pressure} points de résistance interrompent une poussée. Repli après ${rules.pushing.stops} interruptions, sans perte de PV. L’escorte occupe les quatre autres allées : ${rules.pushing.escortCount} unités par allée au départ, puis des renforts toutes les ${rules.pushing.escortInterval} s. Dégâts bruts par poussée : ${pushingAttackStages(enemy).join(" → ")}, avant les protections ; +25 points de pourcentage par interruption. Les phases suivantes renforcent cette pression. Prime de ${rules.pushing.seedReward ?? 0} graines par poussée interrompue, y compris la dernière.`,
   );

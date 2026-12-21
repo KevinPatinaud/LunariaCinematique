@@ -198,6 +198,20 @@ export function EnemyRulesEditor({
         invasif utilise les réglages du niveau à la place de ce cycle : les deux
         ne se cumulent pas.
       </p>
+      {rules.paperFlight && <>
+        <h3>Vent et pluie</h3>
+        <p>La pluie bloque les changements d’allée. Le Journal roule et frappe de la tête jusqu’à la fin du séchage.</p>
+        <div className="gd-form-grid">
+          <Num label="Vitesse mouillée (%)" min={10} max={100} value={rules.paperFlight.wetSpeedFactor * 100}
+            change={v=>set({paperFlight:{...rules.paperFlight!, wetSpeedFactor:v/100}}, "wetSpeedFactor")}/>
+          <Num label="Séchage après la pluie (s)" min={1} max={15} value={rules.paperFlight.drySeconds}
+            change={drySeconds=>set({paperFlight:{...rules.paperFlight!,drySeconds}}, "drySeconds")}/>
+          <Num label="Délai minimal entre rafales (s)" min={2} max={60} value={rules.paperFlight.gustMin}
+            change={gustMin=>set({paperFlight:{...rules.paperFlight!,gustMin}}, "gustMin")}/>
+          <Num label="Délai maximal entre rafales (s)" min={2} max={60} value={rules.paperFlight.gustMax}
+            change={gustMax=>set({paperFlight:{...rules.paperFlight!,gustMax}}, "gustMax")}/>
+        </div>
+      </>}
       <h3>Poussées et surchauffe</h3>
       <label className="logic-check"><input type="checkbox" aria-label="Poussées et surchauffe" checked={!!rules.pushing}
         onChange={e=>set({pushing:e.target.checked?defaultPushingRules():undefined, ...(e.target.checked?{boss:true,spawn:{mode:'arrival',x:7.6},blocksEnemies:false,reinforcements:undefined}:{})})}/>Contraindre ce boss au repli par surchauffe</label>

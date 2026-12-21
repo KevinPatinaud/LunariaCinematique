@@ -14,6 +14,7 @@ const browser:GameAPI={
  async clearRecovery(){localStorage.removeItem('lunaria-game-recovery');localStorage.removeItem('lunaria-game-recovery-meta');},
  async checkCampaign(){throw new Error('La vérification des ressources locales nécessite le Studio desktop.');},
  async calibrate(){throw Error('La simulation nécessite Lunaria Studio pour ordinateur.');},
+ async combatMeasurements(){return {};},
  async stopCalibration(){},
  onCalibrationProgress(){return ()=>{};},
  async testAbility(){throw new Error('Le test de combat nécessite Lunaria Studio pour ordinateur.');},

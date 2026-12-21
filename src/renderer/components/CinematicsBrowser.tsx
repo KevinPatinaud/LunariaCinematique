@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { measureCinematic } from '../../shared/playback.js';
+import { searchFilm, type DialogueMatch } from '../../shared/storyboard.js';
 import { PlaybackTiming } from './PlaybackTiming.js';
 import type { Cinematic } from '../../shared/model.js';
 import type { CinematicPlacement } from '../../shared/game/cinematicManagement.js';
@@ -12,16 +13,16 @@ interface Props {
   films: Cinematic[]; activeId: string; disabled: boolean; references: Record<string, string[]>;
   archivedIds?: string[];
   onBackupCampaign(): void;
+  onDialogue(filmId: string, match: DialogueMatch): void;
   onClose(): void; onSelect(id: string): void; onCreate(): void; onDuplicate(id: string): void;
   onRename(id: string, title: string): void; onCategory(id: string, category: string): void;
   onMove(id: string, targetId: string, placement: CinematicPlacement): void; onDelete(id: string): void; onBackupProject(): void;
   onArchive(id: string, archived: boolean): void;
 }
-const searchText = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
 const filmDragType = 'application/x-lunaria-cinematic';
 type DropTarget = { id: string; placement: CinematicPlacement };
 
-export function CinematicsBrowser({ films, activeId, disabled, references, archivedIds, onClose, onSelect, onCreate, onDuplicate, onRename, onCategory, onMove, onDelete, onArchive, onBackupProject, onBackupCampaign }: Props) {
+export function CinematicsBrowser({ films, activeId, disabled, references, archivedIds, onClose, onSelect, onDialogue, onCreate, onDuplicate, onRename, onCategory, onMove, onDelete, onArchive, onBackupProject, onBackupCampaign }: Props) {
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('*');
   const [archiveFilter, setArchiveFilter] = useState<ArchiveFilter>('all');
@@ -46,12 +47,18 @@ export function CinematicsBrowser({ films, activeId, disabled, references, archi
     [films],
   );
   const archivedFilms = useMemo(() => new Set(archivedIds), [archivedIds]);
-  const visible = useMemo(() => {
-    const term = searchText(query.trim());
-    return films.filter(film => (categoryFilter === '*' || (film.category ?? '') === categoryFilter)
-      && matchesArchiveFilter(archiveFilter, archivedFilms.has(film.id))
-      && (!term || searchText(`${film.title} ${film.id} ${film.category ?? ''}`).includes(term)));
+  const results = useMemo(() => {
+    const matches = new Map<string, DialogueMatch[]>();
+    for (const film of films) {
+      if (categoryFilter !== '*' && (film.category ?? '') !== categoryFilter) continue;
+      if (!matchesArchiveFilter(archiveFilter, archivedFilms.has(film.id))) continue;
+      const hits = searchFilm(film, query);
+      if (hits) matches.set(film.id, hits);
+    }
+    return matches;
   }, [films, query, categoryFilter, archiveFilter, archivedFilms]);
+  const visible = films.filter(film => results.has(film.id));
+  const hitCount = [...results.values()].reduce((total, hits) => total + hits.length, 0);
   const canReorder = !disabled && !isSearching && visible.length > 1;
   useEffect(() => { searchRef.current?.focus(); }, []);
   useEffect(() => () => stopScroll(), []);
@@ -137,7 +144,7 @@ export function CinematicsBrowser({ films, activeId, disabled, references, archi
               ref={searchRef}
               type="search"
               aria-label="Rechercher une cinématique"
-              placeholder="Titre, identifiant ou catégorie"
+              placeholder="Titre, réplique, personnage lié, catégorie ou identifiant"
               value={query}
               onChange={event => {
                 setQuery(event.target.value);
@@ -167,7 +174,7 @@ export function CinematicsBrowser({ films, activeId, disabled, references, archi
         </div>
 
         <div className="cinematics-browser-summary">
-          <span role="status">{count}</span>
+          <span role="status">{count}{hitCount > 0 && ` · ${hitCount} bulle${hitCount > 1 ? 's' : ''}`}</span>
           {films.length > 1 && (
             <span className="cinematics-browser-reorder-hint">
               {isSearching ? 'Efface la recherche pour réordonner.' : 'Réordonner avec la poignée ou les flèches ↑ ↓'}
@@ -343,6 +350,25 @@ export function CinematicsBrowser({ films, activeId, disabled, references, archi
                     </button>
                   </div>
 
+                  {results.get(film.id)?.map(match => (
+                    <button
+                      type="button" className="dialogue-match" key={match.shotId + ':' + match.bubbleId}
+                      disabled={disabled}
+                      onClick={() => onDialogue(film.id, match)}
+                    >
+                      <strong>Plan {match.shotNumber} · Bulle {match.bubbleNumber}</strong>
+                      <span title={match.speaker ? 'Personnage lié · ' + match.speaker : undefined}>
+                        {match.matchStart < 0 ? (
+                          <><b>{match.speaker} · </b>{match.text || 'Bulle vide'}</>
+                        ) : (
+                          <>{match.text.slice(0, match.matchStart)}
+                            <mark>{match.text.slice(match.matchStart, match.matchStart + match.matchLength)}</mark>
+                            {match.text.slice(match.matchStart + match.matchLength)}</>
+                        )}
+                      </span>
+                      <Icon name="chevron" size={15} />
+                    </button>
+                  ))}
                   {(isRenaming || isCreatingCategory) && (
                     <form
                       className="cinematics-browser-edit"

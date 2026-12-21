@@ -565,6 +565,29 @@ async function setup(root:string){
  return {movies,library,game,profile,p,doc,content};
 }
 test('preflight only reads, deduplicates resources, and never changes the author document',()=>fixture(async root=>{const x=await setup(root),before=JSON.stringify(x.p),r=await planCampaign(x.p,x.library);assert.equal(r.check.films,1);assert.equal(r.check.assets,1);assert.equal(r.check.steps,42);assert.equal(JSON.stringify(x.p),before);assert.equal(await fs.readFile(x.content,'utf8'),'{"old":true}');assert.ok(r.project.campaign!.cinematics[0].file.startsWith('content/cinematics/studio/'));}));
+test('review reports exact shot positions and rejects a changed local game before writing', () => fixture(async root => {
+  const x = await setup(root);
+  await publishCampaign(x.p, x.game, x.library);
+  const before = await fs.readFile(x.content, 'utf8');
+  const published = JSON.parse(before);
+  const file = path.join(x.game, published.campaign.cinematics[0].file);
+  const oldFilm = await fs.readFile(file, 'utf8');
+  const count = x.doc.shots.length;
+  x.doc.shots.splice(1, 0, { ...structuredClone(x.doc.shots[0]), id: 'new_shot' });
+  const plan = await planCampaign(x.p, x.library, x.game);
+  assert.deepEqual(plan.diff.filmChanges, [
+    { title: x.doc.title, before: count, after: count + 1, added: [2], removed: [] },
+  ]);
+  assert.equal(await fs.readFile(file, 'utf8'), oldFilm);
+  await fs.writeFile(x.content, before + ' ');
+  await assert.rejects(applyCampaignPlan(plan, x.game, { reviewed: true }), /depuis l’aperçu/);
+  assert.equal(await fs.readFile(file, 'utf8'), oldFilm);
+  assert.equal(await fs.readFile(x.content, 'utf8'), before + ' ');
+  const updated = await planCampaign(x.p, x.library, x.game);
+  await applyCampaignPlan(updated, x.game, { reviewed: true });
+  assert.equal((await planCampaign(x.p, x.library, x.game)).upToDate, true);
+}));
+
 test('publication preserves original GIF backdrops for a compatible reader', () => fixture(async root => {
   const x = await setup(root);
   const draft = newCinematic();

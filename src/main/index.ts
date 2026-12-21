@@ -1,3 +1,5 @@
+import { readCombatMeasurements } from './calibrationHistory.js';
+import { compilePublishedCampaign } from '../shared/game/publishCompiler.js';
 import { PlayAccountStore } from './playAccount.js';
 import { PlayPublisher } from './playPublisher.js';
 import { PLAY_PRODUCTION_PACKAGE } from '../shared/game/types.js';
@@ -13,7 +15,7 @@ import { BACKGROUND_EXTENSIONS } from '../shared/assets.js';
 import { MAX_GIF_BYTES, readGifTiming } from '../shared/gif.js';
 import { GameDocuments } from './gameDocuments.js';
 import { createCampaignBackup, campaignBackupLibrary } from './campaignBackup.js';
-import { applyCampaignPlan, planCampaign, publishCampaign, type CampaignPlan } from './campaignPublisher.js';
+import { applyCampaignPlan, planCampaign, type CampaignPlan } from './campaignPublisher.js';
 import { inspectRecoverableAssets, restoreAssetsFromGame } from './libraryRecovery.js';
 import { discoverGodot, installedGodotExecutables, launchGodotLevel, LevelPreviewCache, importPreview, loadGamePreviewSettings, saveGamePreviewSettings, validGameRoot, resolveSelectedGameRoot, validGodotExecutable, type GamePreviewSettings } from './gamePreview.js';
 import { runGameBuild, simulateGameBuild, type GameBuildTarget } from './gameBuild.js';
@@ -98,6 +100,13 @@ function storePendingPublishPlan(entry:PendingPublishPlan):string{
  }
  pendingPublishPlans.set(id,entry);
  return id;
+}
+function reviewedPlan(id: unknown, project: ReturnType<typeof parseGameProject>, keepForRetry=false) {
+ const entry = typeof id === 'string' ? pendingPublishPlans.get(id) : undefined;
+ if(!entry || entry.libraryRoot !== root || entry.projectJson !== JSON.stringify(project))
+   throw Error('Cet aperçu ne correspond plus au projet. Relance la vérification.');
+ if(!keepForRetry) pendingPublishPlans.delete(id as string);
+ return entry;
 }
 let gameDocuments: GameDocuments;
 const thumbnailCache = new Map<string, Buffer>();
@@ -442,25 +451,11 @@ function setupIpc() {
     const requestId=options.requestId;
     const pruneOrphans=options.pruneOrphans!==false;
     const importGodot=options.importGodot===true;
-    const project=parseGameProject(value),libraryRoot=root;
+    const project=parseGameProject(value);
     const emit=(event:import('../shared/game/types.js').CampaignPublishProgress)=>window?.webContents.send('game:publish-progress',{...event,requestId});
 
-    const cached=pendingPublishPlans.get(options.planId);
-    pendingPublishPlans.delete(options.planId);
-    let plan:CampaignPlan;
-    let gameRoot:string;
-    if(cached&&cached.libraryRoot===libraryRoot&&cached.projectJson===JSON.stringify(project)){
-      plan=cached.plan;
-      gameRoot=cached.gameRoot;
-    }else{
-      const resolved=await resolveConfiguredGameRoot();
-      if(!resolved)throw Error('Le dossier Godot cible n’est plus disponible. Relance la publication.');
-      gameRoot=resolved;
-      emit({phase:'plan',message:'Vérification du projet et des ressources…'});
-      plan=await planCampaign(project,libraryRoot,gameRoot);
-    }
-
-    const published=await applyCampaignPlan(plan,gameRoot,{pruneOrphans,onProgress:emit});
+    const {plan,gameRoot}=reviewedPlan(options.planId,project);
+    const published=await applyCampaignPlan(plan,gameRoot,{reviewed:true,pruneOrphans,onProgress:emit});
     await rememberPreview({gameRoot});
     if(importGodot){
       emit({phase:'import',message:'Import des médias dans Godot…'});
@@ -481,10 +476,19 @@ function setupIpc() {
     const gameRoot=await choosePreviewGameRoot(await previewSettings());
     if(!gameRoot)return null;
     const plan=await planCampaign(project,libraryRoot,gameRoot);
-    const published=await applyCampaignPlan(plan,gameRoot);
+    if(!plan.upToDate)throw Error('Vérifie les changements dans « Publier la campagne » avant de synchroniser le jeu.');
+    const published=await applyCampaignPlan(plan,gameRoot,{reviewed:true});
     await rememberPreview({gameRoot});
     return published;
   }));
+  handle('game:combat-measurements',async value=>{
+    const project=parseGameProject(value);
+    const gameRoot=await resolveConfiguredGameRoot();
+    const executable=gameRoot && await detectGodotExecutable(await previewSettings());
+    return readCombatMeasurements(dataFile('calibration'),project,
+      gameRoot && executable ? {root:gameRoot,executable} : null,
+      id=>compilePublishedCampaign(previewProject(project,id).preview).project);
+  });
   handle('game:stop-calibration',id=>{
     if(typeof id==='string' && id) calibration.stop(id);
   });
@@ -525,12 +529,12 @@ function setupIpc() {
       return{path:staged.path,levelId:level.id,title:level.title,gameRoot:staged.gameRoot,executable,simulated:e2e};
     }catch(error){await staged.dispose();throw error;}
   });
-  handle('game:build',async(value,rawTarget)=>withDeliveryOperation(async()=>{
+  handle('game:build',async(value,rawTarget,planId,prune)=>withDeliveryOperation(async()=>{
     if(rawTarget!=='windows'&&rawTarget!=='android')throw Error('Cible de build invalide.');
     const target:GameBuildTarget=rawTarget,project=parseGameProject(value),settings=await previewSettings();
-    const gameRoot=await choosePreviewGameRoot(settings);if(!gameRoot)return null;
-    const executable=await chooseGodot(await previewSettings());if(!executable)return null;
-    await publishCampaign(project,gameRoot,root);
+    const {plan,gameRoot}=reviewedPlan(planId,project);
+    const executable=await chooseGodot(settings);if(!executable)return null;
+    await applyCampaignPlan(plan,gameRoot,{reviewed:true,pruneOrphans:prune===true});
     return e2e?simulateGameBuild(gameRoot,target):runGameBuild(gameRoot,executable,target);
   }));
   handle('game:play-store-account',()=>withDeliveryOperation(async()=>{
@@ -574,24 +578,11 @@ function setupIpc() {
     const updatePresetVersion=req.updatePresetVersion!==false;
     const pruneOrphans=req.pruneOrphans!==false;
     const requestId=req.requestId;
-    const project=parseGameProject(value),libraryRoot=root;
+    const project=parseGameProject(value);
     const emit=(event:import('../shared/game/types.js').PlayStoreReleaseProgress)=>window?.webContents.send('game:play-store-progress',{...event,requestId});
 
-    const cached=pendingPublishPlans.get(req.planId);
-    pendingPublishPlans.delete(req.planId);
-    let plan:CampaignPlan;
-    let gameRoot:string;
-    if(cached&&cached.libraryRoot===libraryRoot&&cached.projectJson===JSON.stringify(project)){
-      plan=cached.plan;
-      gameRoot=cached.gameRoot;
-    }else{
-      const resolved=await choosePreviewGameRoot(await previewSettings());
-      if(!resolved)throw Error('Dossier Godot Lunaria introuvable.');
-      gameRoot=resolved;
-      emit({phase:'publish',message:'Vérification de la campagne et des ressources…'});
-      plan=await planCampaign(project,libraryRoot,gameRoot);
-    }
-
+    // A failed Play access check can be retried against the same reviewed plan.
+    const {plan,gameRoot}=reviewedPlan(req.planId,project,true);
     const executable=e2e?'simulated-godot':await chooseGodot(await previewSettings());
     if(!executable)throw Error('Exécutable Godot introuvable.');
 
@@ -608,7 +599,8 @@ function setupIpc() {
       }
     }
     emit({phase:'publish',message:'Synchronisation de la campagne et des médias dans le jeu…'});
-    const published=await applyCampaignPlan(plan,gameRoot,{pruneOrphans});
+    const published=await applyCampaignPlan(plan,gameRoot,{reviewed:true,pruneOrphans});
+    pendingPublishPlans.delete(req.planId);
     await rememberPreview({gameRoot});
 
     const build=await (e2e
@@ -639,9 +631,9 @@ function setupIpc() {
     const account=await readJson(dataFile('play-console-account.json'),1024).catch(()=>undefined);
     await shell.openExternal(playConsoleLink(account));
   });
-  handle('game:deploy-android',async(value,requestId)=>withDeliveryOperation(async()=>{
+  handle('game:deploy-android',async(value,requestId,planId,prune)=>withDeliveryOperation(async()=>{
     if(typeof requestId!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(requestId))throw Error('Requête de déploiement invalide.');
-    const project=parseGameProject(value),gameRoot=await choosePreviewGameRoot(await previewSettings());if(!gameRoot)return null;
+    const project=parseGameProject(value),{plan,gameRoot}=reviewedPlan(planId,project);
     const executable=await chooseGodot(await previewSettings());if(!executable)return null;
     const progress=(event:import('../shared/game/types.js').AndroidDeploymentProgress)=>window?.webContents.send('game:android-deployment-progress',{...event,requestId});
     // Simulation is restricted to the isolated, unpackaged E2E profile.
@@ -655,7 +647,7 @@ function setupIpc() {
     };
     return runAndroidDeployment(gameRoot,async()=>{
       progress({phase:'publish',message:'Synchronisation de la campagne et de ses ressources…'});
-      await publishCampaign(project,gameRoot,root);
+      await applyCampaignPlan(plan,gameRoot,{reviewed:true,pruneOrphans:prune===true});
       progress({phase:'build',message:'Compilation de l’APK Android… Cette étape peut prendre plusieurs minutes.'});
       return e2e?simulateGameBuild(gameRoot,'android'):runGameBuild(gameRoot,executable,'android',undefined,message=>progress({phase:'build',message}));
     },{

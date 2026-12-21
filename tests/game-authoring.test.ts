@@ -5,7 +5,12 @@ import { mkdtemp, readFile, writeFile, mkdir, symlink, rm } from 'node:fs/promis
 import os from 'node:os'; import path from 'node:path';
 import {seedProject} from './fixtures/seed40.js';
 import {seedProject as mainSeedProject} from '../src/shared/game/seed.js';
-import {activeEnemies,enemyChoices,defaultInvasiveFoci,newLevel,cloneLevel,totalEnemies,waveSchedule,damageAfterProtection,replaceWaves, OBJECTIVES, type GameProject} from '../src/shared/game/types.js';
+import {activePlants,plantChoices,speciesChoices,activeEnemies,enemyChoices,defaultInvasiveFoci,newLevel,cloneLevel,totalEnemies,waveSchedule,damageAfterProtection,replaceWaves, OBJECTIVES, type GameProject} from '../src/shared/game/types.js';
+import {createProjectLevel} from '../src/shared/game/levelManagement.js';
+import {combatRevision} from '../src/shared/game/combatRevision.js';
+import {buildBalanceAudit} from '../src/shared/balanceAudit.js';
+import {GAME_SCHEMA} from '../src/shared/game/schema.js';
+import {parseGameDraft,walkRule,type GameIssue} from '../src/shared/game/validation.js';
 import {compileCampaign} from '../src/shared/game/campaign.js';
 import {gameIssues,parseGameProject} from '../src/shared/game/validation.js';
 import {presentationAssets} from '../src/shared/presentation/runtime.js';
@@ -18,6 +23,47 @@ const good=(fn:(p:GameProject)=>void)=>assert.equal(errors(change(fn)).length,0)
 const bad=(fn:(p:any)=>void)=>assert.ok(errors(change(fn)).length>0);
 
 test('starter: 40 levels / 25 global plants / 13 global enemies, valid without warnings',()=>{const p=valid();assert.equal(p.levels.length,40);assert.equal(p.balance.plants.length,25);assert.equal(p.balance.enemies.length,13);assert.deepEqual(gameIssues(p),[]);});
+test('archived plants survive save, recovery and existing references without affecting gameplay',async()=>fixture(async root=>{
+ const p=valid(), plants=p.balance.plants;
+ const level=p.levels.find(l=>l.allowedPlants.includes('radish'))!;
+ const before=compileCampaign(p), revision=combatRevision(p,level);
+ const radish=plants.find(x=>x.id==='radish')!;
+ radish.archived=true;
+ const other=plants.find(x=>!level.allowedPlants.includes(x.id))!;
+ other.archived=true;
+ assert.equal(errors(p).length,0);
+ assert.equal(activePlants(plants).length,plants.length-2);
+ assert.ok(!plantChoices(plants).includes(radish));
+ assert.ok(plantChoices(plants,level.allowedPlants).includes(radish));
+ assert.ok(!plantChoices(plants,level.allowedPlants).includes(other));
+ assert.ok(speciesChoices(p.balance,radish.id).includes(radish));
+ assert.ok(!speciesChoices(p.balance).includes(radish));
+ assert.equal(parseGameDraft(p).balance.plants.find(x=>x.id===radish.id)?.archived,true);
+ assert.equal(combatRevision(p,level),revision);
+ const audit=buildBalanceAudit(p);
+ assert.equal(audit.summary.activePlantCount,plants.length-2);
+ assert.equal(audit.plants.find(x=>x.id===radish.id)?.archived,true);
+ const saved=await new GameDocuments(root).save(p,'',path.join(root,'plants.game.json'));
+ const reopened=(await new GameDocuments(root).open(saved.path)).project;
+ assert.deepEqual(reopened.balance.plants,plants);
+ assert.deepEqual(compileCampaign(reopened),before);
+ assert.deepEqual(reopened.levels,p.levels);
+ assert.deepEqual(reopened.balance.plants,plants);
+ const invalid:GameIssue[]=[];
+ walkRule(GAME_SCHEMA,p,'project',invalid);
+ assert.ok(invalid.some(x=>x.path.includes('balance.plants') && x.message.includes('archived')));
+ bad(p=>{p.balance.plants[0].archived='true';});
+}));
+test('new levels use active plants and require at least one',()=>{
+ const p=valid(),plants=p.balance.plants;
+ for(const plant of plants)plant.archived=plant.id!=='lavender';
+ const id=createProjectLevel(p,{kind:'outside'});
+ assert.deepEqual(p.levels.find(l=>l.id===id)!.allowedPlants,['lavender']);
+ for(const plant of plants)plant.archived=true;
+ const before=structuredClone(p);
+ assert.throws(()=>createProjectLevel(p,{kind:'outside'}),/Restaure une plante/);
+ assert.deepEqual(p,before);
+});
 test('archiving an enemy preserves its saved data and existing level references',async()=>fixture(async root=>{
  const p=valid(),enemy=p.balance.enemies[0],before=structuredClone(enemy),level=p.levels.find(l=>l.waves.some(w=>w.groups.some(g=>g.enemyId===enemy.id)))!;
  enemy.archived=true;

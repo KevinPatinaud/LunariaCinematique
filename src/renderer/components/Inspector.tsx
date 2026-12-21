@@ -1,4 +1,5 @@
 import React from 'react';
+import { shotCaption } from '../../shared/storyboard.js';
 import type { PlaybackDuration } from '../../shared/playback.js';
 import { durationLabel, timingReason, timingHint, PlaybackTiming } from './PlaybackTiming.js';
 import type {GameProject} from '../../shared/game/types.js';
@@ -15,6 +16,7 @@ import { NumberInput } from './NumberInput.js';
 import { centeredObject, proportionalSize } from '../../shared/editing.js';
 import { bubbleLayout, clamp } from '../../shared/geometry.js';
 import { actorAnchor, isArrivalMovement } from '../../shared/motion.js';
+import { lastBreathPreset } from '../../shared/textAnimation.js';
 import { bubbleEntryLabels, effectiveBubbleEntry } from '../../shared/bubbleEntry.js';
 import type { Selection } from './Scene.js';
 import { Icon } from './Icon.js';
@@ -138,7 +140,7 @@ export function Inspector(p: Props) {
     } else changeBubble({ style, frameAsset: null });
   }
   const textureExists = (s: string) => p.assets.some(a => a.path.endsWith(s));
-  return <aside className="inspector panel">
+  return <aside className="inspector panel" data-selection={actor ? 'actor' : bubble ? 'bubble' : 'shot'}>
     <div className="audio-summary"><small>{p.shot.sounds?.length??0} son(s) sur ce plan · {p.doc.musicTracks?.length??0} musique(s) dans le film</small><button className="button subtle" disabled={p.disabled} onClick={() => p.editAudio()}><Icon name="music" size={15}/> Configurer le son</button></div>
     <div className="panel-heading"><span>{actor ? elementPlayback ? 'ÉLÉMENT ANIMÉ' : actor.role === 'enemy' ? 'ENNEMI' : actor.role === 'prop' ? 'OBJET DE DÉCORATION' : 'PERSONNAGE' : isThought ? 'BULLE DE PENSÉE' : bubble ? bubble.kind === 'narration' ? 'NARRATION' : 'BULLE DE DIALOGUE' : 'MISE EN SCÈNE'}</span><Icon name={actor ? elementPlayback ? 'motion' : actor.role === 'enemy' ? 'enemy' : actor.role === 'prop' ? 'prop' : 'actor' : isThought ? 'thought' : bubble ? 'bubble' : 'camera'} size={16}/></div>
     {p.children}
@@ -146,7 +148,7 @@ export function Inspector(p: Props) {
     <fieldset ref={scrollArea} disabled={p.disabled || p.objectLocked} className="inspector-content">
       {/* Local drafts and expanded controls belong to one element, even when values match. */}
       <React.Fragment key={formKey}>
-      <div className="inspector-title"><span className="overline">{actor ? 'DANS CE PLAN' : bubble ? `${isThought ? 'BULLE' : 'RÉPLIQUE'} ${p.shot.bubbles.indexOf(bubble) + 1}` : `PLAN ${String(p.doc.shots.indexOf(p.shot) + 1).padStart(2, '0')}`}</span><h2>{actor ? actor.name : bubble ? bubble.kind === 'speech' ? 'Une voix dans la scène' : bubbleKindLabels[bubble.kind] : p.shot.name}</h2></div>
+      <div className="inspector-title"><span className="overline">{actor ? 'DANS CE PLAN' : bubble ? `${isThought ? 'BULLE' : 'RÉPLIQUE'} ${p.shot.bubbles.indexOf(bubble) + 1}` : `PLAN ${String(p.doc.shots.indexOf(p.shot) + 1).padStart(2, '0')}`}</span><h2>{actor ? actor.name : bubble ? bubble.kind === 'speech' ? 'Une voix dans la scène' : bubbleKindLabels[bubble.kind] : shotCaption(p.shot)}</h2></div>
       {bubble && <div className="bubble-plan-timing">Durée du plan<PlaybackTiming value={p.timing} /></div>}
       {(p.multiCount??0)>1 && <div className="multi-selection-note"><h3>{p.multiCount} éléments sélectionnés</h3><p>Déplace le groupe directement dans la scène. Les commandes d’alignement sont au-dessus ; Dupliquer et Supprimer agissent sur toute la sélection.</p><small>Les calques verrouillés ne sont pas modifiés.</small></div>}
       {!actor && !bubble && (p.multiCount??0)<=1 && <>
@@ -350,9 +352,11 @@ export function Inspector(p: Props) {
         {bubbleLayout(bubble).overflow && <p className="inline-warning"><Icon name="warning" size={15}/> Le texte dépasse : agrandis la bulle.</p>}
         {bubble.kind !== 'narration' && <Field label={isThought ? 'Pastilles de la pensée' : 'Queue de la bulle'}><select value={bubble.tail.mode} onChange={e => changeBubble({ tail: { ...bubble.tail, mode: e.target.value as Bubble['tail']['mode'] } })}><option value="auto" disabled={!bubble.speakerId}>{isThought ? 'Reliées au personnage' : 'Reliée à celui qui parle'}</option><option value="manual">Point libre, à déplacer</option><option value="none">{isThought ? 'Sans pastilles' : 'Sans queue'}</option></select><small>{isThought ? 'Déplace le point de la traînée pour orienter les pastilles.' : 'Déplace le point à l’extrémité de la queue pour l’orienter librement.'}</small></Field>}
         <div className="section-label"><Icon name="wand" size={15}/> ANIMATION DE LA BULLE</div>
-        <Field label="Apparition"><select aria-label="Apparition de la bulle" value={effectiveBubbleEntry(bubble).preset} onChange={e => changeBubble({bubbleEntry: {...effectiveBubbleEntry(bubble), preset: e.target.value as NonNullable<Bubble['bubbleEntry']>['preset']}})}>{Object.entries(bubbleEntryLabels).map(([preset,label]) => <option key={preset} value={preset}>{label}</option>)}</select></Field>
+        <Field label="Apparition"><select aria-label="Apparition de la bulle" value={effectiveBubbleEntry(bubble).preset} onChange={e => changeBubble(e.target.value === 'lastBreath' ? lastBreathPreset() : {bubbleEntry: {...effectiveBubbleEntry(bubble), preset: e.target.value as NonNullable<Bubble['bubbleEntry']>['preset']}})}>{Object.entries(bubbleEntryLabels).map(([preset,label]) => <option key={preset} value={preset}>{label}</option>)}</select></Field>
         {effectiveBubbleEntry(bubble).preset !== 'none' && <Field label="Durée de l’apparition (s)"><NumberInput label="Durée de l’animation de la bulle" min={0.1} max={3} value={effectiveBubbleEntry(bubble).duration} onCommit={duration => changeBubble({bubbleEntry: {...effectiveBubbleEntry(bubble), duration}}, 'bubble-entry-duration')}/></Field>}
-        <p className="field-hint">Le cadre, la queue et le texte s’animent ensemble au début de chaque réplique. « Explosion de cri » ajoute des traits d’impact qui disparaissent avant la lecture.</p>
+        {bubble.bubbleEntry?.preset === 'lastBreath'
+          ? <p className="field-hint">La bulle se pose doucement. Avec « Fondu du texte », les mots apparaissent par vagues, avec une pause à la ponctuation. En automatique, la bulle s’efface après la lecture.</p>
+          : <p className="field-hint">Le cadre, la queue et le texte s’animent ensemble au début de chaque réplique. « Explosion de cri » ajoute des traits d’impact qui disparaissent avant la lecture.</p>}
         <TextAnimationInspector bubble={bubble} change={changeBubble} preview={() => p.previewText(bubble.id)}/>
         <div className="section-label"><Icon name="play" size={14}/> LECTURE</div>
         {(() => {

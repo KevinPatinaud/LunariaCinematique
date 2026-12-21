@@ -6,6 +6,7 @@ import {
   type SpawnOptions,
 } from "node:child_process";
 import { parseGameProject } from "../shared/game/validation.js";
+import { stripSpeciesArchives } from "../shared/game/campaign.js";
 import { combatOwner } from "../shared/game/combatAuthoring.js";
 import { newBehavior } from "../shared/game/logic.js";
 import { atomicJson } from "./files.js";
@@ -34,6 +35,7 @@ export async function prepareCapabilityWorkshop(
       phase.onEnter = phase.onEnter.filter(
         (action) => action.type !== "cinematic",
       );
+  stripSpeciesArchives(project);
   project.levels = [];
   project.campaign = { steps: [], cinematics: [] };
   project.cinematics = [];

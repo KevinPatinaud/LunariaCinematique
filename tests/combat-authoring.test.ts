@@ -63,3 +63,28 @@ test('a global capability publication includes its presentation library even wit
 test('temporarily empty effect chain recovers but cannot publish',()=>{const p=valid();p.combat!.abilities[0].effects=[];assert.doesNotThrow(()=>parseGameDraft(p));assert.throws(()=>parseGameProject(p));});
 test('starter reward mark precedes damage so fatal first contact still marks the target',()=>{assert.deepEqual(valid().combat!.abilities.find(a=>a.id==='ab_banksia')!.effects,['fx_reward','fx_attack']);});
 test('readiness warning follows assigned damage payloads, not just a positive base damage stat',()=>{const p=valid();p.levels[0].allowedPlants=['radish'];p.balance.plants[0].ability_ids=['ab_papyrus'];assert.ok(gameIssues(p).some(i=>i.severity==='warning'&&i.message.includes('attaque directe')));});
+
+test('Lavender starter mist heals four times and coordinates without stacking',()=>{
+ const p=parseGameProject(appSeed()),a=p.combat!.abilities.find(x=>x.id==='ab_lavender')!;
+ const l=p.balance.plants.find(x=>x.id==='lavender')!;
+ assert.deepEqual([l.cost,l.max_hp,l.rate,l.range,l.damage,l.behavior],[150,170,6,1,0,'healer']);
+ assert.deepEqual([a.target,a.selection,a.priority,a.excludeSelf,a.rowRadius,a.delivery],['ally','all','wounded',true,1,'instant']);
+ assert.equal(a.description,l.description);
+ const probe=previewAbility(p,a,l.id,'rose');
+ assert.equal(probe.interval,6);
+ assert.equal(probe.range,1);
+ assert.deepEqual(probe.rows.map(r=>[r.at,r.effective]),[[1,9],[2,9],[3,9],[4,9]]);
+ assert.equal(probe.remainingHp-probe.initialHp,36);
+ assert.match(probe.notes.join(' '),/3 s/);
+ assert.match(probe.notes.join(' '),/9 PV/);
+ assert.equal(p.presentation!.profiles.find(x=>x.id===l.animationProfileId)!.slots.find(x=>x.slot==='attack')!.animationId,'lavender_mist');
+ const anim=p.presentation!.animations.find(x=>x.id==='lavender_mist')!;
+ assert.equal(anim.duration-anim.markers.find(m=>m.type==='release')!.at,4);
+ assert.deepEqual(errors(p),[]);
+ const fx=p.combat!.effects.find(x=>x.id===a.effects[0])!;
+ fx.amount=7;
+ fx.duration=3;
+ const edited=previewAbility(p,a,l.id,'rose');
+ assert.deepEqual(edited.rows.map(r=>r.effective),[7,7,7]);
+ assert.match(edited.notes.join(' '),/7 PV/);
+});

@@ -13,6 +13,7 @@ export function ensurePresentation(p: GameProject): void {
       "runner",
       "cigarette",
       "plastic_bag",
+      "newspaper",
       "poubelle",
     ])
       if (!p.balance.enemies.some((enemy) => enemy.id === id)) {

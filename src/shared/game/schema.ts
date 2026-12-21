@@ -862,11 +862,16 @@ const selectionAssetList: Rule = {
   items: selectionAssetRef,
 };
 
+// Plant archives belong only to the authoring document.
+const authoringBalance = structuredClone(GAME_SCHEMA.properties!.balance);
+authoringBalance.properties!.plants.items!.properties!.archived = { type: 'boolean' };
+
 export const AUTHORING_GAME_SCHEMA: Rule = {
   ...GAME_SCHEMA,
   $id: 'https://lunaria.local/game-authoring.schema.json',
   properties: {
     ...GAME_SCHEMA.properties,
+    balance: authoringBalance,
     contentArchives: obj({
       cinematics: {...array((cinematicSchema as Rule).properties!.id, 500), minItems: 0},
       levels: {...array(GAME_SCHEMA.properties!.levels.items!.properties!.id, 200), minItems: 0},

@@ -234,7 +234,7 @@ export function BehaviorEditor({
           change={setOwnerId}
           options={[
             { id: "", name: "Choisir un personnage pour le test…" },
-            ...project.balance[b.team],
+            ...project.balance[b.team].filter((s) => !s.archived),
           ]}
         />
         <BehaviorForm

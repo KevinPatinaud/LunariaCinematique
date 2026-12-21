@@ -50,6 +50,10 @@ test("Audit section displays live plant and level tables and navigates to editor
   const levelsSection = page.getByRole("region", { name: "Tableau d’économie et de courbe des niveaux" });
   await expect(plantsSection.getByRole("table")).toContainText("Radis");
   await expect(levelsSection.getByRole("table")).toContainText("Nouveau niveau");
+  await expect(levelsSection.getByRole("table")).toContainText("À mesurer");
+  await levelsSection.getByRole("button", { name: /^Calibrage de/ }).first().click();
+  await expect(page.getByRole("button", { name: "Calibrage", exact: true })).toHaveClass(/active/);
+  await nav.getByRole("button", { name: /^Audit/ }).click();
 
   // Jump from Audit directly to Radis sheet, edit its cost, and confirm live update in Audit
   await plantsSection.getByRole("button", { name: "Ouvrir la fiche de Radis" }).click();

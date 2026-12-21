@@ -15,13 +15,20 @@ export const BEHAVIORS = ['projectile','guard','pierce','splash','sniper','spore
 export type Behavior = typeof BEHAVIORS[number];
 export type Resistances = {physical:number;piercing:number;toxic:number};
 export interface PlantDefinition {
+ archived?:boolean;
  animationProfileId?:string;visual?:SpeciesVisual;behaviorId?:string;ability_ids?:string[];id:string;name:string;role:string;description:string;ability:string;personality:string;
  cost:number;cooldown:number;max_hp:number;rate:number;damage:number;range:number;behavior:Behavior;
  effect_radius:number;effect_strength:number;color:string;chapter:number;unlock:number;
  damage_type:DamageType;armor:number;resistances:Resistances;
 }
 export interface EnemyDefinition {rules?:EnemyRules;archived?:boolean;animationProfileId?:string;visual?:SpeciesVisual;behaviorId?:string;ability_ids?:string[];id:string;name:string;hp:number;speed:number;attack:number;reward:number;reach:number;damage_type:DamageType;armor:number;resistances:Resistances;special_damage:number}
-/** Archived enemies remain in saved projects and existing references. */
+/** Archived species remain available for existing references. */
+export const activePlants=(plants:PlantDefinition[])=>plants.filter(plant=>!plant.archived);
+export const plantChoices=(plants:PlantDefinition[],selected:string | readonly string[]='')=>
+ plants.filter(plant=>!plant.archived||(typeof selected==='string'?plant.id===selected:selected.includes(plant.id)));
+export const speciesChoices=(balance:GameProject['balance'],selectedId='')=>[
+ ...plantChoices(balance.plants,selectedId), ...enemyChoices(balance.enemies,selectedId),
+];
 export const activeEnemies=(enemies:EnemyDefinition[])=>enemies.filter(enemy=>!enemy.archived);
 export const enemyChoices=(enemies:EnemyDefinition[],selectedId='')=>enemies.filter(enemy=>!enemy.archived||enemy.id===selectedId);
 export const OBJECTIVES = ['defend','occupied_board','advance','escort','invasive_foci','protect_cell','repel_boss'] as const;
@@ -47,6 +54,7 @@ export type CampaignStep = {id:string;kind:'level';levelId:string} | {id:string;
 export interface CampaignSequence {steps:CampaignStep[];cinematics:CampaignFilm[]}
 export interface CampaignCheck {films:number;assets:number;steps:number;levels:number;warnings:string[]}
 export interface CampaignPublishDiff {
+ filmChanges?:{title:string;before:number|null;after:number;added:number[];removed:number[]}[];
  assetsAdded:number;
  assetsUpdated:number;
  assetsUnchanged:number;
@@ -206,6 +214,7 @@ export interface MissingAssetRecoveryInspection {recoverable:AssetRef[];gameRoot
 export interface MissingAssetRecoveryResult {restored:AssetRef[];skipped:AssetRef[];missing:AssetRef[];library:LibrarySnapshot|null}
 export interface GameAPI {
  calibrate(project:GameProject,levelId:string,options:import('./calibration.js').RunOptions):Promise<import('./calibration.js').Trial[]|null>;
+ combatMeasurements(project:GameProject):Promise<import('./calibration.js').CombatMeasurements>;
  stopCalibration(id:string):Promise<void>;
  onCalibrationProgress(handler:(p:{id:string;count:number;total:number})=>void):()=>void;
  inspectConflict(token:string):Promise<ProjectDiskConflict|null>;
@@ -221,14 +230,14 @@ export interface GameAPI {
  onPublishProgress(callback:(progress:CampaignPublishProgressEvent)=>void):()=>void;
  testAbility(project:GameProject,sourceId:string,abilityId:string,targetId:string):Promise<{path:string}|null>;
  playLevel(project:GameProject,levelId:string):Promise<GamePreviewResult|null>;
- build(project:GameProject,target:GameBuildTarget):Promise<GameBuildResult|null>;
+ build(project:GameProject,target:GameBuildTarget,planId:string,pruneOrphans:boolean):Promise<GameBuildResult|null>;
  importPlayAccount():Promise<string|null>;
  preparePlayStoreRelease(project:GameProject):Promise<PlayStoreReleasePreparation|null>;
  buildPlayStoreRelease(project:GameProject,request:PlayStoreReleaseRequest):Promise<PlayStoreReleaseResult>;
  onPlayStoreReleaseProgress(callback:(progress:PlayStoreReleaseProgressEvent)=>void):()=>void;
  revealPlayStoreArtifact(filePath:string):Promise<void>;
  openPlayConsole():Promise<void>;
- deployAndroid(project:GameProject,requestId:string):Promise<AndroidDeploymentResult|null>;
+ deployAndroid(project:GameProject,requestId:string,planId:string,pruneOrphans:boolean):Promise<AndroidDeploymentResult|null>;
  onAndroidDeploymentProgress(callback:(progress:AndroidDeploymentEvent)=>void):()=>void;
  checkCampaign(project:GameProject):Promise<CampaignCheck>;
  inspectMissingAssets(refs:AssetRef[]):Promise<MissingAssetRecoveryInspection>;

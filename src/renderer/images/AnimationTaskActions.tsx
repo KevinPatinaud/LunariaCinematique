@@ -4,7 +4,7 @@ import type { ImageTask } from '../../shared/imageTasks.js';
 import type { LibrarySnapshot } from '../../shared/model.js';
 import { registerSpeciesAnimation } from '../../shared/presentation/ownership.js';
 import { SLOT_LABELS, type AnimationScope } from '../../shared/presentation/types.js';
-import { enemyChoices } from '../../shared/game/types.js';
+import { speciesChoices } from '../../shared/game/types.js';
 import { api } from '../browserBridge.js';
 import { useProjectSession } from '../project/ProjectSessionContext.js';
 import { useImageTasks } from './ImageTasksContext.js';
@@ -41,7 +41,7 @@ export function AnimationTaskActions({
     task.job.scope ?? (task.context?.documentId || task.context?.actorId || actorTarget ? 'cinematic' : 'game');
   const isCinematic = effectiveScope === 'cinematic';
   const useFrameCadence = isCinematic && task.job.preset === 'walk';
-  const allSpecies = [...project.balance.plants, ...enemyChoices(project.balance.enemies, task.job.speciesId)];
+  const allSpecies = speciesChoices(project.balance, task.job.speciesId);
   const [speciesId, setSpeciesId] = useState(
     task.job.speciesId && allSpecies.some(item => item.id === task.job.speciesId)
       ? task.job.speciesId

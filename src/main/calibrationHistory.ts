@@ -4,11 +4,13 @@ import path from "node:path";
 import { atomicJson, readJson } from "./files.js";
 import {
   coreProfiles,
+  type CombatMeasurements,
   type Profile,
   type RunOptions,
   type Trial,
 } from "../shared/game/calibration.js";
-import type { LevelDefinition } from "../shared/game/types.js";
+import type { LevelDefinition, GameProject } from "../shared/game/types.js";
+import { combatRevision } from "../shared/game/combatRevision.js";
 import { validProbes } from "../shared/game/tacticalAnalysis.js";
 
 type Sample = Pick<RunOptions, "tactical" | "trials" | "focus">;
@@ -21,6 +23,65 @@ export function profilesFor(sample: Sample): Profile[] {
   return sample.focus
     ? [...coreProfiles, "specialist", "without"]
     : [...coreProfiles];
+}
+
+// Read the bounded cache once for the whole table. A newer proposal must never
+// displace an older measurement that still matches the authored level.
+export async function readCombatMeasurements(
+  folder: string, project: GameProject, config: { root: string; executable: string } | null,
+  compiledPreview: (id: string) => GameProject,
+): Promise<CombatMeasurements> {
+  const result: CombatMeasurements = Object.create(null);
+  const names = (await fs.readdir(folder).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === "ENOENT") return [];
+    throw err;
+  })).filter(name => /^sample-[a-f0-9]{64}\.json$/.test(name));
+  if (!names.length) return result;
+  const engine = config ? await engineSignature(config.root, config.executable).catch(() => null) : null;
+  const versions = new Map<string, string>();
+  for (const name of names) {
+    try {
+      const item = await readJson(path.join(folder, name)) as StoredSample;
+      const { projectId, levelId, sample, measuredAt, rows, version } = item;
+      if (projectId !== project.id || !sample || ![1, 3, 12].includes(sample.trials)
+        || (sample.tactical !== undefined && sample.tactical !== "include")
+        || typeof sample.focus !== "string" || !Number.isSafeInteger(measuredAt) || measuredAt <= 0
+        || !Array.isArray(rows) || rows.some(r => r.outcome === "timeout")) continue;
+      const level = project.levels.find(l => l.id === levelId);
+      const key = sampleKey(version, sample);
+      if (!level || name !== "sample-" + key + ".json" || item.checksum !== signature(key, rows)) continue;
+      const previous = result[levelId];
+      if (previous?.state === "valid" && previous.measuredAt >= measuredAt) continue;
+      if (!engine) { result[levelId] = { state: "unavailable" }; continue; }
+      if (!versions.has(levelId)) {
+        const game = compiledPreview(levelId);
+        const index = game.levels.findIndex(l => l.id === levelId);
+        if (index < 0) continue;
+        versions.set(levelId, versionFor(engine, combatRevision(game, game.levels[index]), index));
+      }
+      if (version !== versions.get(levelId)) {
+        result[levelId] ??= { state: "stale" };
+        continue;
+      }
+      const core = validateTrials(rows, sample, level).filter(r => coreProfiles.includes(r.profile));
+      const failures = new Map<number, { wave: number; count: number; lanes: number[] }>();
+      for (const row of core) {
+        if (row.outcome !== "lost") continue;
+        const loss = failures.get(row.wave) ?? { wave: row.wave, count: 0, lanes: [] as number[] };
+        loss.count++;
+        if (row.breachLane && !loss.lanes.includes(row.breachLane)) loss.lanes.push(row.breachLane);
+        failures.set(row.wave, loss);
+      }
+      result[levelId] = {
+        state: "valid", measuredAt, trials: sample.trials,
+        wins: core.filter(r => r.outcome === "won").length, total: core.length,
+        losses: [...failures.values()].sort((a,b) => a.wave - b.wave),
+      };
+    } catch {
+      // Ignore corrupt or incomplete samples without hiding other levels.
+    }
+  }
+  return result;
 }
 
 // Both fresh and restored rows must describe exactly the requested experiment.
@@ -66,17 +127,11 @@ export function validateTrials(
   return rows;
 }
 
-export async function simulationKey(
-  root: string,
-  executable: string,
-  source: string,
-  index: number,
-) {
+async function engineSignature(root: string, executable: string) {
   const engine = await fs.stat(executable);
   const hash = createHash("sha256")
-    .update(JSON.stringify(["calibration-v1", root, executable, engine.size,
-      engine.mtimeMs, index, coreProfiles]))
-    .update(source);
+    .update(JSON.stringify(["calibration-v2", root, executable, engine.size,
+      engine.mtimeMs, coreProfiles]));
   for (const sub of ["domain", "content/design", "tools"]) {
     const files = (await fs.readdir(path.join(root, sub), { recursive: true }))
       .filter((f) => f.endsWith(".gd") || f.endsWith(".schema.json"))
@@ -88,18 +143,33 @@ export async function simulationKey(
   return hash.digest("hex");
 }
 
+const versionFor = (engine: string, source: string, index: number) =>
+  createHash("sha256").update(JSON.stringify([engine, index, source])).digest("hex");
+
+export async function simulationKey(root: string, executable: string, source: string, index: number) {
+  return versionFor(await engineSignature(root, executable), source, index);
+}
+
+function sampleKey(version: string, sample: Sample) {
+  return createHash("sha256").update(version)
+    .update(JSON.stringify([sample.tactical, sample.trials, sample.focus])).digest("hex");
+}
+
+type StoredSample = {
+  projectId: string; levelId: string; version: string; sample: Sample; measuredAt: number;
+  rows: Trial[]; checksum: string;
+};
+
 export class CalibrationHistory {
   constructor(
     private readonly folder: string,
     private readonly version: string,
     private readonly level: LevelDefinition,
+    private readonly projectId = "",
   ) {}
 
   private file(sample: Sample) {
-    const key = createHash("sha256")
-      .update(this.version)
-      .update(JSON.stringify([sample.tactical, sample.trials, sample.focus]))
-      .digest("hex");
+    const key = sampleKey(this.version, sample);
     return { key, file: path.join(this.folder, "sample-" + key + ".json") };
   }
 
@@ -133,7 +203,11 @@ export class CalibrationHistory {
     if (rows.some((r) => r.outcome === "timeout")) return;
     const { key, file } = this.file(sample);
     try {
-      await atomicJson(file, { rows, checksum: signature(key, rows) });
+      await atomicJson(file, {
+        projectId: this.projectId, levelId: this.level.id, version: this.version,
+        sample: { trials: sample.trials, focus: sample.focus, tactical: sample.tactical },
+        measuredAt: Date.now(), rows, checksum: signature(key, rows),
+      } satisfies StoredSample);
       const names = (await fs.readdir(this.folder))
         .filter((name) => /^sample-[a-f0-9]{64}\.json$/.test(name));
       if (names.length <= limit) return;

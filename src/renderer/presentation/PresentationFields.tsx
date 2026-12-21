@@ -1,6 +1,6 @@
 import React from "react";
 import type { Asset, Actor, Cinematic } from "../../shared/model.js";
-import { enemyChoices, type GameProject } from "../../shared/game/types.js";
+import { speciesChoices, type GameProject } from "../../shared/game/types.js";
 import type {
   Cue,
   AbilityPresentation,
@@ -279,10 +279,7 @@ export function ActorBindingFields({
   onGenerateAnimation?: (speciesId?: string) => void;
 }) {
   const binding = actor.animation,
-    all = [
-      ...project.balance.plants,
-      ...enemyChoices(project.balance.enemies, binding?.speciesId),
-    ];
+    all = speciesChoices(project.balance, binding?.speciesId);
   const cinematicAnimations = (project.presentation?.animations ?? []).filter(clip => isCinematicAnimation(clip) && !clip.element);
   const cinematicOptions = binding?.mode === "animation" && binding.animationId && !cinematicAnimations.some((a) => a.id === binding.animationId)
     ? [
@@ -290,14 +287,15 @@ export function ActorBindingFields({
         ...(project.presentation?.animations.filter((a) => a.id === binding.animationId) ?? []),
       ]
     : cinematicAnimations;
-  const inferred = inferActorSpecies(actor, project);
+  const inferredId = inferActorSpecies(actor, project)?.id;
+  const inferred = all.find((item) => item.id === inferredId);
   const activeSpecies = all.find((x) => x.id === (binding?.speciesId || inferred?.id));
   const knownSlots = activeSpecies
     ? [...new Set(['move', 'idle', 'talk', 'run', 'jump', ...speciesActionSlots(project, activeSpecies)])]
     : ['move', 'idle', 'talk', 'run', 'jump', ...BASE_SLOTS];
   const fallback: ActorAnimation = {
     mode: "animation",
-    speciesId: inferred?.id ?? all[0].id,
+    speciesId: inferred?.id ?? all[0]?.id ?? "",
     slot: actor.movement?.enabled ? "move" : "idle",
     animationId: cinematicAnimations[0]?.id ?? "",
     speed: 1,
@@ -319,7 +317,7 @@ export function ActorBindingFields({
       <Choose
         label="Source de l’acteur"
         value={binding?.mode ?? "static"}
-        options={[
+        options={!all.length ? [{ id: "static", name: "Image fixe" }] : [
           { id: "static", name: "Image fixe" },
           { id: "animation", name: "Animation de cinématique" },
           { id: "species", name: "Espèce → profil → slot (héritage)" },
@@ -371,7 +369,7 @@ export function ActorBindingFields({
               id: species.id,
               name:
                 species.name +
-                ("archived" in species && species.archived ? " (archivé)" : ""),
+                (species.archived ? ("role" in species ? " (archivée)" : " (archivé)") : ""),
             }))}
             empty={binding.mode === "animation"}
             change={(speciesId) => set({ ...binding, speciesId })}

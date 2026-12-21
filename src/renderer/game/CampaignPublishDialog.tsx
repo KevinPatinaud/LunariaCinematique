@@ -1,3 +1,4 @@
+import { CampaignChanges } from './CampaignChanges.js';
 import React from 'react';
 import { StudioDialog } from '../components/StudioDialog.js';
 import type { CampaignPublishDialogState } from './ProjectDelivery.js';
@@ -26,6 +27,12 @@ export function CampaignPublishDialog({
   onOptionChange,
   onClose,
 }: CampaignPublishDialogProps) {
+  const local = state.localExport;
+  const phone = local?.kind === 'deployAndroid';
+  const pc = local?.kind === 'build' && local.target === 'windows';
+  const purpose = phone ? 'Le Studio générera un APK et le lancera sur le téléphone sélectionné.'
+    : pc ? 'Le Studio générera la version PC.' : 'Le Studio générera un APK local.';
+  const label = phone ? 'déployer sur le téléphone' : pc ? 'exporter sur PC' : 'générer l’APK';
   const busy = state.status === 'preparing' || state.status === 'running';
   const preview = state.preview;
   const diff = preview?.diff;
@@ -40,7 +47,7 @@ export function CampaignPublishDialog({
 
   return (
     <StudioDialog
-      title="Publier la campagne"
+      title={state.comparing ? 'Comparer au jeu local' : local ? phone ? 'Déployer sur Android' : pc ? 'Exporter sur PC' : 'Générer un APK Android' : 'Publier la campagne'}
       onClose={onClose}
       disabled={busy}
       wide
@@ -48,7 +55,7 @@ export function CampaignPublishDialog({
       <div className="gd-publish-dialog">
         {state.status === 'preparing' && (
           <div className="gd-publish-progress" role="status">
-            <strong>Préparation de la publication…</strong>
+            <strong>Comparaison avec le jeu local…</strong>
             <p>{state.message}</p>
           </div>
         )}
@@ -122,68 +129,8 @@ export function CampaignPublishDialog({
               </div>
             </section>
 
-            <section className="gd-publish-diff" aria-label="Changements détectés">
-              <div className="gd-publish-diff-header">
-                <h3>Changements détectés</h3>
-                {preview.upToDate && (
-                  <span className="gd-publish-badge-ok">Déjà à jour</span>
-                )}
-              </div>
-              <ul>
-                <li>
-                  <span>Médias</span>
-                  <strong>
-                    {diff.assetsAdded > 0 && `+${diff.assetsAdded} ajouté${diff.assetsAdded > 1 ? 's' : ''}`}
-                    {diff.assetsAdded > 0 && diff.assetsUpdated > 0 && ' · '}
-                    {diff.assetsUpdated > 0 && `${diff.assetsUpdated} mis à jour`}
-                    {diff.assetsAdded === 0 && diff.assetsUpdated === 0 && 'Aucun changement'}
-                    {diff.assetsUnchanged > 0 && ` (${diff.assetsUnchanged} inchangé${diff.assetsUnchanged > 1 ? 's' : ''})`}
-                  </strong>
-                </li>
-                <li>
-                  <span>Cinématiques</span>
-                  <strong>
-                    {diff.filmsAdded > 0 && `+${diff.filmsAdded} ajoutée${diff.filmsAdded > 1 ? 's' : ''}`}
-                    {diff.filmsAdded > 0 && diff.filmsUpdated > 0 && ' · '}
-                    {diff.filmsUpdated > 0 && `${diff.filmsUpdated} mise${diff.filmsUpdated > 1 ? 's' : ''} à jour`}
-                    {diff.filmsAdded === 0 && diff.filmsUpdated === 0 && 'Aucun changement'}
-                    {diff.filmsUnchanged > 0 && ` (${diff.filmsUnchanged} inchangée${diff.filmsUnchanged > 1 ? 's' : ''})`}
-                  </strong>
-                </li>
-                <li>
-                  <span>Catalogue du jeu</span>
-                  <strong>
-                    {diff.contentChanged ? 'Modifié (copie .bak conservée)' : 'Inchangé'}
-                    {diff.startupScreenChanged && ' · Écran de démarrage mis à jour'}
-                  </strong>
-                </li>
-                {orphanTotal > 0 && (
-                  <li>
-                    <span>Anciens fichiers orphelins</span>
-                    <strong>
-                      {diff.orphanFilms > 0 && `${diff.orphanFilms} film${diff.orphanFilms > 1 ? 's' : ''}`}
-                      {diff.orphanFilms > 0 && diff.orphanVersionedAssets > 0 && ' · '}
-                      {diff.orphanVersionedAssets > 0 && `${diff.orphanVersionedAssets} ancienne${diff.orphanVersionedAssets > 1 ? 's' : ''} image${diff.orphanVersionedAssets > 1 ? 's' : ''} versionnée${diff.orphanVersionedAssets > 1 ? 's' : ''}`}
-                    </strong>
-                  </li>
-                )}
-              </ul>
-
-              {diff.changedPaths.length > 0 && (
-                <details className="gd-publish-files">
-                  <summary>
-                    Voir les fichiers mis à jour ({diff.changedPaths.length})
-                  </summary>
-                  <ul>
-                    {diff.changedPaths.map((relative) => (
-                      <li key={relative}>
-                        <code>{relative}</code>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </section>
+            <CampaignChanges diff={diff} prune={state.pruneOrphans} />
+            {local && <p className="gd-publish-purpose">{purpose} Aucun envoi vers Google Play.</p>}
 
             {preview.warnings.length > 0 && (
               <section className="gd-publish-warnings" aria-label="Avertissements">
@@ -196,7 +143,7 @@ export function CampaignPublishDialog({
               </section>
             )}
 
-            <section className="gd-publish-options" aria-label="Options de publication">
+            {!state.comparing && <section className="gd-publish-options" aria-label="Options de publication">
               {orphanTotal > 0 && (
                 <label className="gd-publish-option">
                   <input
@@ -213,7 +160,7 @@ export function CampaignPublishDialog({
                   </span>
                 </label>
               )}
-              {preview.godotAvailable && hasMediaChanges && (
+              {!local && preview.godotAvailable && hasMediaChanges && (
                 <label className="gd-publish-option">
                   <input
                     type="checkbox"
@@ -228,10 +175,11 @@ export function CampaignPublishDialog({
                   </span>
                 </label>
               )}
-            </section>
+            </section>}
 
             <p className="gd-publish-note">
-              Les fichiers sont mis à jour de façon atomique avec retour arrière en cas d’erreur. La progression du joueur est conservée (un combat suspendu devenu incompatible devra être recommencé).
+              {state.comparing ? 'Comparaison du brouillon en lecture seule. Aucun enregistrement ni export. Les anciens fichiers du Studio sont comptés avec le nettoyage proposé.'
+                : 'La progression du joueur est conservée. Un combat suspendu devenu incompatible devra être recommencé.'}
             </p>
           </>
         )}
@@ -243,16 +191,17 @@ export function CampaignPublishDialog({
             disabled={busy}
             onClick={onClose}
           >
-            {state.status === 'error' ? 'Fermer' : 'Annuler'}
+            {state.status === 'error' || state.comparing ? 'Fermer' : 'Annuler'}
           </button>
-          {state.status === 'ready' && preview && (
+          {state.status === 'ready' && preview && !state.comparing && (
             <button
               type="button"
               className="button primary"
               disabled={busy}
-              onClick={onConfirm}
+              onClick={preview.upToDate && !local ? onClose : onConfirm}
             >
-              {preview.upToDate ? 'Republier quand même' : 'Confirmer la publication'}
+              {local ? (preview.upToDate ? 'Continuer' : 'Synchroniser et ' + label)
+                : preview.upToDate ? 'Fermer' : 'Confirmer la publication'}
             </button>
           )}
         </footer>

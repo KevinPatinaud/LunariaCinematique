@@ -1,0 +1,1 @@
+Le profil associe le vol, la rafale, le piqué et le papier mouillé au même acteur. La règle paperFlight décrit le séchage, la fraction de vitesse et les intervalles. La simulation sauvegarde le temps avant rafale, la destination et la distance roulée. Voir le contrat interne dans src/shared/game/ du Studio.

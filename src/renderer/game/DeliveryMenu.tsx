@@ -85,9 +85,13 @@ export function DeliveryMenu({
         }}
       >
         <p>
-          <strong>Le projet reste ton fichier de travail.</strong> Ces actions
-          préparent sa version jouable.
+          <strong>Projet et jeu local</strong> · Enregistrer le projet ne synchronise pas le jeu.
         </p>
+        <button type="button" className="gd-compare" disabled={busy || errorCount > 0}
+          title="Voir les écarts du brouillon sans enregistrer ni publier"
+          onClick={() => onExecute({ kind: "compare" })}>
+          Comparer au jeu local
+        </button>
         {errorCount > 0 && (
           <button
             type="button"

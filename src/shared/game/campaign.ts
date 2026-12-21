@@ -69,6 +69,10 @@ export function safeMoviePath(file:unknown):file is string {
  return typeof file==='string'&&file.length>0&&file.length<=1024&&/\.json$/i.test(file)&&
  !/[<>:"\\|?*#\x00-\x1f]/.test(file)&&file.split('/').every(x=>x!==''&&x!=='.'&&x!=='..'&&!/[ .]$/.test(x)&&!/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(x));
 }
+/** Clear catalog visibility flags on an isolated game snapshot. */
+export function stripSpeciesArchives(project:GameProject):void {
+ for(const species of [...project.balance.plants,...project.balance.enemies])delete species.archived;
+}
 /** Copy only the levels and films reachable from the linear campaign, in playback order. */
 export function compileCampaign(project:GameProject):GameProject {
  const result=structuredClone(project),campaign=ensureCampaign(result);
@@ -86,8 +90,8 @@ export function compileCampaign(project:GameProject):GameProject {
  const filmIds=new Set(campaign.steps.filter((s):s is Extract<CampaignStep,{kind:'cinematic'}>=>s.kind==='cinematic').map(s=>s.cinematicId));
  for(const id of logicFilmIds(result))filmIds.add(id);
  campaign.cinematics=campaign.cinematics.filter(f=>filmIds.has(f.id));
- // Archiving is a Studio catalog preference. Keep every enemy and its references playable.
- for(const enemy of result.balance.enemies)delete enemy.archived;
+ // Archiving is a Studio catalog preference. Keep every species and its references playable.
+ stripSpeciesArchives(result);
  return result;
 }
 /** Pure progress model mirrored by campaign_sequence.gd. Replay never advances a frontier. */

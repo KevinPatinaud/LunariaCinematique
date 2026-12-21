@@ -1,6 +1,59 @@
 import {importCombatMechanics} from './combatMechanics.js';
 import type { GameProject } from './types.js';
 import type { CombatCatalog } from './combat.js';
+export const LAVENDER_ABILITY:CombatCatalog['abilities'][number]={
+  "id": "ab_lavender",
+  "name": "Brume bienfaisante",
+  "description": "Toutes les 6 s, Lavande rend 9 PV par seconde pendant 4 s aux plantes blessées des huit cases voisines. Les Lavandes se relaient automatiquement. Leurs soins ne se cumulent pas.",
+  "delivery": "instant",
+  "projectileId": "",
+  "target": "ally",
+  "selection": "all",
+  "priority": "wounded",
+  "rangeSource": "species",
+  "range": 1,
+  "rowRadius": 1,
+  "cooldownSource": "species",
+  "cooldown": 6,
+  "initialDelay": 0.35,
+  "effects": [
+    "fx_lavender_mist"
+  ],
+  "presentation": {
+    "slot": "attack",
+    "release": "marker",
+    "delay": 0,
+    "fitCadence": true,
+    "start": {
+      "soundId": "",
+      "vfxId": "",
+      "attach": "launch"
+    },
+    "releaseCue": {
+      "soundId": "",
+      "vfxId": "",
+      "attach": "launch"
+    },
+    "impact": {
+      "soundId": "",
+      "vfxId": "",
+      "attach": "center"
+    }
+  },
+  "mechanics": {},
+  "excludeSelf": true
+};
+export const LAVENDER_MIST:CombatCatalog['effects'][number]={
+  "id": "fx_lavender_mist",
+  "name": "Brume bienfaisante",
+  "description": "Rend 9 PV par seconde pendant 4 s. Une autre brume prolonge le soin sans le doubler ni retarder le prochain gain de PV.",
+  "kind": "regeneration",
+  "valueSource": "fixed",
+  "amount": 9,
+  "damageType": "inherit",
+  "duration": 4,
+  "tickInterval": 1
+};
 /** Import presets for authored V1.7 projects, not a runtime fallback. No saved game is converted. */
 export const DEFAULT_COMBAT:CombatCatalog={
   "abilities": [
@@ -217,25 +270,7 @@ export const DEFAULT_COMBAT:CombatCatalog={
         "fx_boost"
       ]
     },
-    {
-      "id": "ab_lavender",
-      "name": "Brume parfumée",
-      "description": "",
-      "delivery": "projectile",
-      "projectileId": "proj_splash",
-      "target": "opponent",
-      "selection": "one",
-      "priority": "nearest",
-      "rangeSource": "species",
-      "range": 5,
-      "rowRadius": 1,
-      "cooldownSource": "species",
-      "cooldown": 1,
-      "initialDelay": 0.35,
-      "effects": [
-        "fx_attack"
-      ]
-    },
+    structuredClone(LAVENDER_ABILITY),
     {
       "id": "ab_ginger",
       "name": "Racine explosive",
@@ -553,6 +588,7 @@ export const DEFAULT_COMBAT:CombatCatalog={
     }
   ],
   "effects": [
+    structuredClone(LAVENDER_MIST),
     {
       "id": "fx_attack",
       "name": "Dégâts de l’espèce",

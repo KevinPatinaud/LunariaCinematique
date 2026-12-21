@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {newActor, newBubble, newCinematic, copy, duplicateShot, hasV3Features, upgradeCinematicFormat,
   type ActorRole, type Asset, type TextReveal, type TextEffect, type MotionPreset, type EntryPreset, type ExitPreset} from '../src/shared/model.js';
 import {graphemes, unitsForLines} from '../src/shared/textSegments.js';
-import {autoDialogueDuration, bubbleTextUnits, glyphPose, fitGlyphPose, newTextAnimation, textIntroDuration, textNeedsCompletion} from '../src/shared/textAnimation.js';
+import {bubbleOpacity, lastBreathPreset, autoDialogueDuration, bubbleTextUnits, glyphPose, fitGlyphPose, newTextAnimation, textIntroDuration, textNeedsCompletion} from '../src/shared/textAnimation.js';
 import {bubbleEntryPose} from '../src/shared/bubbleEntry.js';
 import {beginPlayback, tickPlayback, advanceDialogue} from '../src/shared/playback.js';
 import {newMotion, newMovement, actorPose, actorAnchor, restPose} from '../src/shared/motion.js';
@@ -23,6 +23,41 @@ test('v2 actor effects remain v2',()=>{const d=newCinematic();d.shots[0].actors=
 test('animated text requires v3 and round-trips without rewriting the text',()=>{const {d,b}=scene();const original=JSON.stringify(d);assert.ok(validationIssues(d).some(s=>s.includes('schemaVersion: 3')));const ready=prepareCinematic(d);assert.equal(ready.schemaVersion,3);const out=parseCinematic(JSON.parse(JSON.stringify(ready)));assert.deepEqual(out.shots[0].bubbles[0].textAnimation,b.textAnimation);assert.equal(out.shots[0].bubbles[0].text,b.text);assert.equal(JSON.stringify(d),original);});
 test('existing bubbles pop during dialogue and rest after their entrance',()=>{const b=newBubble(),rest={dx:0,dy:0,scale:1,rotation:0,burst:0};assert.equal(bubbleEntryPose(b,0).scale,.82);assert.ok(bubbleEntryPose(b,.2).scale>1);assert.deepEqual(bubbleEntryPose(b,.3),rest);assert.deepEqual(bubbleEntryPose(b,.1,true),rest);});
 test('custom bubble entry survives saving and keeps automatic dialogue visible',()=>{const d=newCinematic(),b=newBubble();b.bubbleEntry={preset:'left',duration:2};b.advance={mode:'auto',seconds:.5};d.shots[0].bubbles=[b];assert.equal(bubbleEntryPose(b,0).dx,-36);assert.equal(bubbleEntryPose(b,2).dx,0);assert.equal(autoDialogueDuration(b),2.5);const saved=prepareCinematic(d);assert.equal(saved.schemaVersion,3);assert.deepEqual(validationIssues(saved),[]);assert.deepEqual(parseCinematic(JSON.parse(JSON.stringify(saved))).shots[0].bubbles[0].bubbleEntry,b.bubbleEntry);});
+test('Last breath eases in, pauses at punctuation and fades only after the automatic hold',()=>{
+  const {d,b}=scene();
+  Object.assign(b,lastBreathPreset());
+  b.text='Un mot.\nPuis…';
+  b.advance.seconds=2;
+  const saved=prepareCinematic(d);
+  assert.deepEqual(parseCinematic(saved).shots[0].bubbles[0].bubbleEntry,b.bubbleEntry);
+  const unknown=structuredClone(saved);
+  Object.assign(unknown.shots[0].bubbles[0].bubbleEntry!,{preset:'unknown'});
+  assert.throws(()=>parseCinematic(unknown));
+  close(bubbleEntryPose(b,.4).dy,-3.5);
+  close(bubbleEntryPose(b,.4).scale,1);
+  close(bubbleOpacity(b,.4,true),.5);
+  const unit=bubbleTextUnits(b).find(u=>u.text==='P')!;
+  const opacity=(time:number)=>glyphPose(b,unit,time,10,10,100,100).opacity;
+  close(firstGlyph(b,.6).opacity,.5);
+  close(opacity(1.6),0);
+  close(opacity(1.855),.5);
+  close(textIntroDuration(b),2.035);
+  close(autoDialogueDuration(b),4.835);
+  close(bubbleOpacity(b,4.435,true),.5);
+  close(bubbleOpacity(b,4.835,true),0);
+  close(bubbleOpacity(b,100,false),1);
+  assert.ok(tickPlayback(d,beginPlayback(),4.836).finished);
+  const paused=tickPlayback(d,beginPlayback(0,'manual'),1.6);
+  assert.equal(advanceDialogue(d,paused).dialogueIndex,0);
+  const waiting=tickPlayback(d,paused,100);
+  assert.ok(!waiting.finished && advanceDialogue(d,waiting).finished);
+  b.text='Un mot. Puis…';
+  close(textIntroDuration(b),2.035);
+  b.text='Un mot Puis…';
+  close(textIntroDuration(b),1.315);
+  b.text='Seul';
+  close(textIntroDuration(b),1.2);
+});
 test('Burst, shake and bounce animate the bubble and return to rest',()=>{
   const b=newBubble(),rest={dx:0,dy:0,scale:1,rotation:0,burst:0};
   for(const preset of ['burst','shake','bounce'] as const){

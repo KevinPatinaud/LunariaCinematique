@@ -140,6 +140,23 @@ test("one history orders film and game edits; undo/redo returns to the affected 
   s.action({ type: "redo" });
   assert.equal(s.project.cinematics![0].title, "Titre modifié");
 });
+test("cinematic commands keep both selections independently of subsequent navigation", async (t) => {
+  const { session: s } = fixture(t);
+  await s.boot();
+  const film = newCinematic();
+  s.upsertFilm(film);
+  const before = { mode: "cinematics" as const, filmId: film.id, shotId: film.shots[0].id, selectionIds: ["a"] };
+  s.setLocation(before);
+  s.editFilm(film.id, f => { f.title = "Après"; });
+  const command = s.getSnapshot().history.undoCommands.at(-1)!;
+  s.recordFilmResult(command, "next", ["b", "c"]);
+  s.setLocation({ mode: "levels", section: "campaign" });
+  s.action({ type: "undo" });
+  assert.deepEqual(s.getSnapshot().navigation?.location, before);
+  s.action({ type: "redo" });
+  assert.deepEqual(s.getSnapshot().navigation?.location, { ...before, shotId: "next", selectionIds: ["b", "c"] });
+  assert.deepEqual(s.locationOf(command), before);
+});
 test("selecting another film is a history boundary, never a history reset", async (t) => {
   const { session: s } = fixture(t);
   await s.boot();

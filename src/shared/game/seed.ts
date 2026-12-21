@@ -1,3 +1,4 @@
+import { LAVENDER_ABILITY, LAVENDER_MIST } from './combatDefaults.js';
 import {importCombatMechanics} from './combatMechanics.js';
 import {installPlasticBag} from './plasticBag.js';
 import { ensurePresentation } from '../presentation/defaults.js';
@@ -358,23 +359,23 @@ export const GAME_SEED:GameProject={
       {
         "id": "lavender",
         "name": "Lavande",
-        "role": "Nuage de zone",
-        "description": "Son nuage floral touche les pollueurs proches dans plusieurs allées.",
-        "ability": "Brume parfumée",
-        "personality": "Théâtrale et bavarde. Elle tient à ce qu'on distingue son parfum des fumées.",
-        "cost": 175,
+        "role": "Gardienne du refuge",
+        "description": LAVENDER_ABILITY.description,
+        "ability": "Brume bienfaisante",
+        "personality": "Elle vous demandera d’abord de montrer vos feuilles. Puis elle passera la nuit à veiller sur vous.",
+        "cost": 150,
         "cooldown": 6,
         "max_hp": 170,
-        "rate": 2.1,
-        "damage": 33,
-        "range": 6,
-        "behavior": "splash",
-        "effect_radius": 1.1,
+        "rate": 6,
+        "damage": 0,
+        "range": 1,
+        "behavior": "healer",
+        "effect_radius": 1,
         "effect_strength": 1,
         "color": "#b49bf2",
-        "chapter": 2,
-        "unlock": 16,
-        "damage_type": "piercing",
+        "chapter": 0,
+        "unlock": 11,
+        "damage_type": "physical",
         "armor": 0,
         "resistances": {
           "physical": 0,
@@ -1398,25 +1399,7 @@ export const GAME_SEED:GameProject={
           "fx_boost"
         ]
       },
-      {
-        "id": "ab_lavender",
-        "name": "Brume parfumée",
-        "description": "",
-        "delivery": "projectile",
-        "projectileId": "proj_splash",
-        "target": "opponent",
-        "selection": "one",
-        "priority": "nearest",
-        "rangeSource": "species",
-        "range": 5,
-        "rowRadius": 1,
-        "cooldownSource": "species",
-        "cooldown": 1,
-        "initialDelay": 0.35,
-        "effects": [
-          "fx_attack"
-        ]
-      },
+      structuredClone(LAVENDER_ABILITY),
       {
         "id": "ab_ginger",
         "name": "Éclats stimulants",
@@ -1856,6 +1839,7 @@ export const GAME_SEED:GameProject={
       }
     ],
     "effects": [
+      structuredClone(LAVENDER_MIST),
       {
         "id": "fx_attack",
         "name": "Dégâts de l’espèce",
@@ -2775,6 +2759,8 @@ export const GAME_SEED:GameProject={
 };
 installCigarette(GAME_SEED);
 installPlasticBag(GAME_SEED);
+import {installNewspaper} from './newspaper.js';
+installNewspaper(GAME_SEED);
 import {ensureEnemyRules} from './enemyRules.js';
 ensureEnemyRules(GAME_SEED);
 export function seedProject():GameProject{const p=structuredClone(GAME_SEED);ensureEnemyRules(p);ensurePresentation(p);importCombatMechanics(p.combat!);return p;}

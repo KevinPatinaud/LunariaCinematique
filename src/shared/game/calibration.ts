@@ -76,6 +76,11 @@ export interface RunOptions {
   quick: boolean;
   automatic: boolean;
 }
+export type CombatMeasurement =
+  | { state: "stale" | "unavailable" }
+  | { state: "valid"; measuredAt: number; trials: number; wins: number; total: number;
+      losses: { wave: number; count: number; lanes: number[] }[] };
+export type CombatMeasurements = Record<string, CombatMeasurement>;
 export interface Preferences {
   richness: number;
   tolerance: number;

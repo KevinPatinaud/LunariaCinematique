@@ -32,7 +32,7 @@ const bubble = obj({ ...box, id, kind: en(...BUBBLE_KINDS), style: en('parchment
   tail: obj({ mode: en('auto', 'manual', 'none'), x: num(-1, 2), y: num(-1, 2) }),
   textAnimation: obj({ reveal: en('instant', 'typewriter', 'words', 'fade'), effect: en('none', 'shout', 'wave', 'shake', 'bounce'),
     speed: num(0.5, 120), delay: num(0, 30), duration: num(0.1, 10), intensity: num(0, 1), loop: bool }),
-  bubbleEntry: obj({ preset: en('none', 'pop', 'left', 'right', 'burst', 'shake', 'bounce'), duration: num(0.1, 3) }),
+  bubbleEntry: obj({ preset: en('none', 'pop', 'left', 'right', 'burst', 'shake', 'bounce', 'lastBreath'), duration: num(0.1, 3) }),
   advance: obj({ mode: en('click', 'auto'), seconds: num(0.5, 120) }), lines: arr(str(1500), 1501) }, ['lines', 'textAnimation', 'bubbleEntry', 'layoutMode']);
 const audio: Rule = { ...obj({ asset: ref, volume: num(0, 1), loop: bool }), type: ['object', 'null'] };
 const audioSettings = { asset: ref, volume: num(0, 1), loop: bool, fadeIn: num(0, 30), fadeOut: num(0, 30) };

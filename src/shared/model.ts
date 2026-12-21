@@ -41,7 +41,7 @@ export interface TextAnimation {
   reveal: TextReveal; effect: TextEffect; speed: number; delay: number;
   duration: number; intensity: number; loop: boolean;
 }
-export type BubbleEntryPreset = 'none' | 'pop' | 'left' | 'right' | 'burst' | 'shake' | 'bounce';
+export type BubbleEntryPreset = 'none' | 'pop' | 'left' | 'right' | 'burst' | 'shake' | 'bounce' | 'lastBreath';
 export interface BubbleEntry { preset: BubbleEntryPreset; duration: number }
 export type PlaybackMode = 'auto' | 'manual';
 /** Estimate a comfortable autoplay reading duration (seconds) from readable word count. */

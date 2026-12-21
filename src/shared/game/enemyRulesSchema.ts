@@ -24,6 +24,12 @@ export const ENEMY_RULES_SCHEMA: Rule = object(
     blocksPlanting: bool,
     contact: { type: "string", enum: ["normal", "solid"] },
     boss: bool,
+    paperFlight: object({
+      wetSpeedFactor: number(.1, 1),
+      drySeconds: number(1, 15),
+      gustMin: number(2, 60),
+      gustMax: number(2, 60),
+    }),
     pushing: object({
       stops: {type:'number', minimum:1, maximum:5, multipleOf:1},
       seedReward: {type:'number',minimum:0,maximum:10000,multipleOf:1},

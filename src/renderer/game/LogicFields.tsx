@@ -1,6 +1,7 @@
 import React from "react";
 import {
   activeEnemies,
+  plantChoices,
   enemyChoices,
   type GameProject,
 } from "../../shared/game/types.js";
@@ -315,7 +316,7 @@ export function ActionEditor({
                     value={String(a.lane)}
                     change={(v) => patch(i, { lane: Number(v) })}
                     options={[
-                      { id: "-1", name: "Aléatoire" },
+                      { id: "-1", name: "Aléatoire équilibré" },
                       ...[0, 1, 2, 3, 4].map((n) => ({
                         id: String(n),
                         name: "Allée " + (n + 1),
@@ -383,7 +384,10 @@ export function ActionEditor({
                                 enemy.name +
                                 (enemy.archived ? " (archivé)" : ""),
                             }))
-                          : project.balance.plants),
+                          : plantChoices(project.balance.plants, a.speciesId).map((plant) => ({
+                              id: plant.id,
+                              name: plant.name + (plant.archived ? " (archivée)" : ""),
+                            }))),
                       ]}
                     />
                   )}

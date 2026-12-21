@@ -36,7 +36,32 @@ static func units(bubble: Dictionary) -> Array:
 		return bubble["_text_units"]
 	return units_for_lines(bubble.get("lines", Array(str(bubble["text"]).split("\n"))))
 
-static func _reveal_length(animation: Dictionary, text_units: Array) -> float:
+# Cache a single dialogue clock for layout, input and rendering.
+static func _breath_offsets(bubble: Dictionary) -> PackedFloat64Array:
+	if bubble.has("_breath_offsets"):
+		return bubble["_breath_offsets"]
+	var offsets := PackedFloat64Array([0.0])
+	var pause := 0.0
+	for unit: Dictionary in units(bubble):
+		var word := int(unit["word"])
+		if word == offsets.size():
+			offsets.append(offsets[word - 1] + (0.0 if word == 1 else 0.235) + pause)
+			pause = 0.0
+		var token := str(unit["text"])
+		if token in [".", "!", "?", "…"]:
+			pause = 0.72
+		elif token in [",", ";", ":"]:
+			pause = maxf(pause, 0.23)
+	bubble["_breath_offsets"] = offsets
+	return offsets
+
+static func _fade_duration(bubble: Dictionary) -> float:
+	if bubble.get("bubbleEntry", {}).get("preset") != "lastBreath":
+		return 0.0
+	return float(bubble["bubbleEntry"]["duration"])
+
+static func _reveal_length(bubble: Dictionary, animation: Dictionary) -> float:
+	var text_units := units(bubble)
 	var count: int = 0
 	var content: bool = false
 	for unit: Dictionary in text_units:
@@ -47,25 +72,43 @@ static func _reveal_length(animation: Dictionary, text_units: Array) -> float:
 	match str(animation["reveal"]):
 		"typewriter": return float(text_units.size()) / float(animation["speed"])
 		"words": return float(count) / float(animation["speed"])
-		"fade": return float(animation["duration"])
+		"fade":
+			var duration := float(animation["duration"])
+			if _fade_duration(bubble) > 0.0:
+				var offsets := _breath_offsets(bubble)
+				if offsets.size() > 1:
+					return maxf(duration, duration * 0.6 + offsets[-1] + minf(0.36, duration))
+			return duration
 	return 0.0
 
 static func intro_duration(bubble: Dictionary) -> float:
 	if not bubble.has("textAnimation") or str(bubble["text"]).strip_edges().is_empty():
 		return 0.0
 	var a: Dictionary = bubble["textAnimation"]
-	return float(a["delay"]) + maxf(_reveal_length(a, units(bubble)), 0.0 if a["effect"] == "none" else float(a["duration"]))
+	return float(a["delay"]) + maxf(_reveal_length(bubble, a), 0.0 if a["effect"] == "none" else float(a["duration"]))
 
 static func needs_completion(bubble: Dictionary, elapsed: float, completed_at: float = -1.0) -> bool:
 	if not bubble.has("textAnimation") or completed_at >= 0.0 or str(bubble["text"]).strip_edges().is_empty():
 		return false
 	var a: Dictionary = bubble["textAnimation"]
 	var once: bool = a["effect"] != "none" and (a["effect"] == "shout" or not bool(a["loop"]))
-	var duration: float = float(a["delay"]) + maxf(_reveal_length(a, units(bubble)), float(a["duration"]) if once else 0.0)
+	var duration: float = float(a["delay"]) + maxf(_reveal_length(bubble, a), float(a["duration"]) if once else 0.0)
 	return elapsed + EPS < duration
 
 static func auto_duration(bubble: Dictionary, completed_at: float = -1.0) -> float:
-	return maxf(minf(intro_duration(bubble), completed_at if completed_at >= 0.0 else INF) + float(bubble["advance"]["seconds"]), BubbleEntry.duration(bubble) + (float(bubble["advance"]["seconds"]) if bubble.has("bubbleEntry") else 0.0) if completed_at < 0.0 else 0.0)
+	var reading := float(bubble["advance"]["seconds"])
+	if completed_at >= 0.0:
+		return minf(intro_duration(bubble), completed_at) + reading
+	var entry := BubbleEntry.duration(bubble) + (reading if bubble.has("bubbleEntry") else 0.0)
+	return maxf(intro_duration(bubble) + reading, entry) + _fade_duration(bubble)
+
+static func bubble_opacity(bubble: Dictionary, elapsed: float, automatic: bool) -> float:
+	var fade := _fade_duration(bubble)
+	if fade <= 0.0:
+		return 1.0
+	if elapsed < fade:
+		return _smooth(elapsed / fade)
+	return _smooth((auto_duration(bubble) - elapsed) / fade) if automatic else 1.0
 
 static func glyph_pose(bubble: Dictionary, unit: Dictionary, elapsed: float, center: Vector2, dimensions: Vector2, completed: bool = false) -> Dictionary:
 	var result: Dictionary = {"opacity":1.0, "dx":0.0, "dy":0.0, "rotation":0.0, "scale":1.0}
@@ -82,7 +125,12 @@ static func glyph_pose(bubble: Dictionary, unit: Dictionary, elapsed: float, cen
 		elif a["reveal"] == "words":
 			result["opacity"] = 1.0 if int(unit["word"]) < floori(time * float(a["speed"]) + EPS) else 0.0
 		elif a["reveal"] == "fade":
-			result["opacity"] = _smooth(time / float(a["duration"]))
+			var duration := float(a["duration"])
+			if _fade_duration(bubble) > 0.0 and int(unit["word"]) > 0:
+				var start := duration * 0.6 + _breath_offsets(bubble)[int(unit["word"])]
+				result["opacity"] = _smooth((time - start) / minf(0.36, duration))
+			else:
+				result["opacity"] = _smooth(time / duration)
 	if time < 0.0 or a["effect"] == "none" or (completed and (a["effect"] == "shout" or not bool(a["loop"]))):
 		return result
 	var cycles: float = time / float(a["duration"])

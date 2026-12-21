@@ -7,6 +7,31 @@
   margin-bottom: 18px;
 }
 
+.gd-combat-summary {
+  background: #1d3129;
+  border: 1px solid #4d7563;
+  border-radius: 10px;
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  color: #d3e6cf;
+  font-size: 13px;
+}
+.gd-combat-summary h2 { display: flex; align-items: baseline; gap: 12px; margin: 0; font-size: 16px; }
+.gd-combat-summary h2 span { color: #b7d4be; font-size: 12px; font-weight: 400; }
+.gd-combat-summary p { margin: 7px 0 0; }
+.gd-combat-summary div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.gd-combat-summary button, .gd-combat-result button {
+  background: #314d39; color: #ebf4d0; border: 1px solid #739971;
+  padding: 6px 9px; border-radius: 6px; font-size: 12px;
+}
+.gd-combat-summary button:hover, .gd-combat-result button:hover { background: #466649; }
+.gd-combat-result { min-width: 189px; font-variant-numeric: tabular-nums; }
+.gd-audit .gd-combat-result + td { min-width: 102px; overflow-wrap: normal; word-break: normal; }
+.gd-audit .gd-audit-roster { min-width: 88px; }
+.gd-audit .gd-audit-roster .gd-audit-subtext { overflow-wrap: normal; word-break: normal; }
+.gd-combat-result button { display: block; margin-top: 6px; }
+.gd-combat-result .gd-audit-loss { color: #ffcd8b; }
+
 .gd-audit-header h1 {
   margin: 4px 0 6px;
   font-size: 22px;

@@ -9,13 +9,13 @@ import {
   SpawnPlacementControl,
   SpawnPlacementGrid,
 } from "./EnemyBoardEditor.js";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { previewWave } from "../../shared/game/balancedLanes.js";
 import {
   activeEnemies,
   enemyChoices,
   DEFAULT_WAVE_SEED_REWARD,
   newId,
-  waveSchedule,
   replaceWaves,
   type WaveDefinition,
   type LevelDefinition,
@@ -48,13 +48,16 @@ export function WaveEditor({
 }) {
   const occupied = level.objective.type === "occupied_board";
   const [waveId, setWaveId] = useState(level.waves[0].id),
+    [sample, setSample] = useState(0),
     [time, setTime] = useState(0),
     [playing, setPlaying] = useState(false);
   const wave = level.waves.find((w) => w.id === waveId) ?? level.waves[0],
-    schedule = waveSchedule(wave),
+    schedule = useMemo(() => previewWave(wave, sample), [wave, sample]),
+    hasRandomLanes = schedule.some((s) => !s.placement && s.lane < 0),
     end = Math.max(1, (schedule.at(-1)?.at ?? 0) + 2),
     available = activeEnemies(enemies);
   useEffect(() => {
+    setSample(0);
     setTime(0);
     setPlaying(false);
   }, [wave.id]);
@@ -275,11 +278,7 @@ export function WaveEditor({
                           patch(g.id, { lane: Number(e.target.value) })
                         }
                       >
-                        <option value={-1}>
-                          {["advance", "escort"].includes(level.objective.type)
-                            ? "Aléatoire équilibré"
-                            : "Aléatoire"}
-                        </option>
+                        <option value={-1}>Aléatoire équilibré</option>
                         {[0, 1, 2, 3, 4].map((n) => (
                           <option key={n} value={n}>
                             Allée {n + 1}
@@ -343,8 +342,10 @@ export function WaveEditor({
               <div>
                 <h2>Aperçu des arrivées</h2>
                 <p>
-                  Prévisualisation du planning, pas une simulation du combat.
-                  Les allées aléatoires sont indiquées par « ? ».
+                  {hasRandomLanes
+                    ? "Exemple de tirage. Tous les groupes mobiles aléatoires de la vague partagent les cinq allées. Chacune apparaît une fois par série de cinq, sans répétition entre deux séries."
+                    : "Prévisualisation du planning des arrivées."}
+                  {" Les « ? » indiquent les positions tirées au sort."}
                   {["advance", "escort"].includes(level.objective.type)
                     ? " Toutes les allées sont ouvertes dans cet aperçu ; le jeu annule les arrivées des allées conquises."
                     : ""}
@@ -382,9 +383,7 @@ export function WaveEditor({
               {schedule.map((s, i) => {
                 const row = s.placement
                     ? (s.placement.rowMin + s.placement.rowMax) / 2
-                    : s.lane < 0
-                      ? i % 5
-                      : s.lane,
+                    : s.previewLane,
                   random = s.placement
                     ? s.placement.rowMin !== s.placement.rowMax ||
                       s.placement.colMin !== s.placement.colMax
@@ -426,7 +425,7 @@ export function WaveEditor({
                       {s.at.toFixed(1)} s
                       {s.placement
                         ? ` · allées ${s.placement.rowMin + 1}–${s.placement.rowMax + 1}, colonnes ${s.placement.colMin + 1}–${s.placement.colMax + 1}`
-                        : ""}
+                        : ` · allée ${row + 1}${random ? " (exemple)" : ""}`}
                     </title>
                   </g>
                 );
@@ -447,6 +446,11 @@ export function WaveEditor({
               </text>
             </svg>
             <div className="gd-inline">
+              {hasRandomLanes && (
+                <button onClick={() => setSample((n) => n + 1)}>
+                  Autre tirage
+                </button>
+              )}
               <input
                 aria-label="Temps de l’aperçu des arrivées"
                 type="range"

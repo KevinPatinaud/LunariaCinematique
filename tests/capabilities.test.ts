@@ -171,8 +171,9 @@ test("templates create independent playable definitions", () => {
 test("workshop snapshot isolates chosen ability and does not mutate the authored campaign", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "lunaria-workshop-"));
   try {
-    const p = fixture(),
-      before = JSON.stringify(p);
+    const p = fixture();
+    p.balance.plants.find((x) => x.id === "ivy")!.archived = true;
+    const before = JSON.stringify(p);
     const file = await prepareCapabilityWorkshop(
       p,
       "ivy",
@@ -186,6 +187,7 @@ test("workshop snapshot isolates chosen ability and does not mutate the authored
       snapshot.balance.plants.find((x) => x.id === "ivy")!.ability_ids,
       ["ab_ivy_binding"],
     );
+    assert.equal(snapshot.balance.plants.find((x) => x.id === "ivy")!.archived, undefined);
     assert.deepEqual(snapshot.levels, []);
     assert.ok(
       snapshot.combat!.effects.find((e) => e.id === "fx_ivy_bind")!.binding,

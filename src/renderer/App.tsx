@@ -40,7 +40,7 @@ import { useProjectDelivery } from "./game/useProjectDelivery.js";
 import { gameIssues } from "../shared/game/validation.js";
 import { projectAssetIssues } from "../shared/game/assetValidation.js";
 import { cleanIpcErrorMessage } from "../shared/errorMessage.js";
-import { textIntroDuration } from "../shared/textAnimation.js";
+import { autoDialogueDuration, textIntroDuration } from "../shared/textAnimation.js";
 import { api } from "./browserBridge.js";
 import { ImageCache } from "./images.js";
 import { useMotionPreview } from "./hooks/useMotionPreview.js";
@@ -271,7 +271,9 @@ function StudioApp() {
     (b) => b.id === textPreviewId,
   );
   const previewDuration = textPreviewBubble
-    ? Math.max(
+    ? textPreviewBubble.bubbleEntry?.preset === 'lastBreath'
+      ? autoDialogueDuration(textPreviewBubble)
+      : Math.max(
         4,
         textIntroDuration(textPreviewBubble) + 2,
         (textPreviewBubble.bubbleEntry?.duration ?? 0.3) + 2,
@@ -433,8 +435,10 @@ function StudioApp() {
     edit: (next: Cinematic) => void,
     key = "",
     label = "Modifier la cinématique",
+    selectResult?: () => void,
   ) {
     const current = docRef.current;
+    const previous = session.getSnapshot().history.undoCommands.at(-1);
     const nextId = session.editFilm(
       current.id,
       (next) => {
@@ -450,6 +454,11 @@ function StudioApp() {
     if (nextId !== current.id) setSelectedFilmId(nextId);
     docRef.current =
       session.project.cinematics?.find((f) => f.id === nextId) ?? current;
+    const command = session.getSnapshot().history.undoCommands.at(-1);
+    if (selectResult && command && command !== previous) {
+      selectResult();
+      session.recordFilmResult(command, currentShotRef.current, selectionIdsRef.current);
+    }
   }
   function batchUpdate(
     changes: ObjectChange[],
@@ -558,19 +567,17 @@ function StudioApp() {
         session.project.cinematics?.[0];
       if (film) {
         if (film.id !== activeFilmId.current) replaceDocument(film);
-        if (
-          loc.shotId &&
-          loc.shotId !== currentShotRef.current &&
-          film.shots.some((s) => s.id === loc.shotId)
-        )
-          selectShot(loc.shotId);
+        if (loc.shotId && film.shots.some((s) => s.id === loc.shotId)) {
+          if (loc.shotId !== currentShotRef.current) selectShot(loc.shotId);
+          if (loc.selectionIds) selectGroup(loc.selectionIds);
+        }
       }
     }
   }, [navigation]);
   useEffect(() => {
     if (studioMode === "cinematics")
-      session.setLocation({ mode: "cinematics", filmId: doc.id, shotId });
-  }, [studioMode, session, doc.id, shotId]);
+      session.setLocation({ mode: "cinematics", filmId: doc.id, shotId, selectionIds });
+  }, [studioMode, session, doc.id, shotId, selectionIds]);
   async function operation<T>(fn: () => Promise<T>): Promise<T | undefined> {
     if (running.current || !booted) return;
     commitFocusedInput();
@@ -841,8 +848,8 @@ function StudioApp() {
         ),
       "",
       label,
+      () => selectShot(next.id),
     );
-    selectShot(next.id);
     setStudioModal(null);
   }
   function fromTemplate(template: ShotTemplate, speakers: string[] = []) {
@@ -951,8 +958,8 @@ function StudioApp() {
       },
       "",
       kind === "thought" ? "Ajouter une bulle de pensée" : "Ajouter une bulle",
+      () => setSelection({ kind: "bubble", id: bubble.id }),
     );
-    setSelection({ kind: "bubble", id: bubble.id });
   }
   async function useAsset(
     asset: Asset,
@@ -1013,8 +1020,7 @@ function StudioApp() {
         bubble = placeBubble(selectedShot, bubble);
         commit((d) => {
           d.shots.find((s) => s.id === targetId)?.bubbles.push(bubble);
-        });
-        setSelection({ kind: "bubble", id: bubble.id });
+        }, "", "Ajouter une bulle", () => setSelection({ kind: "bubble", id: bubble.id }));
       }
     } else {
       try {
@@ -1076,10 +1082,12 @@ function StudioApp() {
             : as === "prop"
               ? "Ajouter un objet"
               : "Ajouter un personnage",
+          () => {
+            if (currentShotRef.current === targetId)
+              setSelection({ kind: "actor", id: actor.id });
+            else notify(`Objet ajouté au plan « ${current.name} ».`);
+          },
         );
-        if (currentShotRef.current === targetId)
-          setSelection({ kind: "actor", id: actor.id });
-        else notify(`Objet ajouté au plan « ${current.name} ».`);
       } catch (error) {
         errors(error);
         return false;
@@ -1129,8 +1137,8 @@ function StudioApp() {
         },
         "",
         "Dupliquer la sélection",
+        () => selectGroup(added),
       );
-      selectGroup(added);
     } catch (error) {
       errors(error);
     }
@@ -1201,9 +1209,9 @@ function StudioApp() {
         copiedObject.kind === "actor"
           ? "Coller le personnage"
           : "Coller la bulle",
+        () => { if (added) setSelection(added); },
       );
       if (added) {
-        setSelection(added);
         notify(
           copiedObject.kind === "actor"
             ? `« ${copiedObject.actor.name} » collé à la même position et à la même taille.`
@@ -1224,8 +1232,8 @@ function StudioApp() {
         );
         commit((d) => {
           d.shots = d.shots.filter((s) => s.id !== selectedShot.id);
-        });
-        selectShot(docRef.current.shots[Math.max(0, index - 1)].id);
+        }, "", "Supprimer le plan", () =>
+          selectShot(docRef.current.shots[Math.max(0, index - 1)].id));
       });
     } else {
       const ids = editableIds();
@@ -1238,8 +1246,8 @@ function StudioApp() {
         },
         "",
         "Supprimer la sélection",
+        () => setSelection({ kind: "shot" }),
       );
-      setSelection({ kind: "shot" });
     }
   }
   function layer(direction: number) {
@@ -1283,12 +1291,6 @@ function StudioApp() {
       "",
       "Déplacer le plan",
     );
-    requestAnimationFrame(() => {
-      const card = [
-        ...document.querySelectorAll<HTMLButtonElement>(".shot-card"),
-      ].find((button) => button.dataset.shotId === source);
-      card?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    });
   }
   function reorderShot(source: string, target: string) {
     moveShotToIndex(
@@ -1339,6 +1341,8 @@ function StudioApp() {
     };
   }, []);
   useEffect(() => {
+    // History navigation may already have restored a selection in this effect pass.
+    if (doc.id !== docRef.current.id || shotId !== currentShotRef.current) return;
     if (!doc.shots.some((s) => s.id === shotId)) {
       currentShotRef.current = doc.shots[0].id;
       setShotId(doc.shots[0].id);
@@ -1923,7 +1927,7 @@ function StudioApp() {
         />
       )}
       {!!toast && (
-        <div className="toast" role="status">
+        <div className={`toast${toast.length < 54 && !toast.includes("\n") ? " compact-notice" : ""}`} role="status">
           <Icon name="leaf" size={18} />
           <span>{toast}</span>
           <button
@@ -2023,6 +2027,19 @@ function StudioApp() {
           disabled={locked}
           references={filmReferences}
           onClose={() => setStudioModal(null)}
+          onDialogue={(id, match) => {
+            const film = session.project.cinematics?.find(item => item.id === id);
+            const target = film?.shots.find(item => item.id === match.shotId);
+            if (!film || !target?.bubbles.some(b => b.id === match.bubbleId)) return;
+            motionPreview.stop();
+            if (id !== activeFilmId.current) replaceDocument(film);
+            selectShot(match.shotId);
+            setSelection({ kind: "bubble", id: match.bubbleId });
+            setStudioModal(null);
+            requestAnimationFrame(() => {
+              document.querySelector(".inspector-content textarea")?.scrollIntoView({ block: "nearest" });
+            });
+          }}
           onSelect={(id) => {
             selectFilm(id);
             setStudioModal(null);
