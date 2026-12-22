@@ -1,6 +1,8 @@
 import {IVY_ANIMATIONS,IVY_PROFILE,IVY_VISUAL} from './ivyPresentation.js';
 import { type PresentationCatalog,type SpeciesVisual } from './types.js';
 import { CIGARETTE, CIGARETTE_ANIMATIONS, CIGARETTE_PROFILE, CIGARETTE_VFX } from '../game/cigarette.js';
+import {CART,CART_ANIMATIONS,CART_PROFILE} from '../game/infernalCart.js';
+import {BATTERY,BATTERY_ANIMATIONS,BATTERY_PROFILE,BATTERY_ZAP,BATTERY_ARC,BATTERY_SPARK} from '../game/battery.js';
 import {NEWSPAPER,NEWSPAPER_ANIMATIONS,NEWSPAPER_PROFILE} from '../game/newspaper.js';
 import {PLASTIC_BAG,PLASTIC_BAG_ANIMATIONS,PLASTIC_BAG_PROFILE} from '../game/plasticBag.js';
 import {POLLUTER_ANIMATIONS,POLLUTER_PROFILES,POLLUTER_VISUALS,PLAQUE_SLIME_PRESENTATION} from './polluterAnimations.js';
@@ -2367,6 +2369,12 @@ export const DEFAULT_PRESENTATION:PresentationCatalog={
 };
 DEFAULT_PRESENTATION.animations.push(...structuredClone(NEWSPAPER_ANIMATIONS));
 DEFAULT_PRESENTATION.profiles.push(structuredClone(NEWSPAPER_PROFILE));
+DEFAULT_PRESENTATION.animations.push(...structuredClone(CART_ANIMATIONS));
+DEFAULT_PRESENTATION.profiles.push(structuredClone(CART_PROFILE));
+DEFAULT_PRESENTATION.animations.push(...structuredClone(BATTERY_ANIMATIONS));
+DEFAULT_PRESENTATION.profiles.push(structuredClone(BATTERY_PROFILE));
+DEFAULT_PRESENTATION.audio.push(structuredClone(BATTERY_ZAP));
+DEFAULT_PRESENTATION.vfx.push(...structuredClone([BATTERY_ARC,BATTERY_SPARK]));
 DEFAULT_PRESENTATION.animations.push(...structuredClone(PLASTIC_BAG_ANIMATIONS));
 DEFAULT_PRESENTATION.profiles.push(structuredClone(PLASTIC_BAG_PROFILE));
 DEFAULT_PRESENTATION.animations.push(...structuredClone(CIGARETTE_ANIMATIONS));
@@ -2382,6 +2390,8 @@ for(const profile of POLLUTER_PROFILES){
 }
 export const INITIAL_VISUALS:Record<string,SpeciesVisual>={
   cigarette:structuredClone(CIGARETTE.visual!),
+  infernal_cart:structuredClone(CART.visual!),
+  battery:structuredClone(BATTERY.visual!),
   newspaper:structuredClone(NEWSPAPER.visual!),
   plastic_bag:structuredClone(PLASTIC_BAG.visual!),
   "radish": {

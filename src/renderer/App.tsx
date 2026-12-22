@@ -1,3 +1,4 @@
+import { applyCut, filmPlacements } from "../shared/game/cinematicSegments.js";
 import {
   ProjectSessionProvider,
   useProjectSession,
@@ -1225,6 +1226,10 @@ function StudioApp() {
   function remove() {
     if (selection.kind === "shot") {
       if (doc.shots.length === 1) return;
+      const remaining = doc.shots.filter(s => s.id !== selectedShot.id);
+      if (filmPlacements(session.project, doc.id).some(s => s.splitAfterShotId &&
+        !remaining.slice(0, -1).some(plan => plan.id === s.splitAfterShotId)))
+        return notify("Déplace ou retire la coupure avant de supprimer ce plan.");
       void operation(async () => {
         if (!(await api.confirmDelete(selectedShot.name))) return;
         const index = docRef.current.shots.findIndex(
@@ -1283,6 +1288,10 @@ function StudioApp() {
       running.current
     )
       return;
+    const order = [...shots];
+    order.splice(index, 0, order.splice(from, 1)[0]);
+    if (filmPlacements(session.project, docRef.current.id).some(s => s.splitAfterShotId === order.at(-1)?.id))
+      return notify("La coupure laisserait une deuxième partie vide. Déplace-la d’abord.");
     commit(
       (d) => {
         const [moving] = d.shots.splice(from, 1);
@@ -1670,6 +1679,15 @@ function StudioApp() {
       <ProjectRecovery />
       <ProjectConflictDialog />
       <CinematicWorkspace
+        onCut={edit => {
+          if (preview.isActive() || running.current || locked) return;
+          const label = !edit.after ? "Réunir les deux parties" :
+            filmPlacements(session.project, doc.id).find(s => s.id === edit.stepId)?.splitAfterShotId
+              ? "Déplacer la coupure" : "Scinder la cinématique";
+          session.change(draft => applyCut(draft, doc.id, edit), "", label,
+            { mode: "cinematics", filmId: doc.id, shotId: selectedShot.id });
+          notify(edit.after ? "Coupure appliquée au parcours." : "Parties réunies. Les autres étapes sont conservées.");
+        }}
         visible={studioMode === "cinematics"}
         presentationProject={presentationProject}
         activeFilmId={activeFilmId.current}

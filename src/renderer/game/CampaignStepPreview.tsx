@@ -27,14 +27,15 @@ export function CampaignShotFrame({ shot, assets, project }: { shot: Shot; asset
   );
 }
 
-export function CampaignFilmPreview({ film, assets, project }: {
+export function CampaignFilmPreview({ film, assets, project, start = 0, end = film.shots.length }: {
+  start?: number; end?: number;
   film: Cinematic;
   assets: Asset[];
   project: GameProject;
 }) {
   const strip = useRef<HTMLOListElement>(null);
   const [visible, setVisible] = useState<ReadonlySet<string>>(() => new Set());
-  const shots = film.shots;
+  const shots = React.useMemo(() => film.shots.slice(start, end), [film.shots, start, end]);
 
   useEffect(() => {
     const list = strip.current;
@@ -71,7 +72,7 @@ export function CampaignFilmPreview({ film, assets, project }: {
               ) : <Icon name="image" size={19} />}
             </div>
             <span className="gd-preview-caption">
-              <span>{String(index + 1).padStart(2, "0")}</span>
+              <span>{String(start + index + 1).padStart(2, "0")}</span>
               <strong>{shot.name}</strong>
             </span>
           </li>

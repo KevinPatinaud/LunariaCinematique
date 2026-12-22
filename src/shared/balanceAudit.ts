@@ -136,7 +136,7 @@ function computeCinematicsSummary(project: GameProject) {
       step.kind !== "unlock_travel_book" && step.kind !== "unlock_herbarium",
   );
   const filmIds = playableSteps.flatMap((step) =>
-    step.kind === "cinematic" ? [step.cinematicId] : [],
+    step.kind === "cinematic" && !step.continuationOf ? [step.cinematicId] : [],
   );
   const embeddedById = new Map((project.cinematics ?? []).map((doc) => [doc.id, doc]));
   const timingById = new Map<string, PlaybackDuration>();

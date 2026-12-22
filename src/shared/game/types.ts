@@ -50,7 +50,7 @@ export interface LevelDefinition {
 }
 export interface CampaignFilm {id:string;title:string;file:string;documentId:string}
 export type ProgressionMilestoneKind = 'unlock_travel_book' | 'unlock_herbarium';
-export type CampaignStep = {id:string;kind:'level';levelId:string} | {id:string;kind:'cinematic';cinematicId:string;skippable:boolean} | {id:string;kind:'unlock_herbarium'} | {id:string;kind:'unlock_travel_book'} | {id:string;kind:'end'};
+export type CampaignStep = {id:string;kind:'level';levelId:string} | {id:string;kind:'cinematic';cinematicId:string;skippable:boolean;splitAfterShotId?:string;continuationOf?:string} | {id:string;kind:'plant_card';plantId:string} | {id:string;kind:'unlock_herbarium'} | {id:string;kind:'unlock_travel_book'} | {id:string;kind:'end'};
 export interface CampaignSequence {steps:CampaignStep[];cinematics:CampaignFilm[]}
 export interface CampaignCheck {films:number;assets:number;steps:number;levels:number;warnings:string[]}
 export interface CampaignPublishDiff {

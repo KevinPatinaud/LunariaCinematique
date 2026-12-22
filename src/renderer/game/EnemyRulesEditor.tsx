@@ -198,6 +198,31 @@ export function EnemyRulesEditor({
         invasif utilise les réglages du niveau à la place de ce cycle : les deux
         ne se cumulent pas.
       </p>
+      {rules.discharge && <>
+        <h3>Décharge électrique</h3>
+        <p>À sa destruction, la Pile touche une fois chaque compagnon dans le cercle, y compris sur les allées voisines. Les protections réduisent les dégâts.</p>
+        <p>Sous la pluie, les tirs de la Pile infligent le double de dégâts. La surface de l’explosion double aussi. Ses dégâts restent identiques.</p>
+        <div className="gd-form-grid">
+          <Num label="Dégâts de la décharge" min={1} max={1000} value={rules.discharge.damage}
+            change={damage => set({discharge: {...rules.discharge!, damage}}, "dischargeDamage")}/>
+          <Num label="Rayon de la décharge (cases)" min={.5} max={3} value={rules.discharge.radius}
+            change={radius => set({discharge: {...rules.discharge!, radius}}, "dischargeRadius")}/>
+        </div>
+      </>}
+      {rules.ram && <>
+        <h3>Chariot chargé puis à vide</h3>
+        <p>Au premier choc, une Canette passe derrière le compagnon et la seconde retombe devant. Le Chariot repart ensuite seul. À vide, le délai de préparation doit être plus court.</p>
+        <div className="gd-form-grid">
+          <Num label="Préparation avec les Canettes (s)" min={.4} max={3} value={rules.ram.warning}
+            change={warning=>set({ram:{...rules.ram!,warning}}, "warning")}/>
+          <Num label="Préparation à vide (s)" min={.2} max={2} value={rules.ram.emptyWarning}
+            change={emptyWarning=>set({ram:{...rules.ram!,emptyWarning}}, "emptyWarning")}/>
+          <Num label="Vitesse à vide (%)" min={101} max={250} value={rules.ram.emptySpeedFactor * 100}
+            change={v=>set({ram:{...rules.ram!,emptySpeedFactor:v/100}}, "emptySpeedFactor")}/>
+          <Num label="Dégâts à vide (%)" min={10} max={99} value={rules.ram.emptyDamageFactor * 100}
+            change={v=>set({ram:{...rules.ram!,emptyDamageFactor:v/100}}, "emptyDamageFactor")}/>
+        </div>
+      </>}
       {rules.paperFlight && <>
         <h3>Vent et pluie</h3>
         <p>La pluie bloque les changements d’allée. Le Journal roule et frappe de la tête jusqu’à la fin du séchage.</p>

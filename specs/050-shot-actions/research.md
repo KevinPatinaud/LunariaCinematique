@@ -1,0 +1,2 @@
+# Choix d’interface
+Le sélecteur de films utilise déjà un panneau natif qui échappe aux zones rognées. Le même mécanisme convient au bandeau défilant et évite de calculer des coordonnées à chaque redimensionnement. La sélection dans App recentre l’inspecteur sur le plan avant l’exécution des commandes. Fermer le menu quand cette sélection change protège contre une action sur un objet collé au clavier.

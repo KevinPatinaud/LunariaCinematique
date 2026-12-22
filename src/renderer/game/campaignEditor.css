@@ -1026,3 +1026,12 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
   }
 }
+
+.gd-step-symbol.plant_card { color: #d3ef9b; background: #394e2e; }
+.gd-step-item.plant_card .gd-step-card { border-left: 3px solid #a6ce7a; }
+
+.gd-insert-choice.plant_card { grid-column: 1 / -1; }
+@media (min-width: 1260px) {
+  .gd-insert-choice.plant_card { grid-template-columns: auto minmax(0, 1fr) minmax(110px, 23%) auto; }
+  .gd-insert-choice.plant_card > :is(button, select) { grid-column: auto; }
+}

@@ -56,6 +56,7 @@ test('copy characters and dialogue bubbles between plans with identical geometry
   await page.locator('.layer-row[data-role="bubble"] .layer-select').click();
   await page.getByRole('button',{name:'Copier la bulle'}).click();
   await page.getByTestId('shot-card-1').click();
+  await expect(page.getByRole('menu', {name:/Actions du plan/})).toBeHidden();
   await expect(page.getByRole('button',{name:'Coller la bulle'})).toBeVisible();
   await page.keyboard.press('Control+v');
   await expect(page.locator('.layer-row[data-role="bubble"]')).toHaveCount(1);
@@ -65,5 +66,8 @@ test('copy characters and dialogue bubbles between plans with identical geometry
   const withBubble=JSON.parse(await fs.readFile(projectFile,'utf8')).cinematics[0].shots;
   expect(withBubble[1].bubbles[0]).toMatchObject({text:dialogue.text,x:.217,y:.139,width:.427,height:.183,speakerId:withBubble[1].actors[0].id});
   expect(withBubble[1].bubbles[0].id).not.toBe(withBubble[0].bubbles[0].id);
+  // The file can be written before the editor releases its save lock.
+  await expect(page.locator('.studio-project-state')).toContainText('Projet enregistré');
+  await expect(page.getByRole('button',{name:'Enregistrer le projet'})).toBeEnabled();
  }finally{await app?.close();await fs.rm(dir,{recursive:true,force:true});}
 });

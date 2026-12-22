@@ -79,6 +79,8 @@ var _gif_backgrounds: Dictionary[String, Gif] = {}
 var _style_boxes: Dictionary = {}
 const FilmAudio = preload("CinematicAudio.gd")
 var _film_audio = FilmAudio.new()
+# Only the campaign owner consumes this short-lived musical handoff.
+var segment_music: Dictionary = {}
 var _audio_clock: float = 0.0
 var _last_tick_usec: int = 0
 
@@ -102,7 +104,7 @@ func _ready() -> void:
 	hide()
 	set_process(false)
 
-func play_file(json_path: String, start_shot: int = 0) -> bool:
+func play_file(json_path: String, start_shot: int = 0, segment: Dictionary = {}) -> bool:
 	var file: FileAccess = FileAccess.open(json_path, FileAccess.READ)
 	if file == null:
 		return _failure("Impossible d’ouvrir la cinématique : " + json_path)
@@ -115,9 +117,9 @@ func play_file(json_path: String, start_shot: int = 0) -> bool:
 		file.close()
 		return _failure("JSON invalide, ligne %d : %s" % [parser.get_error_line(), parser.get_error_message()])
 	file.close()
-	return play_data(parser.data, start_shot)
+	return play_data(parser.data, start_shot, segment)
 
-func play_data(value: Variant, start_shot: int = 0) -> bool:
+func play_data(value: Variant, start_shot: int = 0, segment: Dictionary = {}) -> bool:
 	if not is_node_ready():
 		return _failure("Add CinematicPlayer to the scene before calling play_data().")
 	if _schema.is_empty():
@@ -135,6 +137,10 @@ func play_data(value: Variant, start_shot: int = 0) -> bool:
 	if _playing:
 		stop()
 	_document = value.duplicate(true)
+	segment_music.clear()
+	if not segment.is_empty():
+		if not _select_segment(segment) or start_shot >= _document.shots.size():
+			return _failure("Coupure de cinématique invalide. Vérifie les deux parties dans le Studio.")
 	_audio_clock = 0.0
 	_film_audio.configure(self, _assets, _document)
 	if not _shared.configure(self,_document,library_root): return _failure(_shared.error)
@@ -166,6 +172,50 @@ func play_data(value: Variant, start_shot: int = 0) -> bool:
 	if not _enter_shot(start_shot): return false
 	started.emit(str(_document["id"]))
 	return _playing
+
+# Slice the validated private copy so restart, history, fades and seeking
+# share exactly the same bounds. The source film is still used for replay.
+func _select_segment(segment: Dictionary) -> bool:
+	var shots: Array = _document.shots
+	var indices := {}
+	for i in shots.size(): indices[shots[i].id] = i
+	var cut := int(indices.get(segment.get("after", ""), -1)) + 1
+	if cut <= 0 or cut >= shots.size(): return false
+	var second := bool(segment.get("second", false))
+	var positions: Dictionary = segment.get("positions", {})
+	var tracks: Array = []
+	for track: Dictionary in _document.get("musicTracks", []):
+		var start: int = indices[track.startShotId]
+		var end: int = indices[track.endShotId]
+		if (second and end < cut) or (not second and start >= cut): continue
+		if start < cut and end >= cut:
+			if second:
+				var position := float(positions.get(track.id, 0.0))
+				if position < 0.0: continue
+				track.startShotId = shots[cut].id
+				track.startTrigger = "shot_start"
+				track.startDelay = 0.0
+				track["_offset"] = position
+				track.fadeIn = 0.4
+			else:
+				track.endShotId = shots[cut - 1].id
+				track["_continues"] = true
+		tracks.append(track)
+	_document.musicTracks = tracks
+	_document.shots = shots.slice(cut) if second else shots.slice(0, cut)
+	return true
+
+func _capture_segment_music() -> void:
+	segment_music.clear()
+	for track: Dictionary in _document.get("musicTracks", []):
+		if not track.get("_continues", false): continue
+		var voice: Dictionary = _film_audio.voices.get(track.id, {})
+		if _film_audio.completed.has(track.id) or voice.has("handoff_clock"):
+			segment_music[track.id] = {"position": -1.0}
+		elif not voice.is_empty():
+			var source: AudioStreamPlayer = voice.player
+			segment_music[track.id] = {"stream": source.stream, "position": source.get_playback_position(),
+				"db": source.volume_db, "loop": track.loop}
 
 func resolve_asset(ref: String) -> String:
 	# This convenience method also works before play_data().
@@ -446,6 +496,7 @@ static func _infer_actor_display_name(actor: Dictionary) -> String:
 func skip() -> void:
 	if not _playing: return
 	var cinematic_id: String = str(_document["id"])
+	_capture_segment_music()
 	_shutdown()
 	skipped.emit(cinematic_id)
 
@@ -745,6 +796,7 @@ func _finish_current_shot() -> void:
 		_enter_shot(_shot_index + 1, _crossfade_duration > 0.0)
 	else:
 		var cinematic_id: String = str(_document["id"])
+		_capture_segment_music()
 		_shutdown()
 		finished.emit(cinematic_id)
 

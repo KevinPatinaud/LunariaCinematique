@@ -1,3 +1,4 @@
+import { segmentRange } from "./cinematicSegments.js";
 import {
   activeEnemies,
   activePlants,
@@ -36,11 +37,16 @@ export function stepTitle(project: GameProject, step: CampaignStep): string {
   if (step.kind === "end") return "Fin actuelle de la partie jouable";
   if (step.kind === "unlock_travel_book") return "Déblocage du Carnet de voyage";
   if (step.kind === "unlock_herbarium") return "Déblocage de L’herbier";
-  return step.kind === "level"
-    ? (project.levels.find((l) => l.id === step.levelId)?.title ??
-        "Niveau introuvable")
-    : (project.campaign?.cinematics.find((f) => f.id === step.cinematicId)
-        ?.title ?? "Cinématique introuvable");
+  if (step.kind === "plant_card") return "Fiche de " + (project.balance.plants.find(p => p.id === step.plantId)?.name ?? step.plantId);
+  if (step.kind === "level") return project.levels.find(l => l.id === step.levelId)?.title ?? "Niveau introuvable";
+  const film = project.campaign?.cinematics.find(f => f.id === step.cinematicId);
+  const title = film?.title ?? "Cinématique introuvable";
+  if (!step.splitAfterShotId && !step.continuationOf) return title;
+  const doc = project.cinematics?.find(d => d.id === film?.documentId);
+  const part = step.continuationOf ? 2 : 1;
+  if (!doc) return title + " · Partie " + part;
+  const [start, end] = segmentRange(campaignOf(project).steps, step, doc);
+  return title + " · Partie " + part + " · " + (end === start + 1 ? "Plan " + end : "Plans " + (start + 1) + " à " + end);
 }
 export function orderedLevels(project: GameProject): LevelDefinition[] {
   const ids = campaignOf(project)

@@ -359,6 +359,11 @@ test('la cadence locale et les essais du personnage restent accessibles après r
   await page.getByRole('button', { name: 'Retour au placement' }).click();
 
   const firstBinding = await page.getByLabel('Animation de marche').inputValue();
+  const movementToggle = page.getByLabel('Activer le déplacement A vers B');
+  await movementToggle.uncheck();
+  await expect(visibleSprite).toHaveAttribute('href', /radis_stage_01_master_v01\.png/);
+  await movementToggle.check();
+  await expect(page.getByLabel('Animation de marche')).toHaveValue(firstBinding);
   await speedInput().fill('2');
   await speedInput().press('Enter');
   await page.keyboard.press('Control+s');

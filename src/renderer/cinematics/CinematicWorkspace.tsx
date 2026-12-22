@@ -144,6 +144,7 @@ interface CinematicWorkspaceProps {
   onMoveShotToIndex: (source: string, index: number) => void;
   onReorderShot: (source: string, target: string) => void;
   onFromTemplate: (template: ShotTemplate) => void;
+  onCut: (edit: import("../../shared/game/cinematicSegments.js").CutEdit) => void;
   onAddShot: () => void;
   onGeneratePose: () => void;
   onOpenAnimationWorkshop: (speciesId?: string, animationId?: string) => void;
@@ -244,6 +245,7 @@ export function CinematicWorkspace({
   onMoveShotToIndex,
   onReorderShot,
   onFromTemplate,
+  onCut,
   onAddShot,
   onGeneratePose,
   onOpenAnimationWorkshop,
@@ -437,6 +439,7 @@ export function CinematicWorkspace({
               <Icon name="chevron" size={12} />
               <strong title={shotCaption(shot)}>{shotCaption(shot)}</strong>
               <CinematicContinuityBar
+                shotIndex={selectedShotIndex}
                 project={presentationProject}
                 documentId={doc.id}
                 disabled={!!playback || locked}
@@ -985,12 +988,17 @@ export function CinematicWorkspace({
             timing={timing}
             assets={assets}
             playing={!!playback}
-            locked={locked}
+            locked={locked || !visible}
+            shotSelected={selection.kind === "shot"}
             onSelectShot={onSelectShot}
+            onDuplicateShot={onDuplicateSelection}
+            onRemoveShot={onRemoveSelection}
+            onPlayFromShot={onStartPlayback}
             onMoveShotToIndex={onMoveShotToIndex}
             onReorderShot={onReorderShot}
             onContinueShot={onFromTemplate}
             project={presentationProject}
+            onCut={onCut}
             onAddShot={onAddShot}
           />
         </section>

@@ -715,6 +715,7 @@ export const GAME_SCHEMA: Rule = {
                 "enum": [
                   "level",
                   "cinematic",
+                  "plant_card",
                   "unlock_herbarium",
                   "unlock_travel_book",
                   "end"
@@ -732,6 +733,9 @@ export const GAME_SCHEMA: Rule = {
                 "maxLength": 120,
                 "pattern": "^[a-zA-Z0-9_-]+$"
               },
+              "plantId": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "splitAfterShotId": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "continuationOf": { "type": "string", "minLength": 1, "maxLength": 120 },
               "skippable": {
                 "type": "boolean"
               }

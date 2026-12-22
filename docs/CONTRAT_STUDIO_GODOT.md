@@ -30,6 +30,10 @@ gérés, afin de retirer leurs anciennes copies lors d’une synchronisation. Le
 fichiers inconnus restent en place ; le catalogue publié, les médias et les
 documents d’auteur ne sont pas gérés par ce manifeste.
 
+## Cinématiques scindées et fiches
+
+Voir les [règles du parcours](ARCHITECTURE_CAMPAGNE.md) et `src/shared/game/cinematicSegments.ts`. Un jeu qui reçoit un parcours scindé doit embarquer à la fois le lecteur mis à jour, le schéma et les contrôleurs de parcours du jeu. Avant de publier, vérifier les deux parties et la relecture intégrale dans une copie.
+
 ## Calibrage local
 
 Le Studio définit les options et les résultats de simulation dans

@@ -1,4 +1,6 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { cutMarkers, filmPlacements, type CutEdit } from "../../shared/game/cinematicSegments.js";
+import { SplitDialog } from "./SplitDialog.js";
+import React, { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { GameProject } from "../../shared/game/types.js";
 import { shotCaption } from "../../shared/storyboard.js";
 import { ShotThumbnail } from "./ShotThumbnail.js";
@@ -18,11 +20,16 @@ interface StoryboardStripProps {
   assets: Asset[];
   playing: boolean;
   locked: boolean;
+  shotSelected: boolean;
   onSelectShot: (id: string) => void;
+  onDuplicateShot: () => void;
+  onRemoveShot: () => void;
+  onPlayFromShot: (id: string) => void;
   onMoveShotToIndex: (sourceId: string, index: number) => void;
   onReorderShot: (sourceId: string, targetId: string) => void;
   onContinueShot: (template: ShotTemplate) => void;
   project: GameProject;
+  onCut: (edit: CutEdit) => void;
   onAddShot: () => void;
 }
 
@@ -35,11 +42,16 @@ export function StoryboardStrip({
   assets,
   playing,
   locked,
+  shotSelected,
   onSelectShot,
+  onDuplicateShot,
+  onRemoveShot,
+  onPlayFromShot,
   onMoveShotToIndex,
   onReorderShot,
   onContinueShot,
   project,
+  onCut,
   onAddShot,
 }: StoryboardStripProps) {
   const assetByRef = useMemo(
@@ -49,8 +61,46 @@ export function StoryboardStrip({
   const disabled = playing || locked;
   const strip = useRef<HTMLDivElement>(null);
   const active = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const menu = useRef<HTMLDivElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const number = String(selectedShotIndex + 1).padStart(2, "0");
   const [visible, setVisible] = useState<Set<string>>(new Set());
-  const order = JSON.stringify(doc.shots.map(s => s.id));
+  const placements = useMemo(() => filmPlacements(project, doc.id), [project, doc.id]);
+  const markers = useMemo(() => cutMarkers(project, doc), [project, doc]);
+  const [cut, setCut] = useState<{id: string; after: string}>();
+  const unavailable = !placements.length ? "Place cette cinématique dans la campagne pour la scinder."
+    : selectedShotIndex === doc.shots.length - 1 ? "Choisis un plan avant le dernier." : "";
+  const order = JSON.stringify([doc.shots.map(s => s.id), markers.map(m => m.first.splitAfterShotId)]);
+
+  useLayoutEffect(() => {
+    if (disabled || !shotSelected) menu.current?.hidePopover();
+  }, [disabled, shotSelected]);
+
+  useLayoutEffect(() => {
+    menu.current?.hidePopover();
+  }, [doc.id, order]);
+
+  function runAction(action: () => void) {
+    menu.current?.hidePopover();
+    if (!disabled && shotSelected) action();
+  }
+
+  function navigateActions(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.ctrlKey || event.metaKey || event.key === "Delete" ||
+        event.key === "Tab" || (event.shiftKey && event.code === "Space")) {
+      event.currentTarget.hidePopover();
+      return;
+    }
+    event.stopPropagation();
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"));
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+      : (current + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items[next]?.focus();
+  }
 
   useLayoutEffect(() => {
     const root = strip.current!;
@@ -73,7 +123,8 @@ export function StoryboardStrip({
     const nearby = new Set<string>();
     const observer = new IntersectionObserver(entries => {
       for (const entry of entries) {
-        const id = (entry.target as HTMLElement).dataset.shotId!;
+        const id = (entry.target as HTMLElement).dataset.shotId;
+        if (!id) continue;
         if (entry.isIntersecting) nearby.add(id);
         else nearby.delete(id);
       }
@@ -143,6 +194,15 @@ export function StoryboardStrip({
         >
           Continuer ce plan <Icon name="chevron" size={13} />
         </button>
+        <button type="button" className="link-button split-film" aria-label="Scinder après ce plan"
+          title={unavailable || "Scinder après ce plan"} disabled={disabled || !!unavailable}
+          onClick={() => setCut({id: placements[0].id, after: selectedShot.id})}>
+          ✂ <span>Scinder<span className="split-long"> après ce plan</span></span>
+        </button>
+        {cut && !disabled && placements.some(s => s.id === cut.id) && <SplitDialog
+          doc={doc} project={project} placements={placements} initial={cut}
+          close={() => setCut(undefined)} apply={edit => { onCut(edit); setCut(undefined); }} />}
+
       </div>
       <div className="storyboard-content">
         <div
@@ -169,18 +229,33 @@ export function StoryboardStrip({
                 return index >= a && index <= b;
               });
             return (
+              <React.Fragment key={s.id}>
               <button
-                key={s.id}
                 ref={shot.id === s.id ? active : undefined}
                 aria-current={shot.id === s.id ? "step" : undefined}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen && selectedShot.id === s.id}
+                aria-controls={menuId}
                 className={`shot-card ${shot.id === s.id ? "active" : ""}`}
                 draggable={!disabled}
                 disabled={disabled}
                 data-testid={`shot-card-${index}`}
                 data-shot-id={s.id}
-                title={caption + " · " + timingHint(duration)}
-                onClick={() => onSelectShot(s.id)}
+                title={caption + " · " + timingHint(duration) + " · Clic droit pour les actions du plan"}
+                onClick={() => {
+                  menu.current?.hidePopover();
+                  onSelectShot(s.id);
+                }}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  if (disabled || event.button !== 2) return;
+                  menu.current?.hidePopover();
+                  event.currentTarget.focus({ preventScroll: true });
+                  onSelectShot(s.id);
+                  menu.current?.showPopover();
+                }}
                 onDragStart={(e) => {
+                  menu.current?.hidePopover();
                   e.dataTransfer.setData("application/x-lunaria-shot", s.id);
                   e.dataTransfer.effectAllowed = "move";
                 }}
@@ -229,6 +304,14 @@ export function StoryboardStrip({
                   <span>Auto {durationLabel(duration.automatic)}</span>
                 </span>
               </button>
+              {markers.filter(m => m.first.splitAfterShotId === s.id).map(({first, label}) =>
+                <button key={first.id} type="button" className="cut-marker" disabled={disabled}
+                  title={"Modifier la coupure après le plan " + (index + 1)}
+                  aria-label={"Coupure après le plan " + (index + 1) + " · " + label}
+                  onClick={() => setCut({id: first.id, after: s.id})}>
+                  <span aria-hidden="true">✂</span><strong>{label}</strong>
+                </button>)}
+              </React.Fragment>
             );
           })}
         </div>
@@ -238,6 +321,41 @@ export function StoryboardStrip({
           </span>
           Ajouter un plan
         </button>
+        <div
+          id={menuId}
+          ref={menu}
+          className="shot-actions"
+          popover="auto"
+          role="menu"
+          aria-label={`Actions du plan ${number}`}
+          onKeyDown={navigateActions}
+          onToggle={event => {
+            const open = event.newState === "open";
+            setMenuOpen(open);
+            if (open) event.currentTarget.querySelector<HTMLButtonElement>("button:enabled")?.focus();
+          }}
+        >
+          <div className="shot-actions-heading" aria-hidden="true">
+            <strong>Plan {number}</strong>
+            <span>{shotCaption(selectedShot)}</span>
+          </div>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => runAction(onDuplicateShot)}>
+            <Icon name="duplicate" size={15} /> Dupliquer <kbd aria-hidden="true">Ctrl+D</kbd>
+          </button>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => runAction(() => onContinueShot("continue"))}>
+            <Icon name="layers" size={15} /> Continuer ce plan
+          </button>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => runAction(() => onPlayFromShot(selectedShot.id))}>
+            <Icon name="play" size={15} /> Lire depuis ce plan <kbd aria-hidden="true">Maj+Espace</kbd>
+          </button>
+          <hr />
+          <button type="button" role="menuitem" tabIndex={-1} className="danger"
+            disabled={doc.shots.length === 1}
+            title={doc.shots.length === 1 ? "La cinématique doit garder au moins un plan." : undefined}
+            onClick={() => runAction(onRemoveShot)}>
+            <Icon name="trash" size={15} /> Supprimer <kbd aria-hidden="true">Suppr</kbd>
+          </button>
+        </div>
       </div>
     </section>
   );

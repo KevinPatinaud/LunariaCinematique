@@ -1,0 +1,2 @@
+# Vérification locale
+Depuis la racine du Studio avec Node 22.12 ou ultérieur et les dépendances installées, exécuter `npm run build` puis `npm run test:e2e:built -- tests/e2e/shot-actions.spec.ts tests/e2e/shot-order.spec.ts tests/e2e/storyboard-navigation.spec.ts`. Sur le projet temporaire, vérifier la cible et l’ordre des plans après duplication, suppression et annulation. Contrôler la capture en fenêtre étroite.

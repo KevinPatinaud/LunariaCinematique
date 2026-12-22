@@ -5,7 +5,7 @@ import { PlayPublisher } from './playPublisher.js';
 import { PLAY_PRODUCTION_PACKAGE } from '../shared/game/types.js';
 import {CalibrationRunner,runOptions} from './levelCalibration.js';
 import {prepareCapabilityWorkshop,launchCapabilityWorkshop} from './capabilityWorkshop.js';
-import { app, BrowserWindow, dialog, ipcMain, protocol, net, session, nativeImage, safeStorage, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, net, session, nativeImage, safeStorage, shell, type IpcMainInvokeEvent } from 'electron';
 import { promises as fs, constants as fsConstants, watch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -945,11 +945,25 @@ function setupProtocols() {
     } catch { return new Response('Asset introuvable ou illisible', { status: 404 }); }
   });
 }
+function setupSpellingMenu(win: BrowserWindow) {
+  const { webContents } = win;
+  webContents.on('context-menu', (_event, params) => {
+    if (!params.isEditable || !params.misspelledWord) return;
+    const suggestions = params.dictionarySuggestions.map(word => ({
+      label: word,
+      click: () => webContents.replaceMisspelling(word),
+    }));
+    const menu = Menu.buildFromTemplate(suggestions.length ? suggestions : [{ label: 'Aucune suggestion', enabled: false }]);
+    menu.popup({ window: win, x: params.x, y: params.y, sourceType: params.menuSourceType });
+  });
+}
+
 function createWindow() {
   allowClose = false; rendererAlive = true;
   window = new BrowserWindow({ width: 1540, height: 980, minWidth: 1000, minHeight: 680,
     title: 'Lunaria Studio', backgroundColor: '#171c1b', autoHideMenuBar: true,
     webPreferences: { preload: path.join(appRoot(), 'dist', 'preload', 'index.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true } });
+  setupSpellingMenu(window);
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.on('render-process-gone', () => { calibration.stop(); rendererAlive = false; });

@@ -40,7 +40,7 @@
 .toast.compact-notice .icon-button { height: 23px; width: 23px; }
 
 .workbench .storyboard { min-height: 0; padding: 0 12px; }
-.storyboard .storyboard-heading { column-gap: 8px; }
+.storyboard .storyboard-heading { column-gap: 8px; anchor-name: --shot-heading; }
 .storyboard .storyboard-heading .shot-order-controls > span {
   display: inline;
   margin: 0 2px 0 0;
@@ -49,6 +49,55 @@
 }
 .storyboard .storyboard-heading .continue-shot { margin: 0; white-space: nowrap; }
 .storyboard .shot-strip { gap: 8px; padding-bottom: 3px; scrollbar-width: thin; }
+.shot-card.active { anchor-name: --current-shot; }
+.shot-actions {
+  --menu-width: 244px;
+  position: fixed;
+  position-anchor: --current-shot;
+  position-visibility: anchors-visible;
+  inset: auto;
+  bottom: anchor(--shot-heading top);
+  left: clamp(anchor(--shot-heading left), calc(anchor(center) - var(--menu-width) / 2),
+    calc(anchor(--shot-heading right) - var(--menu-width)));
+  margin: 0 0 5px;
+  width: var(--menu-width);
+  padding: 5px;
+  color: #e0e5dc;
+  background: #19241b;
+  border: 1px solid #627854;
+  border-radius: 9px;
+  box-shadow: 0 8px 26px #0009;
+}
+.shot-actions-heading {
+  display: flex;
+  gap: 9px;
+  align-items: baseline;
+  margin: 0 4px 4px;
+  padding: 6px 5px 9px;
+  border-bottom: 1px solid #394b35;
+  white-space: nowrap;
+  font-size: 11px;
+  color: #aaba9f;
+}
+.shot-actions-heading strong { color: #d3eaaa; text-transform: uppercase; letter-spacing: 1px; }
+.shot-actions-heading span { overflow: hidden; text-overflow: ellipsis; }
+.shot-actions button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 9px;
+  font-size: 12px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+}
+.shot-actions kbd { margin-left: auto; }
+.shot-actions hr { border: 0; border-top: 1px solid #394b35; margin: 4px; }
+.shot-actions button:is(:hover, :focus-visible):enabled { background: #344a2d; outline-offset: -2px; }
+.shot-actions .danger { color: #efb8a4; }
+.shot-actions .danger:is(:hover, :focus-visible):enabled { background: #53342d; }
 .shot-card .shot-thumbnail { height: 65px; }
 .shot-composition { width: 100%; height: 100%; display: block; pointer-events: none; }
 .shot-card .shot-name { padding: 2px 3px; font-size: 11px; line-height: 15px; }
@@ -110,3 +159,30 @@
 @media (max-width: 1159px) {
   .app-shell:has(.scene-focused) .topbar .film-management { display: none; }
 }
+
+.storyboard .split-film { white-space: nowrap; gap: 4px; color: #d3eaaa; }
+.storyboard .split-film:disabled { opacity: .46; }
+@container editing (max-width: 860px) { .split-film .split-long { display: none; } }
+@container editing (max-width: 650px) { .split-film > span { display: none; } .storyboard .split-film { font-size: 17px; } }
+.cut-marker {
+  display: grid; align-self: stretch; align-content: center; justify-items: center; gap: 4px;
+  min-width: 0; flex: 0 0 76px; background: #283b25; color: #cee995; font-size: 11px;
+  border: 1px dashed #93b375; border-radius: 7px; cursor: pointer; overflow-wrap: anywhere;
+}
+.cut-marker span { font-size: 18px; }
+.cut-marker strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cut-marker:hover, .cut-marker:focus-visible { background: #425633; border-color: #e7f8a9; }
+.split-dialog {
+  width: min(460px, 94vw); max-height: 92vh; padding: 23px; color: #f0f3db;
+  background: #1c2a1e; border: 1px solid #536c46; border-radius: 14px; box-shadow: 0 16px 70px #0009;
+}
+.split-dialog::backdrop { background: #060c08ba; }
+.split-dialog h2 { font-size: 18px; margin: 0; }
+.split-dialog p { margin: 7px 0 15px; color: #bfceaf; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.split-dialog label { display: grid; gap: 7px; font-size: 12px; margin-top: 14px; }
+.split-dialog select { text-overflow: ellipsis; min-width: 0; width: 100%; padding: 8px; background: #121e15; color: #f2f6d8; border: 1px solid #55664b; border-radius: 6px; }
+.split-parts { display: flex; padding: 13px 10px; text-align: center; margin: 16px 0; background: #293d29; color: #c1d1b3; border-radius: 9px; font-size: 12px; align-items: center; }
+.split-parts div { flex: 1; }
+.split-parts strong { display: block; color: #e5f4b8; font-size: 14px; margin-top: 5px; }
+.split-dialog footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+.split-dialog footer .link-button { margin-right: auto; }

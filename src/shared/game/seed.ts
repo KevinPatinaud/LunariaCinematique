@@ -2761,6 +2761,10 @@ installCigarette(GAME_SEED);
 installPlasticBag(GAME_SEED);
 import {installNewspaper} from './newspaper.js';
 installNewspaper(GAME_SEED);
+import {installCart} from './infernalCart.js';
+installCart(GAME_SEED);
+import {installBattery} from './battery.js';
+installBattery(GAME_SEED);
 import {ensureEnemyRules} from './enemyRules.js';
 ensureEnemyRules(GAME_SEED);
 export function seedProject():GameProject{const p=structuredClone(GAME_SEED);ensureEnemyRules(p);ensurePresentation(p);importCombatMechanics(p.combat!);return p;}

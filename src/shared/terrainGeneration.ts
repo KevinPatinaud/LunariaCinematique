@@ -1,3 +1,4 @@
+import { segmentRange } from "./game/cinematicSegments.js";
 import { terrainComposition } from "./terrainLayout.js";
 import type { AssetRef } from './model.js';
 import type { GameProject } from './game/types.js';
@@ -16,7 +17,9 @@ export function precedingTerrainReferences(project: GameProject, levelId: string
     if (step.kind !== 'cinematic') continue;
     const film = campaign.cinematics.find(item => item.id === step.cinematicId);
     const document = project.cinematics?.find(item => item.id === film?.documentId);
-    return { filmTitle: document?.title ?? film?.title, references: document?.shots.flatMap(shot =>
+    if (!document) return { filmTitle: film?.title, references: [] };
+    const [start, end] = segmentRange(campaign.steps, step, document);
+    return { filmTitle: document.title, references: document.shots.slice(start, end).flatMap(shot =>
       shot.background.asset ? [{ shotId: shot.id, shotName: shot.name, ref: shot.background.asset }] : []) ?? [] };
   }
   return { references: [] };

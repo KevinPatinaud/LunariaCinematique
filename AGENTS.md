@@ -45,6 +45,17 @@ Les instructions explicites de l'utilisateur et les règles de l'environnement
 priment sur les modèles et les exemples fournis par Spec Kit.
 
 
+## Création d’une plante de Lunaria
+
+Dès qu’une demande vise à créer, ajouter, intégrer, rendre jouable ou réactiver
+une plante ou un compagnon végétal, appliquer spontanément le contrôle pour
+chaque espèce, même sans mot-clé ni rappel de l’utilisateur.
+Lire `C:/dev/Lunaria/AGENTS.md` et `C:/dev/Lunaria/docs/AJOUT_PLANTE.md`.
+Exécuter `node C:/dev/Lunaria/tools/check_plant.mjs "Nom ou identifiant"`
+avant les modifications, puis suivre le guide jusqu’au bilan vérifié des
+23 points. Respecter le périmètre demandé, y compris pour un concept seul.
+Un simple réglage d’une plante existante ne déclenche pas ce parcours.
+
 ## Repères de ce dépôt
 
 - Racine : `C:/dev/Lunaria cinematic studio`.

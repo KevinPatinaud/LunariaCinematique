@@ -137,7 +137,8 @@ export function resolveCinematicActor(
     autoFlipX = timing.directionX < 0 ? baseFacingRight : !baseFacingRight;
   }
 
-  if (!binding.syncWithMovement || !timing.hasMovement) {
+  // A disabled or missing path means rest for a synchronized clip.
+  if (!binding.syncWithMovement) {
     return {
       animation: resolved.animation,
       visual,

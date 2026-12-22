@@ -100,6 +100,7 @@ export function advanceCampaign(steps:CampaignStep[],cursor:number,stepId:string
  const step=runtimeSteps[cursor];if(preview||!step||step.id!==stepId)return cursor;
  const end=runtimeSteps.findIndex(s=>s.kind==='end');
  if(end>=0&&cursor>=end)return cursor;
+ if(step.kind==='plant_card')return event==='finished'?cursor+1:cursor;
  if(step.kind==='level')return event==='victory'?cursor+1:cursor;
  return step.kind==='cinematic'&&(event==='finished'||event==='skip'&&step.skippable)?cursor+1:cursor;
 }

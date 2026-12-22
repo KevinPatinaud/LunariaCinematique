@@ -24,6 +24,12 @@ export const ENEMY_RULES_SCHEMA: Rule = object(
     blocksPlanting: bool,
     contact: { type: "string", enum: ["normal", "solid"] },
     boss: bool,
+    discharge: object({radius: number(.5, 3), damage: number(1, 1000)}),
+    ram: object({
+      passengerId: {type:"string", minLength:1, maxLength:100, pattern:"^[a-zA-Z0-9_-]+$"},
+      warning:number(.4,3), emptyWarning:number(.2,2),
+      emptySpeedFactor:number(1.01,2.5), emptyDamageFactor:number(.1,.99),
+    }),
     paperFlight: object({
       wetSpeedFactor: number(.1, 1),
       drySeconds: number(1, 15),

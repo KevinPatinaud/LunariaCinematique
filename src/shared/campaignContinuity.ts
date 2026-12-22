@@ -8,6 +8,7 @@ import type {
 } from "./game/types.js";
 
 export type CampaignStepTarget =
+  | {kind: "plant_card"; stepId: string; title: string; exists: true}
   | {
       kind: "level";
       stepId: string;
@@ -74,6 +75,7 @@ export function resolveStepTarget(
   step: CampaignStep | undefined,
 ): CampaignStepTarget | undefined {
   if (!step) return undefined;
+  if (step.kind === "plant_card") return {kind: step.kind, stepId: step.id, title: stepTitle(project, step), exists: true};
   if (step.kind === "end") {
     return {
       kind: "end",
@@ -176,6 +178,7 @@ export function levelTravelBookSource(
       const candidate = campaign.steps[i];
       if (candidate.kind === "end") break;
       if (candidate.kind !== "cinematic") continue;
+      if (candidate.splitAfterShotId) break;
 
       const film = campaign.cinematics.find(
         (item) => item.id === candidate.cinematicId,

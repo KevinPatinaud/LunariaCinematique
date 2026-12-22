@@ -1,3 +1,4 @@
+import { cardChoices, segmentOrderError, segmentRange } from "../../shared/game/cinematicSegments.js";
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   campaignOf,
@@ -32,6 +33,7 @@ const RESERVE_DRAG_TYPE = "application/x-lunaria-reserve";
 
 const stepAppearance: Record<CampaignStep["kind"], { label: string; icon: string }> = {
   level: { label: "Niveau", icon: "layers" },
+  plant_card: { label: "Fiche de plante", icon: "leaf" },
   cinematic: { label: "Cinématique", icon: "play" },
   end: { label: "Borne de publication", icon: "stop" },
   unlock_herbarium: { label: "Déblocage", icon: "leaf" },
@@ -64,7 +66,7 @@ interface Props {
   ) => void;
   run: (fn: () => Promise<void>) => Promise<void>;
   selectLevel: (id: string) => void;
-  openFilm: (film: Pick<CampaignFilm, "documentId">) => Promise<void>;
+  openFilm: (film: Pick<CampaignFilm, "documentId">, shotId?: string) => Promise<void>;
   deleteLevel: (id: string) => Promise<void>;
   deleteFilm: (id: string) => Promise<{ deleted: boolean; error?: string } | undefined>;
   report: (message: string) => void;
@@ -89,6 +91,9 @@ export function CampaignEditor({
   showUnplaced,
 }: Props) {
   const [expandedPreviews, setExpandedPreviews] = useState<ReadonlySet<string>>(() => new Set());
+  const [plantChoice, setPlantChoice] = useState("");
+  const cardPlants = cardChoices(project);
+  const cardPlantId = cardPlants.find(p => p.id === plantChoice)?.id ?? cardPlants[0]?.id;
   const [archivesOpen, setArchivesOpen] = useState(false);
   const [pendingJumpStepId, setPendingJumpStepId] = useState("");
   const assetByRef = useMemo(() => new Map(assets.map((asset) => [asset.ref, asset])), [assets]);
@@ -195,6 +200,12 @@ export function CampaignEditor({
     beforeId: string | null,
     reference?: CampaignFilm,
   ) {
+    if (next.kind === "end") {
+      const proposed = [...campaign.steps];
+      proposed.splice(beforeId === null ? proposed.length : proposed.findIndex(s => s.id === beforeId), 0, next);
+      const error = segmentOrderError(proposed);
+      if (error) return report(error);
+    }
     let nextId = next.id;
     change(
       (p) => {
@@ -298,6 +309,8 @@ export function CampaignEditor({
   }
 
   function move(id: string, beforeId: string | null) {
+    const error = segmentOrderError(moveCampaignStep(campaign.steps, id, beforeId));
+    if (error) return report(error);
     change(
       (p) => {
         const c = ensureCampaign(p);
@@ -335,6 +348,8 @@ export function CampaignEditor({
     } else insertAt({ id: newId("step"), kind: "unlock_herbarium" }, beforeId);
   }
   function remove(step: CampaignStep, index: number) {
+    if (step.kind === "cinematic" && (step.splitAfterShotId || step.continuationOf))
+      return report("Réunis les deux parties dans le storyboard avant de retirer la cinématique.");
     void run(async () => {
       if (!(await api.confirmDelete("cette étape du parcours (le contenu reste dans le Studio)")))
         return;
@@ -361,7 +376,10 @@ export function CampaignEditor({
       selectLevel(step.levelId);
     } else if (step.kind === "cinematic") {
       const film = campaign.cinematics.find((item) => item.id === step.cinematicId);
-      if (film) void openFilm(film);
+      if (!film) return;
+      const doc = project.cinematics?.find(item => item.id === film.documentId);
+      const start = doc && step.continuationOf ? segmentRange(campaign.steps, step, doc)[0] : 0;
+      void openFilm(film, doc?.shots[start]?.id);
     }
   }
   function stepContentTarget(step: CampaignStep): { kind: keyof ContentArchives; id: string } | null {
@@ -432,7 +450,9 @@ export function CampaignEditor({
     if (step.kind === "cinematic") {
       const reference = campaign.cinematics.find((item) => item.id === step.cinematicId);
       const film = project.cinematics?.find((item) => item.id === reference?.documentId);
-      return film ? <CampaignFilmPreview film={film} project={project} assets={assets} /> : null;
+      if (!film) return null;
+      const [start, end] = segmentRange(campaign.steps, step, film);
+      return <CampaignFilmPreview film={film} start={start} end={end} project={project} assets={assets} />;
     }
     return null;
   }
@@ -483,7 +503,8 @@ export function CampaignEditor({
   const previewIds = campaign.steps.filter(hasStepPreview).map((step) => step.id);
   const allPreviewsExpanded = previewIds.length > 0 && previewIds.every((id) => expandedPreviews.has(id));
   const levelCount = campaign.steps.filter((s) => s.kind === "level").length;
-  const filmCount = campaign.steps.filter((s) => s.kind === "cinematic").length;
+  const filmCount = campaign.steps.filter(s => s.kind === "cinematic" && !s.continuationOf).length;
+  const cardCount = campaign.steps.filter(s => s.kind === "plant_card").length;
   const milestones = [
     {
       step: endStep,
@@ -592,6 +613,7 @@ export function CampaignEditor({
                 {formatCount(campaign.steps.length, "étape")} ·{" "}
                 {formatCount(levelCount, "niveau", "niveaux")} ·{" "}
                 {formatCount(filmCount, "cinématique")}
+                {cardCount > 0 && " · " + formatCount(cardCount, "fiche de plante", "fiches de plantes")}
               </p>
             </div>
             <div className="gd-campaign-list-actions">
@@ -785,6 +807,23 @@ export function CampaignEditor({
                           Créer un niveau ici
                         </button>
                       </div>
+                      <div className="gd-insert-choice plant_card">
+                        <span className="gd-step-symbol plant_card"><Icon name="leaf" size={16} /></span>
+                        <div>
+                          <strong>Fiche de plante</strong>
+                          <small>{cardPlants.length
+                            ? "Présenter un compagnon ici, sans modifier les plantes jouables."
+                            : "Aucune plante active avec une présentation animée."}</small>
+                        </div>
+                        {!!cardPlants.length && <>
+                          <select aria-label="Plante à présenter" value={cardPlantId} onChange={e => setPlantChoice(e.target.value)}>
+                            {cardPlants.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                          </select>
+                          <button disabled={full || busy} onClick={() => insertAt({id: newId("step"), kind: "plant_card", plantId: cardPlantId}, before)}>
+                            Insérer la fiche
+                          </button>
+                        </>}
+                      </div>
                       <h4 className="gd-insert-milestone-heading">Jalons</h4>
                       <div className="gd-insert-choice unlock_herbarium">
                         <span className="gd-step-symbol unlock_herbarium"><Icon name="leaf" size={16} /></span>
@@ -882,6 +921,13 @@ export function CampaignEditor({
                         )}
                         <span className="gd-step-grip" title="Glisser pour déplacer" aria-hidden="true">⠿</span>
                       </button>
+                      {s.kind === "plant_card" && (
+                        <div className="gd-step-actions">
+                          <button type="button" className="gd-step-edit" disabled={busy}
+                            aria-label={"Retirer « " + label(s) + " »"}
+                            onClick={() => remove(s, i)}>Retirer</button>
+                        </div>
+                      )}
                       {hasStepPreview(s) && (() => {
                         const target = stepContentTarget(s);
                         return (

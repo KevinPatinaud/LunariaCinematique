@@ -4,6 +4,8 @@ import {
   type GameProject,
   type SpawnGroup,
 } from "./types.js";
+import { CART } from "./infernalCart.js";
+import { BATTERY } from "./battery.js";
 import { NEWSPAPER } from "./newspaper.js";
 import { animationOwnerId } from "../presentation/ownership.js";
 import { assignBehavior } from "./behaviorAuthoring.js";
@@ -31,6 +33,8 @@ export interface EnemyRules {
   contact: "normal" | "solid";
   boss: boolean;
   pushing?: PushingRules;
+  discharge?: { radius: number; damage: number };
+  ram?: { passengerId: string; warning: number; emptyWarning: number; emptySpeedFactor: number; emptyDamageFactor: number };
   paperFlight?: { wetSpeedFactor: number; drySeconds: number; gustMin: number; gustMax: number };
   reinforcements?: { enemyId: string; interval: number };
 }
@@ -53,6 +57,14 @@ export const mobileReinforcement = (enemy: EnemyDefinition) =>
 export function ensureEnemyRules(project: GameProject): void {
   for (const enemy of project.balance.enemies) {
     if (enemy.rules) continue;
+    if (enemy.id === BATTERY.id) {
+      enemy.rules = structuredClone(BATTERY.rules!);
+      continue;
+    }
+    if (enemy.id === CART.id) {
+      enemy.rules = structuredClone(CART.rules!);
+      continue;
+    }
     if (enemy.id === NEWSPAPER.id) {
       enemy.rules = structuredClone(NEWSPAPER.rules!);
       continue;
@@ -109,6 +121,8 @@ export function producedEnemies(
 ): string[] {
   const ids = [...new Set(initial)];
   for (let i = 0; i < ids.length; i++) {
+    const passenger = enemies.find((e) => e.id === ids[i])?.rules?.ram?.passengerId;
+    if (passenger && !ids.includes(passenger)) ids.push(passenger);
     const escort = enemies.find((e) => e.id === ids[i])?.rules?.pushing?.escortEnemyId;
     if (escort && !ids.includes(escort)) ids.push(escort);
     const next = enemies.find((e) => e.id === ids[i])?.rules?.reinforcements
@@ -217,6 +231,11 @@ export function enemyRulesSummary(
   }
   if (rules.boss)
     lines.push("Identifié comme boss pour la présentation du combat.");
+  if (rules.ram) lines.push("La première charge éjecte deux Canettes. À vide, le Chariot accélère et donne des coups de bélier plus fréquents et moins puissants.");
+  if (rules.discharge) {
+    const {damage, radius} = rules.discharge;
+    lines.push(`À la destruction, inflige ${damage} dégâts avant protection aux compagnons dans un rayon de ${radius.toLocaleString("fr-FR")} case${radius > 1 ? "s" : ""}.`);
+  }
   if (rules.paperFlight) {
     const f = rules.paperFlight;
     lines.push(`Change d’allée toutes les ${f.gustMin} à ${f.gustMax} s de vol libre. Roule à ${Math.round(f.wetSpeedFactor * 100)} % de sa vitesse pendant la pluie et les ${f.drySeconds} s de séchage.`);

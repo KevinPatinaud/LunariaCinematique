@@ -671,7 +671,7 @@ export const GameEditor = forwardRef<GameEditorHandle, Props>(
                 setLevelId(id);
                 setSection("levels");
               }}
-              openFilm={(film) => run(() => onOpenFilm(film))}
+              openFilm={(film, shotId) => run(() => onOpenFilm(film, shotId))}
               deleteLevel={removeLevelById}
               deleteFilm={onDeleteFilm}
             />

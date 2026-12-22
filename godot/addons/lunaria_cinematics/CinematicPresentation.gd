@@ -187,7 +187,8 @@ func geometry(actor: Dictionary, elapsed: float) -> Dictionary:
 		if auto_flip: visual.mirror = not visual_mirror
 	var active_animation: Dictionary = animation
 	var time: float = base_time
-	if bool(binding.get("syncWithMovement", false)) and bool(timing.has_movement):
+	# A disabled or missing path means rest for a synchronized clip.
+	if bool(binding.get("syncWithMovement", false)):
 		if not bool(timing.traveling):
 			if str(animation.get("scope", "game")) == "cinematic":
 				active_animation = {

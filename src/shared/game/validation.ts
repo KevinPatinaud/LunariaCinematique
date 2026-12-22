@@ -1,3 +1,4 @@
+import { cardSpecies, segmentOrderError } from "./cinematicSegments.js";
 import { presentationIssues } from "../presentation/validation.js";
 import { ensurePresentation } from "../presentation/defaults.js";
 import { logicIssues } from "./logicValidation.js";
@@ -178,6 +179,19 @@ export function gameIssues(input: unknown): GameIssue[] {
       add(
         "La vitesse doit être positive pour entrer sur le plateau depuis son bord droit.",
       );
+    if (rules.discharge && (!mobileReinforcement(enemy) || rules.contact !== 'solid'
+        || rules.boss || rules.pushing || rules.ram || rules.paperFlight || rules.reinforcements))
+      add("La décharge nécessite un ennemi mobile qui s’arrête au contact, sans autre règle spéciale.");
+    if (rules.ram) {
+      const ram = rules.ram;
+      const passenger = p.balance.enemies.find(e => e.id === ram.passengerId);
+      if (!mobileReinforcement(enemy) || rules.pushing || rules.reinforcements || rules.paperFlight || rules.boss || rules.contact !== 'solid'
+        || enemy.ability_ids?.length !== 1 || enemy.ability_ids[0] !== 'ab_enemy_contact')
+        add("La charge nécessite un ennemi mobile qui attaque au contact, sans autre règle spéciale.");
+      if (!passenger || !mobileReinforcement(passenger) || passenger.rules?.ram || passenger.rules?.pushing || passenger.rules?.boss)
+        add("La passagère du Chariot doit être un ennemi mobile sans charge ni poussée.");
+      if (ram.emptyWarning >= ram.warning) add("La préparation à vide doit être plus courte que celle du Chariot chargé.");
+    }
     if (rules.paperFlight) {
       if (!mobileReinforcement(enemy) || rules.pushing || rules.reinforcements || rules.contact !== 'solid')
         add("Le vol du Journal requiert un ennemi mobile qui s’arrête au contact, sans poussée ni renforts.");
@@ -384,6 +398,8 @@ export function gameIssues(input: unknown): GameIssue[] {
         );
       paths.add(normalized);
     }
+    const orderError = segmentOrderError(steps);
+    if (orderError) add("campaign.steps", orderError);
     let endSeen = false;
     let unlockTravelBookSeen = false;
     let unlockHerbariumSeen = false;
@@ -403,6 +419,11 @@ export function gameIssues(input: unknown): GameIssue[] {
           Object.keys(step).some((k) => !["id", "kind", "levelId"].includes(k))
         )
           add(path, "Une étape Niveau ne possède pas de réglage cinématique.");
+      } else if (step.kind === "plant_card") {
+        if (!cardSpecies.includes(step.plantId) || !p.balance.plants.some(plant => plant.id === step.plantId))
+          add(path, "Choisis une plante ayant une présentation animée.");
+        if (Object.keys(step).some(k => !["id", "kind", "plantId"].includes(k)))
+          add(path, "Champ interdit dans une fiche de plante.");
       } else if (step.kind === "end") {
         if (endSeen) add(path, "Une seule fin actuelle de la partie jouable est autorisée.");
         endSeen = true;
@@ -430,11 +451,17 @@ export function gameIssues(input: unknown): GameIssue[] {
         if (!films.has(step.cinematicId))
           add(path, "Cinématique absente du catalogue de campagne.");
         usedFilms.add(step.cinematicId);
+        if (step.splitAfterShotId && p.cinematics) {
+          const film = cinematics.find(f => f.id === step.cinematicId);
+          const doc = p.cinematics.find(d => d.id === film?.documentId);
+          if (!doc?.shots.slice(0, -1).some(s => s.id === step.splitAfterShotId))
+            add(path, "La coupure doit suivre un plan existant avant le dernier.");
+        }
         if (typeof step.skippable !== "boolean")
           add(path, "Indique si cette cinématique peut être passée.");
         if (
           Object.keys(step).some(
-            (k) => !["id", "kind", "cinematicId", "skippable"].includes(k),
+            (k) => !["id", "kind", "cinematicId", "skippable", "splitAfterShotId", "continuationOf"].includes(k),
           )
         )
           add(path, "Une étape Cinématique ne possède pas de niveau.");

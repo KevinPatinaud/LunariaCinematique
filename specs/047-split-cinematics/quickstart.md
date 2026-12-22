@@ -1,0 +1,1 @@
+Sur copie, scinder après le plan 12 avec Noisetier. Vérifier les plages, déplacer la fiche et annuler. Relire, passer, reprendre et rejouer depuis le carnet. Répéter avec le plan 7 de Lierre. Retirer la coupure et vérifier le film intact.

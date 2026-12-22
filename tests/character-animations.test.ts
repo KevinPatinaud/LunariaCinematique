@@ -164,6 +164,32 @@ test('cinematic walking without an authored stride follows distance and preserve
   assert.equal(resolveCinematicActor(actor, project, 3)?.usingIdleFallback, true);
 });
 
+test('a synchronized walk stays on the placed pose when the path is disabled or absent', () => {
+  const project = seedProject();
+  const actor = newActor(asset('library://characters/rose.png', 'Rose'), 2 / 3);
+  const animationId = registerSpeciesAnimation(project, {
+    speciesId: 'rose', slot: 'move', name: 'Marche de Rose', scope: 'cinematic', sourceAssetRef: actor.asset,
+    frames: animationFramesFromSheet('library://characters/rose-walk.png', { width: 1168, height: 884 }, 4, 2, 12),
+    loop: true,
+  });
+  actor.animation = { mode: 'animation', speciesId: 'rose', slot: 'move', animationId, speed: 2, syncWithMovement: true };
+  actor.movement = { enabled: false, dx: 0.2, dy: 0.03, duration: 3, delay: 1, easing: 'smooth', repeat: 'once' };
+  for (const movement of [actor.movement, undefined, { ...actor.movement, enabled: true, dx: 0, dy: 0 }]) {
+    const rest = resolveCinematicActor({ ...actor, movement }, project, 2)!;
+    assert.equal(rest.usingIdleFallback, true);
+    assert.equal(rest.animation.frames[0].asset, actor.asset);
+    assert.equal(rest.time, 0);
+    assert.deepEqual(rest.animation.markers, []);
+  }
+  actor.movement.enabled = true;
+  assert.equal(resolveCinematicActor(actor, project, 2)?.traveling, true);
+  actor.movement.enabled = false;
+  actor.animation.syncWithMovement = false;
+  const free = resolveCinematicActor(actor, project, 2)!;
+  assert.equal(free.animation.frames[0].asset, 'library://characters/rose-walk.png');
+  assert.equal(free.time, 4);
+});
+
 test('a generated cinematic walk keeps the placed pose size and aligns its visible feet', () => {
   const project = seedProject();
   const actor = newActor(asset('library://characters/rose.png', 'Rose'), 2 / 3);

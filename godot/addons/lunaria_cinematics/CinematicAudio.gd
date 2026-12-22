@@ -98,7 +98,7 @@ static func exit_duration(doc: Dictionary, index: int, elapsed: float = -1.0, bu
 	var tracks: Array = doc.get("musicTracks", [])
 	for track_index: int in range(tracks.size()):
 		var track: Dictionary = tracks[track_index]
-		if track.endShotId != shot.id: continue
+		if track.endShotId != shot.id or track.get("_continues", false): continue
 		if elapsed >= 0.0 and track.startShotId == shot.id:
 			var start_at: float = music_start_time(shot, track)
 			if start_at < 0.0 or start_at >= elapsed: continue
@@ -226,8 +226,9 @@ func update(index: int, elapsed: float, dialogue_index: int, dialogue_elapsed: f
 		var settings: Dictionary = voice.settings
 		var age: float = maxf(0.0, (clock if voice.music else elapsed) - float(voice.origin))
 		var remaining: float = float(voice.duration) - age if float(voice.duration) > 0.0 else INF
+		var playback_age: float = age + float(settings.get("_offset", 0.0))
 		var length: float = player.stream.get_length()
-		if not bool(settings.loop) and length > 0.0: remaining = minf(remaining, length - age)
+		if not bool(settings.loop) and length > 0.0: remaining = minf(remaining, length - playback_age)
 		var active_fade_out: float = float(settings.get("fadeOut", 0.0))
 		if voice.has("handoff_clock"):
 			var handoff_fade: float = float(voice.get("handoff_fade", music_handoff_fade(settings)))
@@ -235,7 +236,7 @@ func update(index: int, elapsed: float, dialogue_index: int, dialogue_elapsed: f
 			if handoff_remaining < remaining:
 				remaining = handoff_remaining
 				active_fade_out = handoff_fade
-		if exit_elapsed >= 0.0 and voice.end == shot_id:
+		if exit_elapsed >= 0.0 and voice.end == shot_id and not settings.get("_continues", false):
 			var exit_remaining: float = float(settings.get("fadeOut", 0.0)) - exit_elapsed
 			if exit_remaining < remaining:
 				remaining = exit_remaining
@@ -247,7 +248,7 @@ func update(index: int, elapsed: float, dialogue_index: int, dialogue_elapsed: f
 		var level: float = gain(envelope_settings, age, remaining) * (music_volume if voice.music or id.begins_with("legacy:") else sound_volume)
 		player.volume_db = linear_to_db(level) if level > 0.0001 else -80.0
 		if not voice.started:
-			player.play(fmod(age, length) if bool(settings.loop) and length > 0.0 else age)
+			player.play(fmod(playback_age, length) if bool(settings.loop) and length > 0.0 else playback_age)
 			voice.started = true
 		player.stream_paused = paused
 		voice["paused"] = paused

@@ -69,6 +69,34 @@ test('renderer isolé, vrais protocoles locaux et sauvegarde JSON sans images em
   const doc=await openFixture();const saved=await saveCurrent();expect(saved).toEqual(prepareCinematic(doc));
   expect(JSON.stringify(saved)).not.toContain('data:image');expect(saved.shots[0].background.asset).toMatch(/^library:\/\//);
 });
+test('le menu orthographique propose les corrections du mot et applique uniquement le choix explicite', async () => {
+  const result = await app.evaluate(({ BrowserWindow, Menu }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    const { webContents } = win;
+    const menus: Electron.Menu[] = [];
+    const replacements: string[] = [];
+    const popup = Menu.prototype.popup;
+    const replace = webContents.replaceMisspelling;
+    try {
+      Menu.prototype.popup = function () { menus.push(this); };
+      webContents.replaceMisspelling = word => { replacements.push(word); };
+      // Rejouer les réponses du dictionnaire indépendamment de la langue du poste de test.
+      const context = (isEditable: boolean, misspelledWord: string, dictionarySuggestions: string[]) =>
+        webContents.emit('context-menu', {}, { isEditable, misspelledWord, dictionarySuggestions });
+      context(false, 'bonjor', ['bonjour']);
+      context(true, '', []);
+      context(true, 'zzxxyyqqkkrr', []);
+      context(true, 'bonjor', ['bonjour', 'bonjours']);
+      menus.at(-1)?.items[1]?.click({}, win, webContents);
+      return { menus: menus.map(menu => menu.items.map(item => [item.label, item.enabled])), replacements };
+    } finally {
+      Menu.prototype.popup = popup;
+      webContents.replaceMisspelling = replace;
+    }
+  });
+  expect(result.menus).toEqual([[['Aucune suggestion', false]], [['bonjour', true], ['bonjours', true]]]);
+  expect(result.replacements).toEqual(['bonjours']);
+});
 test('délai d’apparition, défilement stable et champs de sortie cohérents',async({},testInfo)=>{
   const source=path.join(temp,'source-game.json'),project=seedProject();
   project.cinematics=[fixture()];
