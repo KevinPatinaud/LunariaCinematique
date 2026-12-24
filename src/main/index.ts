@@ -89,6 +89,8 @@ interface PendingPublishPlan {
  libraryRoot:string;
  gameRoot:string;
  createdAt:number;
+ applied?:boolean;
+ appliedResult?:import('../shared/game/types.js').CampaignPublishResult;
 }
 const MAX_PENDING_PUBLISH_PLANS=8;
 const pendingPublishPlans=new Map<string,PendingPublishPlan>();
@@ -581,8 +583,9 @@ function setupIpc() {
     const project=parseGameProject(value);
     const emit=(event:import('../shared/game/types.js').PlayStoreReleaseProgress)=>window?.webContents.send('game:play-store-progress',{...event,requestId});
 
-    // A failed Play access check can be retried against the same reviewed plan.
-    const {plan,gameRoot}=reviewedPlan(req.planId,project,true);
+    // A failed Play access check or build can be retried against the same reviewed plan.
+    const entry=reviewedPlan(req.planId,project,true);
+    const {plan,gameRoot}=entry;
     const executable=e2e?'simulated-godot':await chooseGodot(await previewSettings());
     if(!executable)throw Error('Exécutable Godot introuvable.');
 
@@ -598,10 +601,20 @@ function setupIpc() {
         await publisher.checkAccess(expected);
       }
     }
-    emit({phase:'publish',message:'Synchronisation de la campagne et des médias dans le jeu…'});
-    const published=await applyCampaignPlan(plan,gameRoot,{reviewed:true,pruneOrphans});
-    pendingPublishPlans.delete(req.planId);
-    await rememberPreview({gameRoot});
+    let published=entry.appliedResult;
+    if(entry.applied&&published){
+      emit({phase:'publish',message:'Vérification de la campagne déjà synchronisée…'});
+      const freshPlan=await planCampaign(project,root,gameRoot);
+      if(!freshPlan.upToDate){
+        throw Error('Les fichiers du jeu ont changé depuis la dernière synchronisation. Ferme et rouvre la fenêtre Google Play pour vérifier les changements.');
+      }
+    }else{
+      emit({phase:'publish',message:'Synchronisation de la campagne et des médias dans le jeu…'});
+      published=await applyCampaignPlan(plan,gameRoot,{reviewed:true,pruneOrphans});
+      entry.applied=true;
+      entry.appliedResult=published;
+      await rememberPreview({gameRoot});
+    }
 
     const build=await (e2e
       ? simulatePlayStoreBuild({
@@ -613,6 +626,7 @@ function setupIpc() {
           gameRoot,godotExecutable:executable,versionCode,versionName,packageName,
           releaseNotes,updatePresetVersion,onProgress:emit,
         }));
+    pendingPublishPlans.delete(req.planId);
     if(publisher){
       build.publication=await publisher.publish(build,expected,emit);
     }else if(production&&e2e){

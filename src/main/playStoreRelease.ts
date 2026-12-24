@@ -16,6 +16,7 @@ import { planCampaign, type CampaignPlan } from './campaignPublisher.js';
 import { isWithin, replaceWithRetry } from './files.js';
 import { godotForBuild } from './gameBuild.js';
 import { validGameRoot, validGodotExecutable } from './gamePreview.js';
+import { cleanupBuildStagingDir, terminateProcessTree } from './processTree.js';
 
 export const PLAY_CONSOLE_URL =
   'https://play.google.com/console/developers/5405703234635826736/app/4972160617239245491/app-dashboard';
@@ -39,10 +40,10 @@ const PLAY_STORE_STAGES: Record<string, { phase: PlayStoreReleasePhase; message:
   key: { phase: 'key', message: 'Vérification de la clé d’envoi Google Play…' },
   copy: { phase: 'copy', message: 'Copie temporaire du projet Godot…' },
   clean: { phase: 'clean', message: 'Nettoyage des ressources inutilisées…' },
+  compress: { phase: 'compress', message: 'Optimisation des images et des musiques…' },
   fonts: { phase: 'fonts', message: 'Préparation des polices…' },
   import: { phase: 'import', message: 'Import des médias dans Godot…' },
-  compress: { phase: 'compress', message: 'Compression des images…' },
-  reimport: { phase: 'reimport', message: 'Réimport des images optimisées…' },
+  reimport: { phase: 'import', message: 'Réimport des images optimisées…' },
   'verify-assets': { phase: 'verify-assets', message: 'Vérification des images et des originaux…' },
   export: { phase: 'export', message: 'Compilation du bundle Android (.aab) avec Gradle…' },
   sign: { phase: 'sign', message: 'Signature du bundle avec la clé d’envoi Google Play…' },
@@ -82,6 +83,7 @@ export interface PlayStoreBuildOptions {
   packageName: string;
   releaseNotes: string;
   updatePresetVersion?: boolean;
+  timeoutMs?: number;
   env?: NodeJS.ProcessEnv;
   onProgress?: (progress: PlayStoreReleaseProgress) => void;
   start?: (command: string, args: string[], options: SpawnOptions) => ChildProcess;
@@ -506,14 +508,6 @@ export async function runPlayStoreBuild(
     );
   }
 
-  if (options.updatePresetVersion !== false) {
-    options.onProgress?.({
-      phase: 'version',
-      message: `Mise à jour de export_presets.cfg (version ${versionName}, code ${versionCode})…`,
-    });
-    await updateAndroidPresetVersion(paths.presetsPath, versionCode, versionName);
-  }
-
   const systemRoot = env.SystemRoot ?? 'C:\\Windows';
   const powershell = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   if (!(await isRegularFile(powershell))) {
@@ -549,6 +543,7 @@ export async function runPlayStoreBuild(
   }
 
   const start = options.start ?? spawn;
+  const timeoutMs = options.timeoutMs ?? 45 * 60 * 1000;
   await new Promise<void>((resolve, reject) => {
     const output = createWriteStream(logPath);
     const written = finished(output);
@@ -561,6 +556,7 @@ export async function runPlayStoreBuild(
     });
     let text = '';
     let lastMessage = '';
+    let stageDir: string | undefined;
     let settled = false;
     const fatal: string[] = [];
 
@@ -575,6 +571,8 @@ export async function runPlayStoreBuild(
         pending = (lines.pop() ?? '').slice(-4096);
         for (const line of lines) {
           const clean = line.replace(/\x1B\[[0-9;?]*[ -/]*[@-~]/g, '');
+          const stageDirMatch = /^LUNARIA_PLAY_STORE_STAGE_DIR (.+?)\s*$/.exec(clean);
+          if (stageDirMatch) stageDir = stageDirMatch[1];
           const stage = /^LUNARIA_PLAY_STORE_STAGE ([\w-]+)\s*$/.exec(clean);
           const info = stage ? PLAY_STORE_STAGES[stage[1]] : undefined;
           if (info && info.message !== lastMessage) {
@@ -593,10 +591,11 @@ export async function runPlayStoreBuild(
     child.stdout?.on('data', append());
     child.stderr?.on('data', append());
 
-    const finish = async (error?: Error) => {
+    const finish = async (error?: Error, cleanup?: () => Promise<void>) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (cleanup) await cleanup().catch(() => undefined);
       output.end();
       try {
         await written;
@@ -610,14 +609,18 @@ export async function runPlayStoreBuild(
     };
 
     const timer = setTimeout(() => {
-      child.kill();
+      const minutes = Math.max(1, Math.round(timeoutMs / 60_000));
+      const detail = lastMessage ? ` (étape en cours : ${lastMessage.replace(/…$/, '')})` : '';
       void finish(
         Error(
-          'La construction du bundle Google Play a dépassé 45 minutes et a été interrompue.\nJournal : ' +
-            logPath,
+          `La construction du bundle Google Play a dépassé ${minutes} minute${minutes > 1 ? 's' : ''} et a été interrompue${detail}.\nJournal : ${logPath}`,
         ),
+        async () => {
+          await terminateProcessTree(child);
+          await cleanupBuildStagingDir(paths.workDir, stageDir);
+        },
       );
-    }, 45 * 60 * 1000);
+    }, timeoutMs);
 
     child.once('error', (error) => {
       void finish(Error('Impossible de démarrer build-play-store.ps1 : ' + error.message));
@@ -650,6 +653,15 @@ export async function runPlayStoreBuild(
   const report = JSON.parse(rawReport.replace(/^\uFEFF/, '')) as VerificationJson;
   if (!report.passed || !report.signatureVerified) {
     throw Error(`La vérification du bundle Google Play a échoué.\nRapport : ${reportPath}`);
+  }
+
+  // Only update export_presets.cfg once the signed AAB is verified so failed runs never skip a versionCode.
+  if (options.updatePresetVersion !== false) {
+    options.onProgress?.({
+      phase: 'version',
+      message: `Mise à jour de export_presets.cfg (version ${versionName}, code ${versionCode})…`,
+    });
+    await updateAndroidPresetVersion(paths.presetsPath, versionCode, versionName);
   }
 
   return {
@@ -701,13 +713,6 @@ export async function simulatePlayStoreBuild(options: {
       `Le bundle ${path.basename(aabPath)} existe déjà. Choisis un code de version supérieur.`,
     );
   }
-  if (options.updatePresetVersion !== false) {
-    options.onProgress?.({
-      phase: 'version',
-      message: `Mise à jour de export_presets.cfg (version ${versionName}, code ${versionCode})…`,
-    });
-    await updateAndroidPresetVersion(paths.presetsPath, versionCode, versionName);
-  }
   options.onProgress?.({ phase: 'export', message: 'Compilation du bundle Android (.aab)…' });
   await fs.mkdir(paths.outputDir, { recursive: true });
   await fs.mkdir(paths.workDir, { recursive: true });
@@ -743,6 +748,13 @@ export async function simulatePlayStoreBuild(options: {
     phase: 'verify-bundle',
     message: 'Vérification finale du bundle (.aab) terminée.',
   });
+  if (options.updatePresetVersion !== false) {
+    options.onProgress?.({
+      phase: 'version',
+      message: `Mise à jour de export_presets.cfg (version ${versionName}, code ${versionCode})…`,
+    });
+    await updateAndroidPresetVersion(paths.presetsPath, versionCode, versionName);
+  }
   return {
     artifact: aabPath,
     reportPath,

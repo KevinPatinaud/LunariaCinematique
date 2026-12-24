@@ -63,11 +63,21 @@ function revealLength(bubble: Bubble, a: TextAnimation, units: readonly TextUnit
   if (a.reveal === 'fade') return a.duration;
   return 0;
 }
-/** Auto mode keeps advance.seconds of reading time AFTER the reveal/first effect cycle. */
+export const minimumAfterWriting = 1.5;
+export function isWriting(reveal?: TextReveal): boolean {
+  return reveal === 'typewriter' || reveal === 'words';
+}
+function textTiming(bubble: Bubble, completedAt = Infinity) {
+  const a = bubble.textAnimation;
+  if (!a || !bubble.text.trim()) return { intro: 0, writing: 0 };
+  const reveal = revealLength(bubble, a, bubbleTextUnits(bubble));
+  const intro = Math.min(completedAt, a.delay + Math.max(reveal, a.effect === 'none' ? 0 : a.duration));
+  // Only the part actually written counts, excluding the delay and any longer effect.
+  const writing = isWriting(a.reveal) ? Math.min(reveal, Math.max(0, intro - a.delay)) : 0;
+  return { intro, writing };
+}
 export function textIntroDuration(bubble: Bubble): number {
-  const a = bubble.textAnimation, units = bubbleTextUnits(bubble);
-  if (!a || !units.some(u => /\S/u.test(u.text))) return 0;
-  return a.delay + Math.max(revealLength(bubble, a, units), a.effect === 'none' ? 0 : a.duration);
+  return textTiming(bubble).intro;
 }
 /** True while a text reveal or one-shot text effect is still in progress (never blocked by loops). */
 export function textNeedsCompletion(bubble: Bubble, elapsed: number, completedAt?: number): boolean {
@@ -89,8 +99,12 @@ export function bubbleOpacity(bubble: Bubble, elapsed: number, automatic: boolea
 }
 
 export function autoDialogueDuration(bubble: Bubble, completedAt?: number): number {
-  return Math.max(Math.min(textIntroDuration(bubble), completedAt ?? Infinity) + bubble.advance.seconds,
-    completedAt === undefined ? bubbleEntryDuration(bubble) + (bubble.bubbleEntry ? bubble.advance.seconds : 0) : 0) + (completedAt === undefined ? exitFade(bubble) : 0);
+  const { intro, writing } = textTiming(bubble, completedAt);
+  const reading = bubble.advance.seconds;
+  const hold = writing > 0 ? Math.max(minimumAfterWriting, reading - writing) : reading;
+  if (completedAt !== undefined) return intro + hold;
+  const entry = bubbleEntryDuration(bubble) + (bubble.bubbleEntry ? hold : 0);
+  return Math.max(intro + hold, entry) + exitFade(bubble);
 }
 export interface GlyphPose { opacity: number; dx: number; dy: number; rotation: number; scale: number }
 /** Coordinates x/y are centres in the text's content box; effect never moves the frame. */

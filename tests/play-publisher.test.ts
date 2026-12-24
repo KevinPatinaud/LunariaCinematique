@@ -198,3 +198,36 @@ test('a release-list quota response does not imply missing credentials or start 
   await assert.rejects(publisher.checkAccess(version), /limite temporairement la consultation des versions/);
   assert.deepEqual(calls.map(c => c.url), ['https://oauth2.googleapis.com/token', statusUrl]);
 });
+
+test('a long build refreshes the OAuth2 access token before uploading to Google Play', async t => {
+  const { build } = await fixture(t);
+  let clock = 1_700_000_000_000;
+  let tokenCount = 0;
+  let committed = false;
+  const authHeaders: (string | null)[] = [];
+  const publisher = new PlayPublisher(
+    account,
+    async (url, init) => {
+      if (url === 'https://oauth2.googleapis.com/token') {
+        tokenCount++;
+        return Response.json({ access_token: `token-${tokenCount}`, expires_in: 3600 });
+      }
+      authHeaders.push(new Headers(init.headers).get('Authorization'));
+      if (url === statusUrl) return committed ? releases('IN_REVIEW') : releases('PUBLISHED', 21);
+      if (url.endsWith('bundles?uploadType=media')) return Response.json({ versionCode: 22, sha256 });
+      if (url === commit) committed = true;
+      if (url === track) return Response.json({ releases: [{ status: 'completed', versionCodes: ['21'] }] });
+      return Response.json({ id: '123' });
+    },
+    async () => {},
+    () => clock,
+  );
+  await publisher.checkAccess(version);
+  // Simulate a 52-minute local build before publish() runs.
+  clock += 52 * 60_000;
+  const result = await publisher.publish(build, version, () => {});
+  assert.equal(result.status, 'review');
+  assert.equal(tokenCount, 2);
+  assert.equal(authHeaders[0], 'Bearer token-1');
+  assert.ok(authHeaders.slice(1).every(header => header === 'Bearer token-2'));
+});

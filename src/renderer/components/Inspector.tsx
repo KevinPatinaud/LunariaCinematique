@@ -16,7 +16,7 @@ import { NumberInput } from './NumberInput.js';
 import { centeredObject, proportionalSize } from '../../shared/editing.js';
 import { bubbleLayout, clamp } from '../../shared/geometry.js';
 import { actorAnchor, isArrivalMovement } from '../../shared/motion.js';
-import { lastBreathPreset } from '../../shared/textAnimation.js';
+import { isWriting, lastBreathPreset } from '../../shared/textAnimation.js';
 import { bubbleEntryLabels, effectiveBubbleEntry } from '../../shared/bubbleEntry.js';
 import type { Selection } from './Scene.js';
 import { Icon } from './Icon.js';
@@ -361,10 +361,12 @@ export function Inspector(p: Props) {
         <div className="section-label"><Icon name="play" size={14}/> LECTURE</div>
         {(() => {
           const recommended = recommendedBubbleSeconds(bubble.text);
+          const readingLabel = isWriting(bubble.textAnimation?.reveal) ? "Temps de lecture, écriture comprise (s)"
+            : bubble.textAnimation ? "Temps en autoplay après l’animation (s)" : "Durée en autoplay (secondes)";
           const autoTracked = !manualDurationIds.current.has(bubble.id)
             && Math.abs(bubble.advance.seconds - recommended) < 1e-6;
           return <>
-            <Field label={bubble.textAnimation ? "Temps en autoplay après l’animation (s)" : "Durée en autoplay (secondes)"}
+            <Field label={readingLabel}
               hint={autoTracked
                 ? "Recalculée automatiquement selon le texte tant que tu ne la modifies pas. En mode Manuel, le joueur clique sur la bulle pour la fermer."
                 : "Durée personnalisée pour le mode Autoplay. En mode Manuel, le joueur clique sur la bulle pour la fermer."}>

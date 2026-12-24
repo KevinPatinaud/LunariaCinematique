@@ -24,8 +24,8 @@ class PlayError extends Error {
 
 const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
-function requestToken(account: PlayAccount) {
-  const now = Math.floor(Date.now() / 1000);
+function requestToken(account: PlayAccount, nowMs = Date.now()) {
+  const now = Math.floor(nowMs / 1000);
   const claims = {
     iss: account.client_email, scope: 'https://www.googleapis.com/auth/androidpublisher',
     aud: TOKEN_URL, iat: now, exp: now + 3600,
@@ -60,14 +60,41 @@ function responseError(status: number, stage: string, detail: string) {
   return new PlayError(stage + ' refusé par Google (HTTP ' + status + '). ' + reason, status);
 }
 
+const TOKEN_REFRESH_MARGIN_MS = 10 * 60_000;
+
 export class PlayPublisher {
   private token = '';
+  private tokenExpiresAt = 0;
 
   constructor(
     private readonly account: PlayAccount,
     private readonly transport: Transport = fetch,
     private readonly wait: (ms: number) => Promise<void> = delay,
+    private readonly now: () => number = Date.now,
   ) {}
+
+  private async authenticate(): Promise<void> {
+    const started = this.now();
+    const auth = await this.request<{ access_token?: string; expires_in?: number }>(
+      'Authentification',
+      TOKEN_URL,
+      'POST',
+      requestToken(this.account, started),
+    );
+    if (!auth.access_token) throw new PlayError('Google n’a pas fourni de jeton d’accès.');
+    const lifetimeSeconds =
+      typeof auth.expires_in === 'number' && Number.isFinite(auth.expires_in) && auth.expires_in > 0
+        ? auth.expires_in
+        : 3600;
+    this.token = auth.access_token;
+    this.tokenExpiresAt = started + lifetimeSeconds * 1000;
+  }
+
+  private async ensureFreshToken(): Promise<void> {
+    if (!this.token || this.now() >= this.tokenExpiresAt - TOKEN_REFRESH_MARGIN_MS) {
+      await this.authenticate();
+    }
+  }
 
   private async request<T>(stage: string, url: string, method = 'GET', body?: BodyInit, contentType?: string): Promise<T> {
     const headers: Record<string, string> = {};
@@ -93,9 +120,7 @@ export class PlayPublisher {
 
   async checkAccess(version: Version): Promise<void> {
     requireProduction(version);
-    const auth = await this.request<{ access_token?: string }>('Authentification', TOKEN_URL, 'POST', requestToken(this.account));
-    if (!auth.access_token) throw new PlayError('Google n’a pas fourni de jeton d’accès.');
-    this.token = auth.access_token;
+    await this.authenticate();
     const releases = await this.releases();
     const highest = Math.max(0, ...releases.flatMap(r => (r.activeArtifacts ?? []).map(a => a.versionCode)));
     if (version.versionCode <= highest) {
@@ -149,6 +174,8 @@ export class PlayPublisher {
       if (!bytes.length || bytes.length !== build.bytes || digest !== build.sha256.toLowerCase()) {
         throw new PlayError('Le fichier .aab a changé depuis sa vérification. Envoi interrompu.');
       }
+      // Refresh OAuth2 access token if the local build took close to an hour.
+      await this.ensureFreshToken();
       const created = await this.request<{ id: string }>('Création de la livraison', API + '/edits', 'POST', '{}', 'application/json');
       if (!created.id || !/^[a-zA-Z0-9_-]+$/.test(created.id)) throw new PlayError('Identifiant de livraison Google Play invalide.');
       edit = '/edits/' + created.id;

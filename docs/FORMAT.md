@@ -36,7 +36,7 @@ Un plan contient `id`, `name`, `duration`, `background`, `camera`, `transition`,
 
 `dialogueStart` indique le début de la première bulle. Il ne peut dépasser la durée du plan. Les bulles suivantes commencent quand la précédente se ferme.
 
-En **Autoplay** (`auto`, défaut), chaque bulle se ferme automatiquement après son animation et `advance.seconds`. Dans le lecteur Godot, un clic ou un toucher sur la scène peut aussi fermer la bulle active, sans avancer l'horloge du plan. Dans l'aperçu du Studio, le clic laisse la lecture automatique suivre son cours.
+En **Autoplay** (`auto`, défaut), `advance.seconds` fixe le temps de lecture de référence. L’écriture lettre par lettre ou mot par mot compte dans ce temps. Le texte complet reste visible au moins 1,5 s après l’écriture. Dans le lecteur Godot, un clic ou un toucher sur la scène peut aussi fermer la bulle active, sans avancer l'horloge du plan. Dans l'aperçu du Studio, le clic laisse la lecture automatique suivre son cours.
 
 En **Manuel** (`manual`), chaque bulle attend un clic sur la bulle elle-même ou un appui sur `Espace` ou `Entrée` une fois son animation de texte terminée. Dans les deux modes, les plans s'enchaînent automatiquement une fois les bulles fermées et la durée minimale atteinte.
 
@@ -147,7 +147,9 @@ Fragment ajouté à une bulle existante :
 
 `reveal` : instant/typewriter/words/fade ; `effect` : none/shout/wave/shake/bounce. Vitesse 0,5…120 graphèmes ou groupes de lecture par seconde ; délai 0…30 s depuis cette réplique ; durée/cycle 0,1…10 s ; intensité 0…1. Le cri est toujours ponctuel, même si un fichier édité manuellement indique `loop: true`. Un effet bouclé n’empêche pas de continuer. Le champ `text` reste du texte brut, non interprété comme HTML/BBCode.
 
-Durée de révélation : nombre de graphèmes/vitesse pour typewriter, nombre de groupes/vitesse pour words, durée pour fade, zéro pour instant. Temps d’introduction = délai + maximum entre révélation et premier cycle de l’expression. Le temps `advance.seconds` commence ensuite. Compléter par un clic conserve les horloges du plan et des acteurs mais raccourcit l’introduction de cette bulle. La bulle suivante repart à une horloge nulle.
+La durée de révélation vaut le nombre de graphèmes divisé par la vitesse pour `typewriter`, le nombre de groupes divisé par la vitesse pour `words`, la durée du fondu pour `fade` et zéro pour `instant`. L’introduction comprend le délai puis la plus longue des deux durées entre la révélation et le premier cycle de l’expression.
+
+Pour `typewriter` et `words`, l’attente après l’introduction vaut `max(1,5 s, advance.seconds − durée d’écriture effective)`. Seule l’écriture effectuée compte dans la déduction. Le délai initial, l’entrée du cadre et la prolongation éventuelle d’une expression restent distincts. En revenant sur un texte déjà complet, en l’absence d’écriture, en mode instantané ou en fondu, l’attente reste égale à `advance.seconds`. Les transitions de sortie et la durée minimale du plan restent indépendantes. La bulle suivante repart à une horloge nulle.
 
 Fragment ajouté à un acteur :
 

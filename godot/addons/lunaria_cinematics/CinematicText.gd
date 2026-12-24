@@ -2,6 +2,7 @@ class_name LunariaCinematicText
 extends RefCounted
 ## Mirrors textSegments.ts / textAnimation.ts. No random or independent animation clock.
 const EPS: float = 0.000000001
+const MINIMUM_AFTER_WRITING: float = 1.5
 const BubbleEntry = preload("CinematicBubbleEntry.gd")
 
 static func _smooth(value: float) -> float:
@@ -81,11 +82,13 @@ static func _reveal_length(bubble: Dictionary, animation: Dictionary) -> float:
 			return duration
 	return 0.0
 
-static func intro_duration(bubble: Dictionary) -> float:
+static func intro_duration(bubble: Dictionary, reveal: float = -1.0) -> float:
 	if not bubble.has("textAnimation") or str(bubble["text"]).strip_edges().is_empty():
 		return 0.0
 	var a: Dictionary = bubble["textAnimation"]
-	return float(a["delay"]) + maxf(_reveal_length(bubble, a), 0.0 if a["effect"] == "none" else float(a["duration"]))
+	if reveal < 0.0:
+		reveal = _reveal_length(bubble, a)
+	return float(a["delay"]) + maxf(reveal, 0.0 if a["effect"] == "none" else float(a["duration"]))
 
 static func needs_completion(bubble: Dictionary, elapsed: float, completed_at: float = -1.0) -> bool:
 	if not bubble.has("textAnimation") or completed_at >= 0.0 or str(bubble["text"]).strip_edges().is_empty():
@@ -96,11 +99,21 @@ static func needs_completion(bubble: Dictionary, elapsed: float, completed_at: f
 	return elapsed + EPS < duration
 
 static func auto_duration(bubble: Dictionary, completed_at: float = -1.0) -> float:
-	var reading := float(bubble["advance"]["seconds"])
+	var animation: Dictionary = bubble.get("textAnimation", {})
+	var reveal := _reveal_length(bubble, animation) if not animation.is_empty() else 0.0
+	var intro := intro_duration(bubble, reveal)
 	if completed_at >= 0.0:
-		return minf(intro_duration(bubble), completed_at) + reading
-	var entry := BubbleEntry.duration(bubble) + (reading if bubble.has("bubbleEntry") else 0.0)
-	return maxf(intro_duration(bubble) + reading, entry) + _fade_duration(bubble)
+		intro = minf(intro, completed_at)
+	var hold := float(bubble["advance"]["seconds"])
+	if animation.get("reveal") in ["typewriter", "words"]:
+		# Do not count a delay, a longer effect or text skipped when stepping back.
+		var writing := clampf(intro - float(animation["delay"]), 0.0, reveal)
+		if writing > 0.0:
+			hold = maxf(MINIMUM_AFTER_WRITING, hold - writing)
+	if completed_at >= 0.0:
+		return intro + hold
+	var entry := BubbleEntry.duration(bubble) + (hold if bubble.has("bubbleEntry") else 0.0)
+	return maxf(intro + hold, entry) + _fade_duration(bubble)
 
 static func bubble_opacity(bubble: Dictionary, elapsed: float, automatic: bool) -> float:
 	var fade := _fade_duration(bubble)

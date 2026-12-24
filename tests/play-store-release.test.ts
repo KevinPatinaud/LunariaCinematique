@@ -1,16 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { promises as fs } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { promises as fs, writeFileSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
+import type { ChildProcess } from 'node:child_process';
 import {
   DEFAULT_PLAY_SIGNING_ALIAS,
   PLAY_CONSOLE_URL,
   playConsoleLink,
+  playStorePaths,
   discoverPlayStoreSigning,
   preparePlayStoreReleaseState,
   readAndroidPresetVersion,
   resolveSafePlayStoreArtifact,
+  runPlayStoreBuild,
   scanExistingPlayStoreReleases,
   simulatePlayStoreBuild,
   suggestNextVersionName,
@@ -18,6 +23,7 @@ import {
   validatePlayStoreVersionCode,
   validatePlayStoreVersionName,
 } from '../src/main/playStoreRelease.js';
+import { cleanupBuildStagingDir } from '../src/main/processTree.js';
 import {
   DEFAULT_PLAY_STORE_RELEASE_NOTE_TONE,
   PLAY_STORE_RELEASE_NOTES_MAX_LENGTH,
@@ -232,3 +238,135 @@ test('preparePlayStoreReleaseState scans existing bundles, suggests next code, s
     await assert.rejects(resolveSafePlayStoreArtifact(game, path.join(game, 'project.godot')), /valide/);
     await assert.rejects(resolveSafePlayStoreArtifact(game, result.reportPath), /valide/);
   }));
+
+test('cleanupBuildStagingDir removes only staging/game-<32hex> directories', () =>
+  withTemp(async (root) => {
+    const workDir = path.join(root, '.local');
+    const validStage = path.join(workDir, 'staging', 'game-' + 'a'.repeat(32));
+    const wrongName = path.join(workDir, 'staging', 'keep-me');
+    const outside = path.join(root, 'game-' + 'b'.repeat(32));
+    await fs.mkdir(validStage, { recursive: true });
+    await fs.mkdir(wrongName, { recursive: true });
+    await fs.mkdir(outside, { recursive: true });
+
+    await cleanupBuildStagingDir(workDir, wrongName);
+    await cleanupBuildStagingDir(workDir, outside);
+    assert.equal((await fs.stat(wrongName)).isDirectory(), true);
+    assert.equal((await fs.stat(outside)).isDirectory(), true);
+
+    await cleanupBuildStagingDir(workDir, validStage);
+    await assert.rejects(fs.stat(validStage));
+  }));
+
+test(
+  'runPlayStoreBuild preserves export_presets.cfg and cleans up staging dir on timeout, updating preset only after verification',
+  { skip: process.platform !== 'win32' },
+  () =>
+    withTemp(async (root) => {
+      const { game } = await setupRepo(root);
+      const paths = playStorePaths(game);
+      await fs.mkdir(path.dirname(paths.script), { recursive: true });
+      await fs.writeFile(paths.script, '# fake script\n');
+      const godot = path.join(root, 'Godot_console.exe');
+      await fs.writeFile(godot, 'godot');
+      const signingDir = path.join(root, 'Lunaria', 'AndroidSigning');
+      await fs.mkdir(signingDir, { recursive: true });
+      await fs.writeFile(path.join(signingDir, 'upload-key.p12'), 'keystore');
+      await fs.writeFile(path.join(signingDir, 'upload-password.dpapi'), 'secret');
+      const env = { ...process.env, LOCALAPPDATA: root };
+
+      // 1. Timeout leaves export_presets.cfg untouched and removes the leaked staging directory.
+      const staged = path.join(paths.workDir, 'staging', 'game-' + 'c'.repeat(32));
+      await fs.mkdir(staged, { recursive: true });
+      let killed = false;
+      const hangingChild = Object.assign(new EventEmitter(), {
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: () => {
+          killed = true;
+          return true;
+        },
+      });
+      await assert.rejects(
+        runPlayStoreBuild({
+          gameRoot: game,
+          godotExecutable: godot,
+          versionCode: 27,
+          versionName: '7.2.10',
+          packageName: 'com.savelunaria.game',
+          releaseNotes: 'Test timeout',
+          timeoutMs: 80,
+          env,
+          start: () => {
+            setImmediate(() => {
+              hangingChild.stdout.write(`LUNARIA_PLAY_STORE_STAGE_DIR ${staged}\n`);
+              hangingChild.stdout.write('LUNARIA_PLAY_STORE_STAGE export\n');
+            });
+            return hangingChild as unknown as ChildProcess;
+          },
+        }),
+        (error) => {
+          assert.match(String(error), /interrompue/);
+          assert.match(String(error), /Compilation du bundle Android/);
+          return true;
+        },
+      );
+      assert.equal(killed, true);
+      await assert.rejects(fs.stat(staged), 'Aborted staging directory must be removed');
+      assert.deepEqual(await readAndroidPresetVersion(paths.presetsPath), {
+        packageName: 'com.savelunaria.game',
+        versionCode: 15,
+        versionName: '7.2.0',
+      });
+
+      // 2. Successful build updates export_presets.cfg only after verification passes.
+      const phases: string[] = [];
+      const okChild = Object.assign(new EventEmitter(), {
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: () => true,
+      });
+      const result = await runPlayStoreBuild({
+        gameRoot: game,
+        godotExecutable: godot,
+        versionCode: 27,
+        versionName: '7.2.10',
+        packageName: 'com.savelunaria.game',
+        releaseNotes: 'Build ok',
+        env,
+        onProgress: (event) => phases.push(event.phase),
+        start: () => {
+          setImmediate(() => {
+            okChild.stdout.write('LUNARIA_PLAY_STORE_STAGE compress\n');
+            okChild.stdout.write('LUNARIA_PLAY_STORE_STAGE import\n');
+            okChild.stdout.write('LUNARIA_PLAY_STORE_STAGE verify-bundle\n');
+            mkdirSync(paths.outputDir, { recursive: true });
+            const aab = path.join(paths.outputDir, 'Lunaria-Founder-Edition-27.aab');
+            const report = path.join(paths.outputDir, 'Lunaria-27-verification.json');
+            writeFileSync(aab, 'signed-aab');
+            writeFileSync(
+              report,
+              JSON.stringify({
+                passed: true,
+                signatureVerified: true,
+                sha256: 'a'.repeat(64),
+                bytes: 10,
+                pageAlignment: 'PAGE_ALIGNMENT_16K',
+                manifest: { package: 'com.savelunaria.game', versionCode: 27, versionName: '7.2.10', targetSdk: 36, minSdk: 24, permissions: [] },
+                publishedContent: { levels: 11, films: 12, steps: 30 },
+              }),
+            );
+            okChild.emit('close', 0);
+          });
+          return okChild as unknown as ChildProcess;
+        },
+      });
+      assert.equal(result.versionCode, 27);
+      assert.deepEqual(phases, ['compress', 'import', 'verify-bundle', 'version']);
+      assert.deepEqual(await readAndroidPresetVersion(paths.presetsPath), {
+        packageName: 'com.savelunaria.game',
+        versionCode: 27,
+        versionName: '7.2.10',
+      });
+    }),
+);

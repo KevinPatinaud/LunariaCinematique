@@ -86,3 +86,25 @@ test('zero exit without rebuilding cannot validate an old APK',{skip:process.pla
  await assert.rejects(runGameBuild(game,godot,'android',()=>{setImmediate(()=>child.emit('close',0));return child as unknown as ChildProcess;}),/pas remplacé l’ancienne application/);
  assert.equal(await fs.readFile(paths.artifact,'utf8'),'old APK');
 }));
+
+test('build timeout terminates the process, reports the active stage and cleans up the staging directory',{skip:process.platform!=='win32'},()=>temp(async root=>{
+ const game=await fakeGame(root),paths=gameBuildPaths(game,'android'),godot=path.join(root,'Godot_console.exe');
+ await fs.mkdir(path.dirname(paths.script),{recursive:true});await fs.writeFile(paths.script,'fixture');await fs.writeFile(godot,'fixture');
+ const staged=path.join(path.dirname(paths.logPath),'staging','game-'+'d'.repeat(32));
+ await fs.mkdir(staged,{recursive:true});
+ let killed=false;
+ const child=Object.assign(new EventEmitter(),{stdout:new PassThrough(),stderr:new PassThrough(),kill:()=>{killed=true;return true;}});
+ await assert.rejects(runGameBuild(game,godot,'android',()=>{
+  setImmediate(()=>{
+   child.stdout.write(`LUNARIA_BUILD_STAGE_DIR ${staged}\n`);
+   child.stdout.write('LUNARIA_BUILD_STAGE android-export\n');
+  });
+  return child as unknown as ChildProcess;
+ },undefined,80),error=>{
+  assert.match(String(error),/interrompu/);
+  assert.match(String(error),/Création et signature de l’APK Android/);
+  return true;
+ });
+ assert.equal(killed,true);
+ await assert.rejects(fs.stat(staged));
+}));

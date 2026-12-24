@@ -17,18 +17,17 @@ const VERSION_NAME_PATTERN = /^[0-9A-Za-z._-]{1,40}$/;
 
 const RELEASE_STEPS = [
   ['publish', 'Campagne'],
-  ['version', 'Version'],
   ['key', 'Clé'],
   ['copy', 'Copie'],
   ['clean', 'Nettoyage'],
+  ['compress', 'Compression'],
   ['fonts', 'Polices'],
   ['import', 'Import'],
-  ['compress', 'Compression'],
-  ['reimport', 'Réimport'],
   ['verify-assets', 'Médias'],
   ['export', 'Bundle AAB'],
   ['sign', 'Signature'],
   ['verify-bundle', 'Vérification'],
+  ['version', 'Version'],
 ] as const;
 
 const PRODUCTION_STEPS = [

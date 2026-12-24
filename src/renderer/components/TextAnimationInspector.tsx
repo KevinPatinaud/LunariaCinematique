@@ -1,6 +1,7 @@
 import React from 'react';
 import type {Bubble, TextAnimation, TextEffect, TextReveal} from '../../shared/model.js';
-import {lastBreathPreset, newTextAnimation, revealLabels, textEffectLabels, textIntroDuration} from '../../shared/textAnimation.js';
+import {isWriting, lastBreathPreset, minimumAfterWriting, newTextAnimation, revealLabels, textEffectLabels, textIntroDuration} from '../../shared/textAnimation.js';
+import {durationLabel} from './PlaybackTiming.js';
 import {bubbleEntryDuration, shoutBubbleEntry} from '../../shared/bubbleEntry.js';
 import {NumberInput} from './NumberInput.js';
 import {Icon} from './Icon.js';
@@ -19,7 +20,7 @@ export function TextAnimationInspector({bubble, change, preview}: {bubble: Bubbl
     <label className="field"><span>Apparition du texte</span><select aria-label="Apparition du texte" value={a.reveal}
       onChange={e => { const reveal = e.target.value as TextReveal; patch({reveal, speed: reveal === 'words' ? 3 : 32}); }}>
       {Object.entries(revealLabels).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-    {(a.reveal === 'typewriter' || a.reveal === 'words') && <label className="field">
+    {isWriting(a.reveal) && <label className="field">
       <span>{a.reveal === 'words' ? 'Mots par seconde' : 'Caractères par seconde'}</span>
       <NumberInput label="Vitesse d’écriture" min={0.5} max={120} value={a.speed} onCommit={speed => patch({speed}, 'text-speed')}/>
     </label>}
@@ -34,7 +35,9 @@ export function TextAnimationInspector({bubble, change, preview}: {bubble: Bubbl
     </div>
     {a.effect !== 'none' && a.effect !== 'shout' && <label className="check-field"><input aria-label="Répéter l’effet du texte" type="checkbox" checked={a.loop} onChange={e => patch({loop:e.target.checked})}/> Répéter l’expression en boucle</label>}
     {a.effect === 'shout' && <p className="field-hint">Le préréglage « Cri ! » fait jaillir les lettres et exploser la bulle. Tu peux ensuite ajuster chaque effet séparément.</p>}
-    <p className="field-hint">En manuel, attends la fin de l’apparition pour passer à la suite. En automatique, le temps de lecture commence une fois le texte affiché.</p>
+    <p className="field-hint">En manuel, attends la fin de l’apparition pour passer à la suite. {isWriting(a.reveal)
+      ? `En automatique, l’écriture compte dans le temps de lecture. Le texte complet reste visible au moins ${durationLabel(minimumAfterWriting)}.`
+      : 'En automatique, le temps de lecture commence une fois le texte affiché.'}</p>
     <button className="button primary full" onClick={preview}><Icon name="play" size={14}/> Tester la réplique</button>
     <small className="animation-duration">Apparition complète : {Math.max(textIntroDuration(bubble),bubbleEntryDuration(bubble)).toLocaleString('fr-FR', {maximumFractionDigits:1})} s</small>
   </section>;

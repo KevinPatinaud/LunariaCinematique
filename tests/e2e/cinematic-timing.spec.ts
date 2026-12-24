@@ -5,6 +5,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { seedProject } from "../../src/shared/game/seed.js";
 import { newCinematic, newShot, newBubble } from "../../src/shared/model.js";
+import { newTextAnimation } from "../../src/shared/textAnimation.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -16,12 +17,15 @@ test("Editing and undo keep playback times consistent in the strip, browser and 
   try {
     const project = seedProject();
     const film = newCinematic();
+    film.schemaVersion = 3;
     film.title = "Lecture témoin";
     film.shots = [3.5, 2.5].map(seconds => {
       const shot = newShot();
       shot.duration = 1;
       shot.dialogueStart = 0;
       const bubble = newBubble();
+      bubble.text = "Bonjour !";
+      bubble.textAnimation = { ...newTextAnimation(), speed: 9 };
       bubble.advance.seconds = seconds;
       shot.bubbles.push(bubble);
       return shot;
@@ -81,6 +85,16 @@ test("Editing and undo keep playback times consistent in the strip, browser and 
     await expect(audit.locator(".timing-minimum")).toContainText("2 s");
     await expect(audit.locator(".timing-automatic")).toContainText("6 s");
     await expect(audit.locator(".timing-reason")).toContainText("Dialogues +4 s");
+    await nav.getByRole("button", { name: /^Cinématiques/ }).click();
+    await plan.click();
+    await page.getByTestId(`layer-${film.shots[0].bubbles[0].id}`).locator(".layer-select").click();
+    await expect(page.getByText("Temps de lecture, écriture comprise (s)")).toBeVisible();
+    await expect(page.getByText(/Le texte complet reste visible au moins 1,5 s/)).toBeVisible();
+    const speed = page.getByLabel("Vitesse d’écriture", { exact: true });
+    await speed.fill("3");
+    await speed.press("Enter");
+    await expect(plan).toContainText("Auto 4,5 s");
+    await expect(page.getByLabel("Temps de lecture", { exact: true })).toHaveValue("3.5");
     expect(await fs.readFile(file, "utf8")).toEqual(original);
     expect(errors).toEqual([]);
   } finally {

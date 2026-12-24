@@ -41,7 +41,7 @@ import { useProjectDelivery } from "./game/useProjectDelivery.js";
 import { gameIssues } from "../shared/game/validation.js";
 import { projectAssetIssues } from "../shared/game/assetValidation.js";
 import { cleanIpcErrorMessage } from "../shared/errorMessage.js";
-import { autoDialogueDuration, textIntroDuration } from "../shared/textAnimation.js";
+import { autoDialogueDuration, isWriting, textIntroDuration } from "../shared/textAnimation.js";
 import { api } from "./browserBridge.js";
 import { ImageCache } from "./images.js";
 import { useMotionPreview } from "./hooks/useMotionPreview.js";
@@ -272,7 +272,7 @@ function StudioApp() {
     (b) => b.id === textPreviewId,
   );
   const previewDuration = textPreviewBubble
-    ? textPreviewBubble.bubbleEntry?.preset === 'lastBreath'
+    ? isWriting(textPreviewBubble.textAnimation?.reveal) || textPreviewBubble.bubbleEntry?.preset === 'lastBreath'
       ? autoDialogueDuration(textPreviewBubble)
       : Math.max(
         4,

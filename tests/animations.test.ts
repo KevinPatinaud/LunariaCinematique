@@ -104,7 +104,44 @@ test('negative and non-finite times are safe',()=>{const {b}=scene();for(const t
 test('clicks during text animation have no effect in manual mode',()=>{const {d}=scene();let p=tickPlayback(d,beginPlayback(0,'manual'),.2);const clicked=advanceDialogue(d,p);assert.equal(clicked,p);assert.equal(clicked.dialogueIndex,0);assert.equal(clicked.textCompletedAt,undefined);p=tickPlayback(d,p,.8);const closed=advanceDialogue(d,p);assert.equal(closed.dialogueIndex,1);assert.equal(closed.finished,true);});
 test('a click after text animation completion closes the bubble immediately in manual mode',()=>{const {d}=scene();const p=tickPlayback(d,beginPlayback(0,'manual'),1.2);assert.equal(advanceDialogue(d,p).dialogueIndex,1);});
 test('paused and pre-dialogue clicks never advance',()=>{const {d,s}=scene();s.dialogueStart=.5;let p=beginPlayback(0,'manual');assert.equal(advanceDialogue(d,p),p);p={...p,paused:true,elapsed:1};assert.equal(advanceDialogue(d,p),p);});
-test('autoplay holds for reveal plus the configured reading time and ignores clicks',()=>{const {d,b}=scene();b.advance={mode:'auto',seconds:2};close(textIntroDuration(b),.9);close(autoDialogueDuration(b),2.9);let p=tickPlayback(d,beginPlayback(0,'auto'),.2);assert.equal(advanceDialogue(d,p),p);p=tickPlayback(d,p,2.6);assert.equal(p.finished,false);assert.equal(p.dialogueIndex,0);assert.equal(advanceDialogue(d,p),p);p=tickPlayback(d,p,.1);assert.equal(p.finished,true);});
+test('autoplay counts writing towards reading and keeps the full line for at least 1.5 seconds',()=>{
+  const {d,b}=scene();
+  b.advance={mode:'auto',seconds:2};
+  close(textIntroDuration(b),.9);
+  close(autoDialogueDuration(b),2.4);
+  let p=tickPlayback(d,beginPlayback(0,'auto'),.2);
+  assert.equal(advanceDialogue(d,p),p);
+  p=tickPlayback(d,p,2.1);
+  assert.equal(p.finished,false);
+  assert.equal(p.dialogueIndex,0);
+  assert.equal(advanceDialogue(d,p),p);
+  assert.equal(tickPlayback(d,p,.1).finished,true);
+});
+test('only actual writing counts, excluding delays, longer effects and skipped text',()=>{
+  const {b}=scene();
+  b.advance.seconds=4;
+  b.textAnimation!.delay=.5;
+  close(autoDialogueDuration(b),4.5);
+  close(autoDialogueDuration(b,0),4);
+  close(autoDialogueDuration(b,.2),4.2);
+  close(autoDialogueDuration(b,.8),4.5);
+  b.textAnimation!.effect='wave';
+  b.textAnimation!.duration=2;
+  close(autoDialogueDuration(b),2.5+3.1);
+  b.bubbleEntry={preset:'left',duration:3};
+  close(autoDialogueDuration(b),3+3.1);
+});
+test('word groups receive the same reading allowance, even with short custom times',()=>{
+  const {b}=scene();
+  b.text='Un deux trois quatre';
+  b.textAnimation={...newTextAnimation('words'),speed:2};
+  b.advance.seconds=5;
+  close(autoDialogueDuration(b),5);
+  b.advance.seconds=.5;
+  close(autoDialogueDuration(b),3.5);
+  b.textAnimation=newTextAnimation('instant','shout');
+  close(autoDialogueDuration(b),1.15);
+});
 test('next bubble gets a fresh clock and waits for its own text animation in manual mode',()=>{const {d,s,b}=scene();s.duration=5;const second=copy(b);second.id='second';s.bubbles.push(second);let p=tickPlayback(d,beginPlayback(0,'manual'),1.0);p=advanceDialogue(d,p);assert.equal(p.dialogueIndex,1);assert.equal(p.dialogueElapsed,0);assert.equal(p.textCompletedAt,undefined);assert.equal(textNeedsCompletion(second,p.dialogueElapsed),true);assert.equal(advanceDialogue(d,p),p);});
 test('large-delta playback matches fine ticks across animated dialogues and shots',()=>{const {d,b,s}=scene();b.advance={mode:'auto',seconds:.5};s.bubbles.push({...copy(b),id:'second',textAnimation:newTextAnimation('fade')});d.shots.push({...duplicateShot(s),duration:10});let fine=beginPlayback();for(let i=0;i<321;i++)fine=tickPlayback(d,fine,.01);const coarse=tickPlayback(d,beginPlayback(),3.21);assert.equal(fine.shotIndex,coarse.shotIndex);assert.equal(fine.dialogueIndex,coarse.dialogueIndex);close(fine.elapsed,coarse.elapsed);close(fine.dialogueElapsed,coarse.dialogueElapsed);});
 test('unanimated dialogues keep their legacy automatic duration',()=>{const {d,b}=scene();delete b.textAnimation;b.advance={mode:'auto',seconds:.8};const p=tickPlayback(d,beginPlayback(),.8);assert.equal(p.dialogueIndex,1);assert.equal(p.finished,false);assert.equal(autoDialogueDuration(b),.8);});
